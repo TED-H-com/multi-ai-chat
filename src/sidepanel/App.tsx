@@ -632,6 +632,8 @@ export default function App() {
   const [sessionState, setSessionState] = useState<'idle' | 'switching' | 'failed'>('idle');
   const switchProviderSessions = async (urls: Partial<Record<AIProvider, string>>) => {
     const revision = conversationRevisionRef.current;
+    setContextNeedsReplay(true);
+    setFailedOpenProviders([]);
     setSessionState('switching');
     try {
       const response = await chrome.runtime.sendMessage({ action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } });
@@ -642,7 +644,7 @@ export default function App() {
   };
 
   const startNewConversation = () => {
-    if (!hydrated || isProcessing) return;
+    if (!hydrated || isProcessing || openingUnreadyRef.current) return;
     conversationRevisionRef.current += 1;
     if (activeWorkflowIdRef.current) ignoreWorkflow(activeWorkflowIdRef.current, ignoredWorkflowIdsRef);
     activeWorkflowIdRef.current = undefined;
@@ -684,7 +686,7 @@ export default function App() {
   };
 
   const selectConversation = (conversation: Conversation) => {
-    if (isProcessing) return;
+    if (isProcessing || openingUnreadyRef.current) return;
     if (conversation.id === persistInputsRef.current.activeConversationId) return;
     conversationRevisionRef.current += 1;
     if (activeWorkflowIdRef.current) ignoreWorkflow(activeWorkflowIdRef.current, ignoredWorkflowIdsRef);
@@ -713,7 +715,7 @@ export default function App() {
   };
 
   const deleteConversation = (id: string) => {
-    if (isProcessing) return;
+    if (isProcessing || openingUnreadyRef.current) return;
     const remaining = commitCurrentConversation().filter((conversation) => conversation.id !== id);
     setConversations(remaining);
     setDeleteTargetId('');
@@ -782,30 +784,16 @@ export default function App() {
   };
 
   const openLogin = async (provider: AIProvider, fresh = false): Promise<void> => {
+    const revision = conversationRevisionRef.current;
     const response = await chrome.runtime.sendMessage({ action: 'OPEN_LOGIN', provider, payload: { fresh } }) as { ok?: boolean; error?: string } | undefined;
     if (!response?.ok) throw new Error(response?.error ?? provider);
-    if (fresh) {
+    if (fresh && revision === conversationRevisionRef.current) {
       setContextNeedsReplay(true);
       setProviderUrls(current => {
         const next = { ...current };
         delete next[provider];
         return next;
       });
-    }
-  };
-
-  const openConnection = async (provider: AIProvider, fresh = false) => {
-    if (openingUnreadyRef.current) return;
-    openingUnreadyRef.current = true;
-    setIsOpeningUnready(true);
-    setFailedOpenProviders([]);
-    try {
-      await openLogin(provider, fresh);
-    } catch {
-      setFailedOpenProviders([provider]);
-    } finally {
-      openingUnreadyRef.current = false;
-      setIsOpeningUnready(false);
     }
   };
 
@@ -854,14 +842,21 @@ export default function App() {
   const readinessOpenError = failedUnready.length ? t('error.open_unready_failed', {
     providers: failedUnready.map((provider) => AI_PROVIDERS[provider].name).join(' · '),
   }) : undefined;
-  const handleOpenUnready = async (selected = readiness.unready) => {
-    if (!hydrated || isProcessing || openingUnreadyRef.current) return;
+  const connectionBusy = !hydrated || isOpeningUnready || sessionState === 'switching';
+  const openConnections = async (selected: AIProvider[] | AIProvider, fresh = false) => {
+    if (connectionBusy || openingUnreadyRef.current || (isProcessing && (fresh || Array.isArray(selected)))) return;
     openingUnreadyRef.current = true;
     setIsOpeningUnready(true);
     setFailedOpenProviders([]);
     setConnectionsOpen(true);
     try {
-      setFailedOpenProviders(await openUnreadyProviders(selected, standbyProviderRef.current, connections, openLogin));
+      if (Array.isArray(selected)) {
+        setFailedOpenProviders(await openUnreadyProviders(selected, standbyProviderRef.current, connections, openLogin));
+      } else {
+        await openLogin(selected, fresh);
+      }
+    } catch {
+      setFailedOpenProviders(Array.isArray(selected) ? selected : [selected]);
     } finally {
       openingUnreadyRef.current = false;
       setIsOpeningUnready(false);
@@ -926,13 +921,13 @@ export default function App() {
           <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-700">
             {t('connection.title')}
             {/* notes: float keeps the native ▸ marker; display:flex on summary would drop it */}
-            <button type="button" onClick={(event) => { event.preventDefault(); void handleOpenUnready(providers); }} disabled={!hydrated || isProcessing || isOpeningUnready || connectedCount === 4} className="float-right rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500">{t('connection.connect_all')}</button>
+            <button type="button" onClick={(event) => { event.preventDefault(); void openConnections(providers); }} disabled={connectionBusy || isProcessing || connectedCount === 4} className="float-right rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500">{t('connection.connect_all')}</button>
           </summary>
           <div className="border-t border-slate-200 p-2.5">
-            <ConnectionBar providers={providers} connections={connections} onOpenLogin={openConnection} busy={isProcessing || isOpeningUnready || !hydrated} />
+            <ConnectionBar providers={providers} connections={connections} onOpenLogin={openConnections} busy={connectionBusy} isProcessing={isProcessing} />
             {readinessOpenError && <p role="alert" className="mt-1 text-xs text-red-700">{readinessOpenError}</p>}
             <button type="button" className="mt-2 text-xs text-sky-800 underline disabled:opacity-50"
-              disabled={!hydrated || isProcessing || isOpeningUnready || sessionState === 'switching'}
+              disabled={connectionBusy || isProcessing}
               onClick={() => void switchProviderSessions(providerUrls)}>{t('connection.restore')}</button>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">{t('connection.help')}</p>
           </div>
@@ -983,13 +978,7 @@ export default function App() {
               className="shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100">
               {t('app.close')}
             </button>
-            {sessionState === 'failed' && <p role="alert" className="mt-2 text-xs text-red-700">
-          {t('connection.restore_failed')} <button type="button" className="underline" onClick={() => void switchProviderSessions(providerUrls)}>{t('recovery.retry')}</button>
-        </p>}
-        {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
-          {t('session.save_failed')} <button type="button" className="underline" onClick={() => persisterRef.current?.flush()}>{t('recovery.retry')}</button>
-        </p>}
-      </header>
+          </header>
           <div role="log" aria-live="off" aria-label={t('trace.events')}
             className="min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-3 [overflow-wrap:anywhere]">
             {trace.length === 0 && <p className="text-xs text-slate-500">{t('trace.empty')}</p>}
@@ -1019,8 +1008,8 @@ export default function App() {
       </div>
       <InputBar mode={mode} onSend={handleSend} onCancel={stopWorkflow} disabled={!hydrated || isProcessing || sessionState !== 'idle' || isOpeningUnready || !readiness.canSend}
         isProcessing={isProcessing} readinessNotice={readinessNotice}
-        onOpenUnready={readiness.unready.length ? () => { void handleOpenUnready(); } : undefined}
-        isOpeningUnready={isOpeningUnready} readinessOpenError={connectionsOpen ? undefined : readinessOpenError} />
+        onOpenUnready={readiness.unready.length ? () => { void openConnections(readiness.unready); } : undefined}
+        isOpeningUnready={connectionBusy} readinessOpenError={connectionsOpen ? undefined : readinessOpenError} />
 
       {conversationDrawerOpen && (
         <div className="absolute inset-0 z-40 bg-black/30" onClick={closeDrawer}>

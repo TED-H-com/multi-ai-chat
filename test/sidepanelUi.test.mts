@@ -480,3 +480,17 @@ test('SettingsModal manages local session state and avoids late updates', async 
   assert.equal(stateUpdates.includes('late_token'), false);
   assert.equal(stateUpdates.includes('ready'), false);
 });
+
+test('a running workflow allows focusing a provider but locks tab replacement', () => {
+  setLocale('en');
+  const ConnectionBar = loadComponent('../src/sidepanel/components/ConnectionBar.tsx').default;
+  const markup = renderToStaticMarkup(React.createElement(ConnectionBar, {
+    providers: ['claude'], connections: { claude: { provider: 'claude', status: 'connected', tabId: 2 } },
+    busy: false, isProcessing: true, onOpenLogin() {},
+  }));
+  const buttons = markup.match(/<button[^>]*>/g)!;
+  assert.equal(buttons.length, 2);
+  assert.doesNotMatch(buttons[0], /disabled/);
+  assert.match(buttons[1], /disabled=""/);
+  assert.match(buttons[1], /Claude · Use new tab/);
+});
