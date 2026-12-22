@@ -16,13 +16,13 @@ export const AI_PROVIDERS: Record<AIProvider, {
   },
   claude: {
     name: 'Claude',
-    url: 'https://claude.ai',
+    url: 'https://claude.ai/new',
     loginUrl: 'https://claude.ai/login',
     color: '#d97706',
   },
   gemini: {
     name: 'Gemini',
-    url: 'https://gemini.google.com',
+    url: 'https://gemini.google.com/app',
     loginUrl: 'https://gemini.google.com/app',
     color: '#4285f4',
   },

@@ -5,10 +5,11 @@ import { t } from '../../shared/i18n';
 interface Props {
   providers: AIProvider[];
   connections: Record<AIProvider, AIConnection>;
-  onOpenLogin: (provider: AIProvider) => void;
+  onOpenLogin: (provider: AIProvider, fresh?: boolean) => void;
+  busy: boolean;
 }
 
-export default function ConnectionBar({ providers, connections, onOpenLogin }: Props) {
+export default function ConnectionBar({ providers, connections, onOpenLogin, busy }: Props) {
   return (
     <div className="grid grid-cols-2 gap-1.5">
       {providers.map((provider) => {
@@ -18,13 +19,13 @@ export default function ConnectionBar({ providers, connections, onOpenLogin }: P
         const checking = connection.status === 'checking';
         const status = ready ? t('connection.connected') : checking ? t('connection.checking') : connection.status === 'login-required' ? t('connection.login') : t('connection.open');
         return (
+          <div key={provider} className="min-w-0">
           <button
-            key={provider}
             type="button"
             aria-busy={checking || undefined}
             onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
             onClick={() => onOpenLogin(provider)}
-            className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${ready ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-sky-50'}`}
+            className={`flex w-full min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${ready ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-sky-50'}`}
           >
             <span className={`h-2 w-2 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : checking ? 'animate-pulse bg-sky-400' : 'bg-slate-300'}`} />
             <span className="min-w-0 flex-1">
@@ -32,6 +33,14 @@ export default function ConnectionBar({ providers, connections, onOpenLogin }: P
               <span className="block truncate text-[11px] text-slate-500">{status}</span>
             </span>
           </button>
+          {connection.tabId !== undefined && (
+            <button type="button" disabled={busy} onClick={() => onOpenLogin(provider, true)}
+              aria-label={`${info.name} · ${t('connection.fresh')}`}
+              className="w-full px-1 py-1 text-xs text-sky-800 underline disabled:opacity-50">
+              {t('connection.fresh')}
+            </button>
+          )}
+          </div>
         );
       })}
     </div>

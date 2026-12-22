@@ -137,7 +137,13 @@ function worker(
       onUpdated: event(), onRemoved: event(), onReplaced: event(),
       query: async () => tabs,
       get: async (id: number) => tabs.find((tab) => tab.id === id),
-      create: async (options: { url: string }) => { created.push(options); },
+      create: async (options: { url: string }) => {
+        created.push(options);
+        const tab = { id: 100 + created.length, ...options, status: 'loading' };
+        tabs.push(tab);
+        documentIds.set(tab.id, `document-${tab.id}`);
+        return tab;
+      },
       update: async (id: number, options?: { url?: string; active?: boolean }) => {
         if (options?.active === true && options.url === undefined) activations.push(id);
         else {
@@ -2448,4 +2454,19 @@ test('HackMD only returns trusted URLs and never follows a redirect with note co
   assert.equal((await publish()).result.publishLink, 'https://hackmd.io/local_note');
   assert.equal((await publish()).ok, false);
   assert.deepEqual(requests, Array(5).fill('/notes'));
+});
+
+test('fresh connection switches ownership without navigating the existing tab or sending a prompt', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  const command = { action: 'OPEN_LOGIN', provider: 'claude', payload: { fresh: true, url: 'https://untrusted.example/' } };
+  assert.equal((await app.command(command)).ok, true);
+  assert.deepEqual(app.created.map(item => item.url), ['https://claude.ai/new']);
+  assert.deepEqual(app.navigated, []);
+  assert.equal(app.sent.length, 0);
+  const next = await app.command({ action: 'GET_CONNECTIONS' });
+  assert.equal(next.claude.tabId, 101);
+  assert.equal((await app.command({ ...command, provider: 'meta' })).ok, false);
+  assert.equal(app.created.length, 1);
 });

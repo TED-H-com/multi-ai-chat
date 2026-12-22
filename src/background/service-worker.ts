@@ -387,7 +387,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         return false;
       }
       if (!message.provider) return false;
-      focusOrOpenProvider(message.provider)
+      focusOrOpenProvider(message.provider, (message.payload as { fresh?: boolean } | undefined)?.fresh === true)
         .then(() => sendResponse({ ok: true }))
         .catch((error) => sendResponse({ ok: false, error: errorMessage(error) }));
       return true;
@@ -687,7 +687,18 @@ function broadcastConnections(): void {
   chrome.runtime.sendMessage({ action: 'CONNECTIONS_UPDATE', payload: connections }).catch(() => {});
 }
 
-async function focusOrOpenProvider(provider: AIProvider): Promise<void> {
+async function focusOrOpenProvider(provider: AIProvider, fresh: boolean): Promise<void> {
+  if (fresh) {
+    return workflowStartGate.run(async () => {
+      await ensureActiveProvider(provider);
+      if (activeWorkflowId) throw new Error(encodeError('error.provider_change_busy'));
+      const tab = await chrome.tabs.create({ url: AI_PROVIDERS[provider].url });
+      if (!tab.id) throw new Error(encodeError('error.tab_closed', { provider }));
+      updateConnection(provider, { provider, tabId: tab.id, status: 'checking' });
+      broadcastConnections();
+      if (tab.status === 'complete') void requestTabStatus(provider, tab.id);
+    });
+  }
   await ensureActiveProvider(provider);
   const connection = connections[provider];
   if (connection.tabId) {

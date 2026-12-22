@@ -765,16 +765,32 @@ export default function App() {
     setContextNeedsReplay(Boolean(messages.length));
   };
 
-  const openLogin = async (provider: AIProvider): Promise<void> => {
-    const response = await chrome.runtime.sendMessage({ action: 'OPEN_LOGIN', provider }) as { ok?: boolean; error?: string } | undefined;
-    if (response && response.ok === false) throw new Error(response.error ?? provider);
+  const openLogin = async (provider: AIProvider, fresh = false): Promise<void> => {
+    const response = await chrome.runtime.sendMessage({ action: 'OPEN_LOGIN', provider, payload: { fresh } }) as { ok?: boolean; error?: string } | undefined;
+    if (!response?.ok) throw new Error(response?.error ?? provider);
+    if (fresh) {
+      setContextNeedsReplay(true);
+      setProviderUrls(current => {
+        const next = { ...current };
+        delete next[provider];
+        return next;
+      });
+    }
   };
 
-  const connectAll = () => {
-    const pending = providers.filter((provider) => connections[provider].status !== 'connected');
-    Promise.all(pending.map(openLogin))
-      .then(() => setConnectionsOpen(false))
-      .catch(() => {});
+  const openConnection = async (provider: AIProvider, fresh = false) => {
+    if (openingUnreadyRef.current) return;
+    openingUnreadyRef.current = true;
+    setIsOpeningUnready(true);
+    setFailedOpenProviders([]);
+    try {
+      await openLogin(provider, fresh);
+    } catch {
+      setFailedOpenProviders([provider]);
+    } finally {
+      openingUnreadyRef.current = false;
+      setIsOpeningUnready(false);
+    }
   };
 
   const exportConversation = () => {
@@ -818,18 +834,18 @@ export default function App() {
     providers: readiness.unready.map((provider) => AI_PROVIDERS[provider].name).join(' · '),
     ready: readiness.ready.map((provider) => AI_PROVIDERS[provider].name).join(' · '),
   }) : undefined;
-  const failedUnready = failedOpenProviders.filter((provider) => readiness.unready.includes(provider));
+  const failedUnready = failedOpenProviders.filter(provider => providers.includes(provider));
   const readinessOpenError = failedUnready.length ? t('error.open_unready_failed', {
     providers: failedUnready.map((provider) => AI_PROVIDERS[provider].name).join(' · '),
   }) : undefined;
-  const handleOpenUnready = async () => {
+  const handleOpenUnready = async (selected = readiness.unready) => {
     if (!hydrated || isProcessing || openingUnreadyRef.current) return;
     openingUnreadyRef.current = true;
     setIsOpeningUnready(true);
     setFailedOpenProviders([]);
     setConnectionsOpen(true);
     try {
-      setFailedOpenProviders(await openUnreadyProviders(readiness.unready, standbyProviderRef.current, connections, openLogin));
+      setFailedOpenProviders(await openUnreadyProviders(selected, standbyProviderRef.current, connections, openLogin));
     } finally {
       openingUnreadyRef.current = false;
       setIsOpeningUnready(false);
@@ -891,10 +907,11 @@ export default function App() {
           <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-700">
             {t('connection.title')}
             {/* notes: float keeps the native ▸ marker; display:flex on summary would drop it */}
-            <button type="button" onClick={(event) => { event.preventDefault(); connectAll(); }} disabled={connectedCount === 4} className="float-right rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500">{t('connection.connect_all')}</button>
+            <button type="button" onClick={(event) => { event.preventDefault(); void handleOpenUnready(providers); }} disabled={!hydrated || isProcessing || isOpeningUnready || connectedCount === 4} className="float-right rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500">{t('connection.connect_all')}</button>
           </summary>
           <div className="border-t border-slate-200 p-2.5">
-            <ConnectionBar providers={providers} connections={connections} onOpenLogin={(provider) => { void openLogin(provider).catch(() => {}); }} />
+            <ConnectionBar providers={providers} connections={connections} onOpenLogin={openConnection} busy={isProcessing || isOpeningUnready || !hydrated} />
+            {readinessOpenError && <p role="alert" className="mt-1 text-xs text-red-700">{readinessOpenError}</p>}
             <p className="mt-2 text-xs leading-relaxed text-slate-500">{t('connection.help')}</p>
           </div>
         </details>
@@ -978,7 +995,7 @@ export default function App() {
       <InputBar mode={mode} onSend={handleSend} onCancel={stopWorkflow} disabled={!hydrated || isProcessing || !readiness.canSend}
         isProcessing={isProcessing} readinessNotice={readinessNotice}
         onOpenUnready={readiness.unready.length ? () => { void handleOpenUnready(); } : undefined}
-        isOpeningUnready={isOpeningUnready} readinessOpenError={readinessOpenError} />
+        isOpeningUnready={isOpeningUnready} readinessOpenError={connectionsOpen ? undefined : readinessOpenError} />
 
       {conversationDrawerOpen && (
         <div className="absolute inset-0 z-40 bg-black/30" onClick={closeDrawer}>
