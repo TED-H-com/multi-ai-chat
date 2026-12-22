@@ -1,5 +1,5 @@
 import { createContentScript } from './base';
-import { injectMetaInput } from './metaInput';
+import { injectMetaInput, readMetaComposerText } from './metaInput';
 import {
   META_INPUT_SELECTORS,
   META_RESPONSE_SELECTORS,
@@ -37,8 +37,12 @@ createContentScript({
   provider: 'meta',
   inputSelectors: META_INPUT_SELECTORS,
   requireVisibleInput: true,
+  preserveExistingDraft: true,
+  sendConfirmation: 'single-activation',
+  sendConfirmationTimeoutMs: 30_000,
   inputFilter: isUsableMetaControl,
   injectInput: injectMetaInput,
+  readInputText: readMetaComposerText,
   sendButtonSelectors: META_SEND_SELECTORS,
   sendButtonFilter: isMetaSendControl,
   responseSelectors: META_RESPONSE_SELECTORS,

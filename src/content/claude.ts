@@ -12,7 +12,7 @@ function isVisible(element: Element): boolean {
 function isUsableClaudeComposer(element: Element): boolean {
   const editable = element.getAttribute('contenteditable') === 'true'
     || (element as HTMLElement).isContentEditable;
-  if (!editable || !isVisible(element)) return false;
+  if (!editable || !isVisible(element) || (element as HTMLInputElement).readOnly || element.getAttribute('aria-readonly') === 'true') return false;
   if ((element as HTMLInputElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
   if (element.closest('[inert], [aria-hidden="true"]')) return false;
   // Claude's supported composer is ProseMirror. The fieldset fallback covers
@@ -25,8 +25,9 @@ function isClaudeSendControl(element: Element): boolean {
   if (!element.matches('button') || !isVisible(element)) return false;
   if ((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
   const label = element.getAttribute('aria-label') ?? '';
-  return label === 'Send Message' || label === 'Send message' || label === 'Send'
-    || Boolean(element.closest('fieldset'));
+  return element.getAttribute('data-testid') === 'send-button'
+    || /^(send( message)?|傳送訊息|送出|送信|senden|전송)$/i.test(label)
+    || (!label && Boolean(element.closest('fieldset')));
 }
 
 createContentScript({
@@ -54,8 +55,13 @@ createContentScript({
     'button[aria-label="Send Message"]',
     'button[aria-label="Send message"]',
     'button[aria-label="Send"]',
-    // The send button is often the last button in the input area
-    'fieldset button[type="button"]:last-of-type',
+    'button[data-testid="send-button"]',
+    'button[aria-label="傳送訊息"]',
+    'button[aria-label="送出"]',
+    'button[aria-label="送信"]',
+    'button[aria-label="Senden"]',
+    'button[aria-label="전송"]',
+    'fieldset button[type="submit"]',
   ],
   sendButtonFilter: isClaudeSendControl,
 
@@ -81,10 +87,8 @@ createContentScript({
 
   loginDetector: () => {
     // Missing markup can mean loading, navigation or usage gating, not logout.
-    return (
-      document.querySelector('.ProseMirror[contenteditable="true"]') ||
-      document.querySelector('[contenteditable="true"].ProseMirror')
-    ) ? true : null;
+    return Array.from(document.querySelectorAll('.ProseMirror, fieldset div[contenteditable="true"]'))
+      .some(isUsableClaudeComposer) ? true : null;
   },
 
   // Detect if Claude is still generating (streaming indicator or stop button)

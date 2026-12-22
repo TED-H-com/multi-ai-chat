@@ -1,3 +1,4 @@
+import { composerMatchesPrompt, readComposerText } from './composerText';
 import { createContentScript } from './base';
 import {
   CHATGPT_ACCOUNT_SELECTORS,
@@ -45,7 +46,12 @@ createContentScript({
   // ChatGPT's prompt input (contenteditable div in 2026)
   inputSelectors: CHATGPT_INPUT_SELECTORS,
   requireVisibleInput: true,
+  preserveExistingDraft: true,
+  sendConfirmation: 'single-activation',
+  sendConfirmationTimeoutMs: 30_000,
   inputFilter: isUsableChatGptComposerInput,
+  readInputText: readComposerText,
+  inputMatchesPrompt: composerMatchesPrompt,
 
   sendButtonSelectors: [
     '[data-testid="send-button"]',

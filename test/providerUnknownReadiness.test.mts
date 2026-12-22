@@ -43,7 +43,7 @@ for (const provider of ['claude', 'gemini']) {
     assert.equal(config.loginDetector(), null, 'loading, removed or quota-gated markup must not imply authentication failure');
     composer = new Composer();
     assert.equal(config.loginDetector(), true);
-    if (provider === 'gemini') {
+    {
       composer.visible = false;
       assert.equal(config.loginDetector(), null, 'hidden markup does not establish readiness');
       composer.visible = true;

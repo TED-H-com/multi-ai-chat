@@ -8,6 +8,10 @@ import ts from 'typescript-legacy';
 
 interface AdapterConfig {
   provider: string;
+  preserveExistingDraft?: boolean;
+  sendConfirmation?: string;
+  immediateSendAfterInsertion?: boolean;
+  responseTracking?: string;
   inputSelectors: string[];
   sendButtonSelectors: string[];
   responseSelectors: string[];
@@ -75,6 +79,7 @@ test('Claude rejects unrelated editors and send buttons outside its composer sco
   assert.equal(config.inputFilter?.(element({ fieldset: true })), true);
   assert.equal(config.inputFilter?.(element()), false);
   assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true })), true);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true, label: 'Attach files' })), false);
   assert.equal(config.sendButtonFilter?.(element({ button: true, label: 'Send message' })), true);
   assert.equal(config.sendButtonFilter?.(element({ button: true })), false);
 });
@@ -95,5 +100,13 @@ test('multi-provider API abstraction ensures required properties are present', (
     assert.ok(config.sendButtonSelectors, `${provider} sendButtonSelectors is missing`);
     assert.ok(config.responseSelectors, `${provider} responseSelectors is missing`);
     assert.ok(config.loginDetector, `${provider} loginDetector is missing`);
+  }
+});
+
+test('ChatGPT and Meta preserve existing drafts and never retry an ambiguous click', () => {
+  for (const provider of ['chatgpt', 'meta']) {
+    const config = captureAdapter(provider);
+    assert.equal(config.preserveExistingDraft, true);
+    assert.equal(config.sendConfirmation, 'single-activation');
   }
 });
