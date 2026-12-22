@@ -81,6 +81,22 @@ interface TraceEntry {
   timestamp: number;
 }
 
+function conversationRoles(conversation: Conversation, standby: AIProvider): ModeRoles {
+  const fallback = conversation.mode === 'free' ? DEFAULT_DEBATE_ROLES : DEFAULT_ROLES[conversation.mode];
+  const saved = conversation.roles;
+  const valid = saved && Object.keys(saved).length === Object.keys(fallback).length
+    && Object.keys(fallback).every(key => ALL_PROVIDERS.includes((saved as unknown as Record<string, AIProvider>)[key]));
+  return repairRoles(valid ? saved : fallback, standby);
+}
+
+async function savePreference(change: Record<string, unknown>): Promise<void> {
+  try {
+    await chrome.storage.local.set(change);
+  } catch {
+    alert(t('settings.save_failed'));
+  }
+}
+
 function emptyConnections(): Record<AIProvider, AIConnection> {
   return Object.fromEntries(PROVIDERS.map((provider) => [provider, { provider, status: 'disconnected' }])) as Record<AIProvider, AIConnection>;
 }
@@ -272,10 +288,7 @@ export default function App() {
           ?? newConversation();
         const initial = savedConversations.length ? savedConversations : [selected];
         const savedTargets = selectedActiveTargets(stored.freeTargets, standby);
-        const nextRoles = repairRoles(
-          selected.roles ?? (selected.mode === 'free' ? DEFAULT_DEBATE_ROLES : DEFAULT_ROLES[selected.mode] ?? DEFAULT_DEBATE_ROLES),
-          standby,
-        ) ?? DEFAULT_DEBATE_ROLES;
+        const nextRoles = conversationRoles(selected, standby);
         const nextMessages = Array.isArray(selected.messages) ? selected.messages : [];
         const nextUrls = selected.providerUrls && typeof selected.providerUrls === 'object' && !Array.isArray(selected.providerUrls)
           ? selected.providerUrls
@@ -692,7 +705,7 @@ export default function App() {
     if (activeWorkflowIdRef.current) ignoreWorkflow(activeWorkflowIdRef.current, ignoredWorkflowIdsRef);
     activeWorkflowIdRef.current = undefined;
     const committed = commitCurrentConversation();
-    const nextRoles = repairRoles(conversation.roles ?? (conversation.mode === 'free' ? DEFAULT_DEBATE_ROLES : DEFAULT_ROLES[conversation.mode]), standbyProvider);
+    const nextRoles = conversationRoles(conversation, standbyProvider);
     persistInputsRef.current = {
       conversations: committed,
       activeConversationId: conversation.id,
@@ -735,18 +748,18 @@ export default function App() {
   const changeLocale = (nextLocale: Locale) => {
     setActiveLocale(nextLocale);
     setLocale(nextLocale);
-    void chrome.storage.local.set({ language: nextLocale });
+    void savePreference({ language: nextLocale });
   };
 
   const changeTheme = (nextTheme: ThemeMode) => {
     setTheme(nextTheme);
-    void chrome.storage.local.set({ theme: nextTheme });
+    void savePreference({ theme: nextTheme });
   };
 
   const changeAutonomousRecovery = (next: AutonomousRecoverySettings) => {
     const normalized = normalizeAutonomousRecoverySettings(next);
     setAutonomousRecovery(normalized);
-    void chrome.storage.local.set({ autonomousRecovery: normalized });
+    void savePreference({ autonomousRecovery: normalized });
   };
 
   const changeStandbyProvider = async (next: AIProvider) => {
@@ -760,12 +773,10 @@ export default function App() {
   const toggleTarget = (provider: AIProvider) => {
     if (isProcessing) return;
     setContextNeedsReplay(Boolean(messages.length));
-    setFreeTargets((current) => {
-      const next = current.includes(provider) ? current.filter((candidate) => candidate !== provider) : [...current, provider];
-      const safeNext = next.length ? next : [provider];
-      void chrome.storage.local.set({ freeTargets: safeNext });
-      return safeNext;
-    });
+    const next = freeTargets.includes(provider) ? freeTargets.filter(candidate => candidate !== provider) : [...freeTargets, provider];
+    if (!next.length) return;
+    setFreeTargets(next);
+    void savePreference({ freeTargets: next });
   };
 
   const selectReadyTargets = () => {
@@ -774,7 +785,7 @@ export default function App() {
     if (!targets.length) return;
     setContextNeedsReplay(Boolean(messages.length));
     setFreeTargets(targets);
-    void chrome.storage.local.set({ freeTargets: targets });
+    void savePreference({ freeTargets: targets });
   };
 
   const changeRoles = (nextRoles: ModeRoles) => {

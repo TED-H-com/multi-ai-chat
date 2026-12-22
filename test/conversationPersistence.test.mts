@@ -252,3 +252,15 @@ test('a damaged mode and a non-text message do not prevent loading other message
   assert.equal(restored.mode, 'free');
   assert.deepEqual(restored.messages, [question]);
 });
+
+test('a malformed title cannot break the conversation drawer', () => {
+  const [item] = usableConversations([{ ...conv('a'), title: { bad: 1 } }]);
+  assert.equal(item.title, '');
+});
+
+test('byte trimming never orphans the selected conversation behind a large history', () => {
+  const recent = conv('recent', { messages: [msg('r', 'ai', 'x'.repeat(7_499_900))] });
+  const selected = conv('active', { messages: [msg('q', 'user', 'keep me')] });
+  const result = toPersistPayload([recent, selected], 'active');
+  assert.deepEqual(result.conversations, [selected]);
+});

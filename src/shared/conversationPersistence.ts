@@ -69,6 +69,7 @@ export function usableConversations(raw: unknown): Conversation[] {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     let conversation = entry as Conversation;
     if (typeof conversation.id !== 'string' || !conversation.id) continue;
+    if (typeof conversation.title !== 'string') conversation = { ...conversation, title: '' };
     if (!['free', 'debate', 'consult', 'coding', 'roundtable'].includes(conversation.mode)) {
       conversation = { ...conversation, mode: 'free', roles: undefined };
     }
@@ -121,10 +122,12 @@ export function toPersistPayload(
   conversations: Conversation[],
   activeConversationId: string,
 ): ConversationPersistPayload {
-  return {
-    conversations: fitConversationsForStorage(conversations),
-    activeConversationId,
-  };
+  let fitted = fitConversationsForStorage(conversations);
+  if (fitted.length < conversations.length && !fitted.some(item => item.id === activeConversationId)) {
+    const selected = conversations.find(item => item.id === activeConversationId);
+    if (selected) fitted = fitConversationsForStorage([selected, ...conversations.filter(item => item !== selected)]);
+  }
+  return { conversations: fitted, activeConversationId };
 }
 
 export function payloadFromInputs(
