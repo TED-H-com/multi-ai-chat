@@ -649,7 +649,9 @@ export default function App() {
     setFailedOpenProviders([]);
     setSessionState('switching');
     try {
-      const response = await chrome.runtime.sendMessage({ action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } });
+      const response = await chrome.runtime.sendMessage(Object.keys(urls).length
+        ? { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } }
+        : { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } });
       if (revision === conversationRevisionRef.current) setSessionState(response?.ok ? 'idle' : 'failed');
     } catch {
       if (revision === conversationRevisionRef.current) setSessionState('failed');
