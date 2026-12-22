@@ -450,7 +450,9 @@ export default function App() {
     // to replay a pending recovery. Otherwise an immediately replayed message
     // can be dropped during a side-panel remount.
     chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS', payload: { clientId: clientIdRef.current, sessionId: activeConversationId } }, (response) => {
-      if (response) setConnections(response as Record<AIProvider, AIConnection>);
+      if (!chrome.runtime.lastError && response && PROVIDERS.every(provider => response[provider]?.provider === provider)) {
+        setConnections(response);
+      }
     });
   }, [activeConversationId, hydrated]);
 

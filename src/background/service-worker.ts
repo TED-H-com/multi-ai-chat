@@ -305,10 +305,13 @@ chrome.tabs.onReplaced?.addListener((_addedTabId, removedTabId) => {
 });
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
+  // A side panel loaded as a standalone extension page also has a tab.
+  const fromPanel = sender.id === chrome.runtime.id
+    && (!sender.tab || (sender.frameId === 0 && sender.url === `chrome-extension://${chrome.runtime.id}/sidepanel.html`));
   switch (message.action) {
     case 'SET_STANDBY_PROVIDER': {
       const requested = (message.payload as { standbyProvider?: unknown } | undefined)?.standbyProvider;
-      if (sender.tab || !ALL_PROVIDERS.includes(requested as AIProvider)) {
+      if (!fromPanel || !ALL_PROVIDERS.includes(requested as AIProvider)) {
         sendResponse({ ok: false });
         return false;
       }
@@ -318,7 +321,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
     }
     case 'GET_CONNECTIONS':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({});
         return false;
       }
@@ -330,7 +333,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
 
     case 'GET_PROVIDER_URLS':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({});
         return false;
       }
@@ -338,7 +341,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
 
     case 'RESET_PROVIDER_SESSIONS':
-      if (sender.tab) {
+      if (!fromPanel) {
         sendResponse({ ok: false });
         return false;
       }
@@ -348,7 +351,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
 
     case 'RESTORE_PROVIDER_SESSIONS':
-      if (sender.tab) {
+      if (!fromPanel) {
         sendResponse({ ok: false });
         return false;
       }
@@ -360,7 +363,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     case 'STATUS_REPORT': {
       if (!message.provider || !sender.tab?.id) return false;
       if (sessionNavigationProviders.has(message.provider) || sender.tab.status === 'loading') return false;
-      if (sender.tab.url && getProviderFromUrl(sender.tab.url) !== message.provider) return false;
+      if (!sender.tab.url || sender.frameId !== 0 || getProviderFromUrl(sender.tab.url) !== message.provider) return false;
       const { loggedIn = false } = (message.payload as { loggedIn?: boolean | null } | undefined) ?? {};
       const current = connections[message.provider];
       if (current.tabId !== undefined && current.tabId !== sender.tab.id) return false;
@@ -379,7 +382,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     }
 
     case 'OPEN_LOGIN':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({ ok: false, error: 'Unauthorized sender' });
         return false;
       }
@@ -390,7 +393,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
 
     case 'CANCEL_WORKFLOW': {
-      const registered = !sender.tab ? workflowLifecycle.requestCancellation(message.payload) : undefined;
+      const registered = fromPanel ? workflowLifecycle.requestCancellation(message.payload) : undefined;
       if (!registered) {
         sendResponse({ ok: false });
         return true;
@@ -402,19 +405,19 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     }
 
     case 'RESOLVE_STEP_RECOVERY': {
-      const accepted = !sender.tab && stepRecovery.resolve(message.payload);
+      const accepted = fromPanel && stepRecovery.resolve(message.payload);
       sendResponse({ ok: accepted });
       return true;
     }
 
     case 'STEP_RECOVERY_PRESENTED': {
-      const accepted = !sender.tab && stepRecovery.markPresented(message.payload);
+      const accepted = fromPanel && stepRecovery.markPresented(message.payload);
       sendResponse({ ok: accepted });
       return true;
     }
 
     case 'PUBLISH_HACKMD':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({ ok: false, error: 'Unauthorized sender' });
         return false;
       }
@@ -425,7 +428,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
     case 'SEND_MESSAGE': {
       const params = message.payload as SendParams | undefined;
-      if (sender.tab || !isSendParams(params) || !workflowLifecycle.register({
+      if (!fromPanel || !isSendParams(params) || !workflowLifecycle.register({
         workflowId: params.workflowId,
         sessionId: params.sessionId,
         clientId: params.clientId,

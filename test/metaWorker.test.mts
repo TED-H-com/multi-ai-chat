@@ -2398,3 +2398,16 @@ test('restore keeps a saved conversation without opening missing providers or se
   assert.equal(app.created.length, 0);
   assert.equal(app.sent.length, 0);
 });
+
+test('only the extension panel may issue commands from a tab', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  const sender = { id: 'local', url: 'chrome-extension://local/sidepanel.html', tab: { id: 21 }, frameId: 0 };
+  Object.assign(app.runtime, { id: sender.id });
+  assert.equal(Object.keys(await app.command({ action: 'GET_CONNECTIONS' }, sender)).length, 5);
+  for (const other of [{ ...sender, frameId: 1 }, { ...sender, url: 'https://chatgpt.com/' }, { id: 'foreign' }]) {
+    assert.equal((await app.command({ action: 'RESET_PROVIDER_SESSIONS' }, other)).ok, false);
+  }
+  assert.deepEqual(app.navigations, []);
+});
