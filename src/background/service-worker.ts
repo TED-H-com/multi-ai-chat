@@ -1166,6 +1166,7 @@ async function executeWorkflow(params: SendParams): Promise<void> {
       activeWorkflowId = undefined;
       activeSessionId = undefined;
       activeClientId = undefined;
+      if (standbyProvider !== 'meta') trackMetaHostAccess();
     }
   }
 }
@@ -1388,6 +1389,7 @@ async function restoreCheckpointedWorkflow(
       activeWorkflowId = undefined;
       activeSessionId = undefined;
       activeClientId = undefined;
+      if (standbyProvider !== 'meta') trackMetaHostAccess();
     }
   } finally {
     workflowLifecycle.finish(checkpoint.workflowId);
@@ -2125,7 +2127,7 @@ function reconcileMetaHostAccess(): Promise<void> {
     }
     await providerSelectionReady;
     const permitted = await chrome.permissions.contains({ origins: [...META_ORIGINS] });
-    if (permitted || standbyProvider === 'meta') return;
+    if (permitted || standbyProvider === 'meta' || activeWorkflowId) return;
     await commitStandbyProvider('meta');
   });
 }
@@ -2140,6 +2142,9 @@ function commitStandbyProvider(next: AIProvider): Promise<{ ok: true; standbyPro
   return workflowStartGate.run(async () => {
     await providerSelectionReady;
     if (activeWorkflowId) throw new Error(encodeError('error.provider_change_busy'));
+    if (next !== 'meta' && !await chrome.permissions.contains({ origins: [...META_ORIGINS] })) {
+      throw new Error(encodeError('settings.meta_permission_denied'));
+    }
     const stored = await chrome.storage.local.get('freeTargets');
     const freeTargets = swapFreeTargets(stored.freeTargets, next, standbyProvider);
     await chrome.storage.local.set({ standbyProvider: next, freeTargets });

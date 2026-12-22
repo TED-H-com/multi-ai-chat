@@ -410,6 +410,7 @@ test('worker swaps Meta into fanout and leaves standby tabs untouched during ses
   const app = worker({ freeTargets: activeProviders('meta') });
   t.after(app.close);
   await app.ready;
+  app.grantMetaHostAccess(true);
   const result = await app.command({ action: 'SET_STANDBY_PROVIDER', payload: { standbyProvider: 'grok' } });
   assert.equal(result.ok, true);
   assert.equal(app.local.standbyProvider, 'grok');
@@ -1140,6 +1141,7 @@ test('provider selection rejects content-script requests and changes during an a
   const app = worker({}, false);
   t.after(app.close);
   await app.ready;
+  app.grantMetaHostAccess(true);
   const change = { action: 'SET_STANDBY_PROVIDER', payload: { standbyProvider: 'grok' } };
   assert.equal((await app.command(change, { tab: { id: 5 } })).ok, false);
   const running = app.send();
@@ -1228,6 +1230,7 @@ test('worker still rejects a provider that became standby after the shortcut sna
   const app = worker({}, true, { grok: false });
   t.after(app.close);
   await app.ready;
+  app.grantMetaHostAccess(true);
   const connections = await app.command({ action: 'GET_CONNECTIONS' });
   assert.equal((await app.command({ action: 'SET_STANDBY_PROVIDER', payload: { standbyProvider: 'grok' } })).ok, true);
   const failed = await openUnreadyProviders(['grok'], 'meta', connections, async (provider) => {
@@ -2280,7 +2283,7 @@ test('granted meta permission does not reset standby', async (t) => {
   assert.equal(app.dynamicScripts.some((script) => script.id === META_CONTENT_SCRIPT_ID), true);
 });
 
-test('a standby reset blocked by an active workflow is retried by the next reconcile', async (t) => {
+test('a standby reset blocked by an active workflow is retried at completion', async (t) => {
   const app = worker({
     standbyProvider: 'grok',
     freeTargets: ['chatgpt', 'claude', 'gemini', 'meta'],
@@ -2298,8 +2301,6 @@ test('a standby reset blocked by an active workflow is retried by the next recon
   assert.equal(app.dynamicScripts.some((script) => script.id === META_CONTENT_SCRIPT_ID), false);
   app.complete(app.sent[0]);
   await running;
-  assert.equal(app.local.standbyProvider, 'grok');
-  app.runtime.onInstalled.listeners[0]();
   await waitUntil(() => app.local.standbyProvider === 'meta', 'reconcile retries after the workflow');
   assert.deepEqual(Array.from(app.local.freeTargets as string[]), ['chatgpt', 'claude', 'gemini', 'grok']);
   const updates = selectionUpdates(app);
@@ -2488,4 +2489,14 @@ test('a failed restore can retry on the canonical ChatGPT host without resending
     'https://chatgpt.com/c/history', 'https://claude.ai/new', 'https://gemini.google.com/app', AI_PROVIDERS.grok.url,
   ]);
   assert.equal(app.sent.length, 0);
+});
+
+test('worker refuses to activate Meta when optional host access was not granted', async (t) => {
+  const app = worker({ standbyProvider: 'meta' });
+  t.after(app.close);
+  await app.ready;
+  const result = await app.command({ action: 'SET_STANDBY_PROVIDER', payload: { standbyProvider: 'claude' } });
+  assert.equal(result.ok, false);
+  assert.equal(app.local.standbyProvider, 'meta');
+  assert.equal(selectionUpdates(app).length, 0);
 });
