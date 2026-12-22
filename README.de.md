@@ -14,6 +14,47 @@ Einmal fragen, vier KIs gemeinsam einsetzen. Multi-AI Chat ist ein leichtes Chro
 
 **v0.4.1 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
 
+## Quellcode · Noch nicht veröffentlicht
+
+### Neu verbinden und den Entwurf behalten
+
+Wenn ein Tab nicht reagiert, warte das Ende des Durchlaufs ab oder stoppe ihn vor dem Wechsel.
+
+1. **KI-Verbindungen** Wähle den Dienst, um seinen Tab anzuzeigen. Melde dich bei Bedarf an.
+2. **Neuer Tab** Hängt die Seite, öffne einen neuen Chat. Der Entwurf bleibt im alten Tab.
+3. **Modell prüfen** Wähle auf der Seite ein verfügbares Modell und warte auf „Bereit“.
+4. **Weiterfragen** Prüfe vor erneutem Senden auf der Seite, ob die letzte Nachricht angekommen ist.
+
+- Mit „Chat erneut öffnen“ kehrst du zum gespeicherten Gespräch zurück. Sichere vorher Entwürfe in den verknüpften Tabs, da diese andere Seiten laden. Bei einem Fehler wiederhole den Wechsel vor dem Senden.
+- Schlägt das Speichern fehl, versuche es erneut oder exportiere den Chat vor dem Schließen. Die Auswahl eines alten Chats verdrängt bei Platzmangel keine neueren Gespräche.
+- Abgebrochene Antworten bleiben sichtbar und werden bei Folgefragen ausgelassen. Die vollständige Antwort derselben Anfrage kann das Fragment einmal ersetzen.
+- Meta AI benötigt Websitezugriff. Beim Veröffentlichen auf HackMD gilt ein Zeitlimit von 20 Sekunden. Die Erweiterung lehnt Weiterleitungen ab und prüft den Link zur Notiz.
+
+### Chromium lokal testen
+
+Führe die Befehle mit Node.js ab 22.18 und OpenSSL im Projektverzeichnis aus. Der Browser testet zwei Streaming-Runden mit vier lokalen Testseiten, den Entwurf und das Neuladen des Chats.
+
+```sh
+npm ci
+npm run verify
+npx playwright install chromium
+npm run test:browser
+npm run benchmark
+```
+
+Lokale Laufzeiten vor und nach der Änderung mit Node.js 24.22.1. Nach vier Aufwärmrunden liefen beide Versionen je neunmal im Wechsel. Die Werte zeigen den Median bei gleicher Ausgabe.
+
+| | 8a3da45 | 2c4cfd2 |
+|---|---:|---:|
+| 30 Chats einpassen | 91,77 ms | 20,54 ms |
+| Kontext bilden × 1.000 | 92,41 ms | 4,57 ms |
+| Letzte Antwort ändern × 5.000 | 50,77 ms | 5,24 ms |
+| Verlauf vergleichen × 100 | 215,23 ms | 2,55 ms |
+
+Der Worker prüft die Herkunft der Tabs und führt Verbindungswechsel nacheinander aus. Alte ChatGPT-Links wechseln ohne veraltete Modellangabe zu chatgpt.com. Claude startet unter /new und Gemini unter /app. React lässt sich separat zwischenspeichern. Die Größe des Verlaufs wird beim Speichern berechnet.
+
+[UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
 ## Änderungen in v0.4.1
 
 - Neue Chats behalten Modus und Rollen. Übergaben, Wiederherstellung und vollständige Code-Ausgabe in Coding und Rundtisch wurden korrigiert.
@@ -48,7 +89,7 @@ Beide Versionen verwenden die Web-Sitzungen der Provider und benötigen keine Mo
 | **Coding** | Acht Schritte für Spezifikation, Review, Umsetzung, Tests, Überarbeitung und Abnahme |
 | **Rundtisch** | Fünf Runden × vier KIs = zwanzig Beiträge |
 
-Fällt ein Provider während des Rundtischs aus, pausiert der Workflow und bietet **Erneut versuchen**, **Beitrag überspringen** oder **Abbrechen** an. Ein Retry erhält eine neue Request-ID. Beim Überspringen wird nur im verbleibenden Rundtisch-Kontext ein sicherer Platzhalter eingesetzt. So gelangen weder Provider-Fehlertexte noch veraltete Antworten ins Transkript oder in spätere Beiträge.
+Bei einem Fehler am Rundtisch kannst du den Beitrag manuell überspringen oder abbrechen. Ob du es erneut versuchen kannst, hängt vom Sendestatus ab. Eine neue ID gibt es nur dann für den nächsten Versuch, wenn die Anfrage nachweislich ungesendet ist.
 
 ## Installation
 

@@ -750,6 +750,42 @@ pre {
   margin: 0;
 }
 
+#connection-lab .source-build {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+#connection-lab .feature-grid {
+  gap: 1.25rem;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+#connection-lab .feature-grid h3 {
+  margin-top: 0;
+  font-size: 1rem;
+}
+
+#connection-lab .feature-grid strong,
+.lab-notes li::marker {
+  color: var(--cyan);
+}
+
+.lab-notes,
+.lab-stats {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.lab-notes {
+  padding-inline-start: 1.2rem;
+  margin: 1.5rem 0 2.5rem;
+}
+
+.lab-notes li + li {
+  margin-top: 0.5rem;
+}
+
 .known-limit {
   display: grid;
   margin-top: 1rem;

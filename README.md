@@ -14,6 +14,47 @@ Ask once and put four AIs to work. Multi-AI Chat is a lightweight Chrome Side Pa
 
 ![Multi-AI Chat running a multi-provider workflow in Chrome](./store/screenshot-1280x800.png)
 
+## Source build · Unreleased
+
+### Reconnect without losing a draft
+
+A provider tab has stopped responding. Let the current run finish or stop it before switching tabs.
+
+1. **AI connections** Select the provider to focus its tab. Sign in if asked.
+2. **Use new tab** If the page is stuck, open a fresh chat. Your draft stays in the original tab.
+3. **Check the model** Choose an available model on the provider page and wait for Ready.
+4. **Continue** Check the last message on the site before sending again.
+
+- To return to a saved thread, choose Reopen this conversation. This navigates linked tabs, so save any drafts in those tabs first. Retry a failed switch before sending.
+- If a local save fails, retry or export before closing. Selecting an older chat cannot evict newer history to make it fit.
+- Interrupted answers remain visible and stay out of follow-ups. A recovered final answer can replace its own partial once.
+- Meta AI requires site access. HackMD publishing times out after 20 seconds, rejects redirects and checks the note link.
+
+### Run the local Chromium test
+
+With Node.js 22.18+ and OpenSSL, run these commands from the source tree. The browser tests two streamed turns with four local substitutes, checks the draft and reloads the saved chat.
+
+```sh
+npm ci
+npm run verify
+npx playwright install chromium
+npm run test:browser
+npm run benchmark
+```
+
+Local work only. Median time before and after the changes over nine runs on Node.js 24.22.1, following four warm-ups. The outputs matched.
+
+| | 8a3da45 | 2c4cfd2 |
+|---|---:|---:|
+| Fit 30 chats | 91.77 ms | 20.54 ms |
+| Build replay × 1,000 | 92.41 ms | 4.57 ms |
+| Update last reply × 5,000 | 50.77 ms | 5.24 ms |
+| Compare history × 100 | 215.23 ms | 2.55 ms |
+
+The worker verifies tab origins and serializes connection changes. Old ChatGPT links move to chatgpt.com without the legacy model parameter. Fresh Claude and Gemini sessions start at /new and /app. The panel caches React separately and sizes history on write.
+
+[UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
 ## What changed in v0.4.1
 
 - **Workflow handoffs.** New chat preserves the selected mode and roles. Coding and Roundtable reject missing text, retain accepted-send evidence across recovery, and preserve complete code and reference handoffs.
@@ -49,11 +90,11 @@ Both editions use the providers' web sessions and do not require model API keys.
 | **Coding** | Eight steps covering specification, review, implementation, testing, revision, and acceptance |
 | **Roundtable** | Five rounds × four AIs = twenty contributions |
 
-If a provider fails during Roundtable or Debate, the workflow pauses and offers **Retry**, **Skip this turn**, or **Cancel**. Retry uses a fresh request ID. Skip marks the contribution as unavailable in the remaining context; it does not invent a response or change the assigned provider. Provider error text is excluded from subsequent prompts.
+If a Roundtable turn fails, manual recovery lets you skip it or cancel the run. Retry depends on whether the prompt was sent. Retry with a new ID only when the previous prompt was never sent.
 
 The interface language is separate from the requested answer language. Workflow instructions honor explicit language or translation requests, then applicable preferences from the same conversation, then the user's task language. Quoted text and previous AI replies remain source material. Conversation replay is bounded, so older messages and long excerpts can be omitted.
 
-Grok submission requires a matching new user message on the provider page. If acceptance cannot be confirmed, check that conversation before choosing Retry: an uncertain send may already have reached the provider. The extension does not automatically repeat an uncertain send, overwrite a different existing draft, or bypass provider usage limits.
+Grok submission requires a matching new user message on the provider page. If acceptance cannot be confirmed, check that conversation before asking again because an uncertain send may already have reached the provider. The extension does not automatically repeat an uncertain send, overwrite a different existing draft, or bypass provider usage limits.
 
 Gemini uses the editor's native text insertion and verifies the full prompt, including line breaks and significant whitespace, before one Send activation. A different draft, editor rollback, disabled Send, or uncertain acceptance stops the turn for recovery. It does not patch editor-owned DOM or repeat an ambiguous send.
 
