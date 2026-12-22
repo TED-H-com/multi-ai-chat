@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -64,6 +65,7 @@ function worker(
     rejectSend?: AIProvider[];
     metaHostPermitted?: boolean;
     panelBehaviorError?: boolean;
+    fetch?: typeof fetch;
     resumeSnapshot?: { state: string; submission: 'not_submitted' | 'uncertain' | 'submitted'; response?: string };
   } = {},
 ) {
@@ -258,7 +260,7 @@ function worker(
     for (const listener of chrome.tabs.onReplaced.listeners) listener(addedTabId, removedTabId);
   }
   const context = vm.createContext({
-    chrome, console, URL, DOMException, crypto, TextEncoder,
+    chrome, console, URL, DOMException, crypto, TextEncoder, AbortSignal, fetch: extras.fetch,
     setTimeout: (...args: Parameters<typeof setTimeout>) => {
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -2410,4 +2412,40 @@ test('only the extension panel may issue commands from a tab', async (t) => {
     assert.equal((await app.command({ action: 'RESET_PROVIDER_SESSIONS' }, other)).ok, false);
   }
   assert.deepEqual(app.navigations, []);
+});
+
+test('HackMD only returns trusted URLs and never follows a redirect with note content', async (t) => {
+  const replies = [
+    { publishLink: 'https://hackmd.io/@user/test' },
+    { publishLink: 'javascript:alert(1)' },
+    { publishLink: 'https://hackmd.io.evil.example/example' },
+    { id: 'local_note' },
+  ];
+  const requests: string[] = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url!);
+    const data = replies.shift();
+    if (!data) response.writeHead(307, { Location: '/unexpected' });
+    response.end(JSON.stringify(data));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const app = worker({}, true, {}, [], {
+    fetch: (url, options) => {
+      assert.equal(url, 'https://api.hackmd.io/v1/notes');
+      assert.ok(options?.signal);
+      assert.equal(options.redirect, 'error');
+      return fetch(`http://127.0.0.1:${address.port}/notes`, options);
+    },
+  });
+  t.after(app.close);
+  const publish = () => app.command({ action: 'PUBLISH_HACKMD', payload: { token: 'local', title: 'Example', content: 'test' } });
+  assert.equal((await publish()).result.publishLink, 'https://hackmd.io/@user/test');
+  assert.equal((await publish()).ok, false);
+  assert.equal((await publish()).ok, false);
+  assert.equal((await publish()).result.publishLink, 'https://hackmd.io/local_note');
+  assert.equal((await publish()).ok, false);
+  assert.deepEqual(requests, Array(5).fill('/notes'));
 });

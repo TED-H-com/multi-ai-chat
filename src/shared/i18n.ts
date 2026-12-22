@@ -22,6 +22,7 @@ function detectLocale(): Locale {
 let currentLocale: Locale = detectLocale();
 
 const en: Record<string, string> = {
+  'publish.manual': 'Published. Copy the link below.',
   'session.save_failed': 'Could not save this chat. Export it before closing.',
   "trace.view_full": "View full workflow log",
   "trace.full_title": "Complete workflow history",
@@ -209,6 +210,7 @@ const en: Record<string, string> = {
 
 const zh: Record<string, string> = {
   "trace.view_full": "查看完整執行紀錄",
+  'publish.manual': '已發佈，請手動複製下方連結。',
   'session.save_failed': '對話未儲存，請在關閉前匯出。',
   "trace.full_title": "完整執行紀錄",
   "trace.events": "所有工作流事件",
@@ -291,6 +293,7 @@ const zh: Record<string, string> = {
 
 const ja: Record<string, string> = {
   "trace.view_full": "実行ログをすべて表示",
+  'publish.manual': '公開しました。下のリンクをコピーしてください。',
   'session.save_failed': '保存できませんでした。閉じる前に書き出してください。',
   "trace.full_title": "完全な実行履歴",
   "trace.events": "すべての実行イベント",
@@ -369,6 +372,7 @@ const ja: Record<string, string> = {
 
 const de: Record<string, string> = {
   "trace.view_full": "Vollständiges Ablaufprotokoll anzeigen",
+  'publish.manual': 'Veröffentlicht. Bitte den Link kopieren.',
   'session.save_failed': 'Speichern fehlgeschlagen. Chat vor dem Schließen exportieren.',
   "trace.full_title": "Vollständiger Ablaufverlauf",
   "trace.events": "Alle Workflow-Ereignisse",
@@ -447,6 +451,7 @@ const de: Record<string, string> = {
 
 const ko: Record<string, string> = {
   "trace.view_full": "전체 실행 기록 보기",
+  'publish.manual': '게시했습니다. 아래 링크를 복사하세요.',
   'session.save_failed': '저장하지 못했습니다. 닫기 전에 내보내세요.',
   "trace.full_title": "전체 실행 기록",
   "trace.events": "모든 워크플로 이벤트",

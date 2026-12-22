@@ -2049,6 +2049,8 @@ async function sendSystemError(message: string, workflowId = activeWorkflowId): 
 async function handleHackMDPublish(payload: { token: string; title: string; content: string }) {
   const response = await fetch('https://api.hackmd.io/v1/notes', {
     method: 'POST',
+    signal: AbortSignal.timeout(20_000),
+    redirect: 'error',
     headers: { Authorization: `Bearer ${payload.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       title: payload.title,
@@ -2060,9 +2062,14 @@ async function handleHackMDPublish(payload: { token: string; title: string; cont
   });
   if (!response.ok) throw new Error(encodeError('error.hackmd_failed', { status: response.status, detail: await response.text().catch(() => response.statusText) }));
   const data = (await response.json()) as { id?: string; publishLink?: string };
-  const publishLink = data.publishLink || (data.id ? `https://hackmd.io/@/${data.id}/publish` : '');
-  if (!publishLink) throw new Error(encodeError('error.hackmd_no_link'));
-  return { publishLink, editLink: data.id ? `https://hackmd.io/${data.id}` : '' };
+  const editLink = typeof data?.id === 'string' && /^[a-zA-Z0-9_-]+$/.test(data.id)
+    ? `https://hackmd.io/${data.id}` : '';
+  const link = data?.publishLink || editLink;
+  if (typeof link === 'string' && link.startsWith('https://hackmd.io/')) {
+    const url = new URL(link);
+    if (url.origin === 'https://hackmd.io' && url.pathname !== '/') return { publishLink: url.href, editLink };
+  }
+  throw new Error(encodeError('error.hackmd_no_link'));
 }
 
 function enqueueMetaHostAccess<T>(operation: () => Promise<T>): Promise<T> {

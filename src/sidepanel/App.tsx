@@ -794,18 +794,18 @@ export default function App() {
 
   const publishConversation = async () => {
     if (!messages.length) return alert(t('publish.empty'));
-    const token = await getHackMDToken();
-    if (!token) {
-      alert(t('publish.no_token'));
-      setIsSettingsOpen(true);
-      return;
-    }
     setIsPublishing(true);
     try {
+      const token = await getHackMDToken();
+      if (!token) {
+        alert(t('publish.no_token'));
+        setIsSettingsOpen(true);
+        return;
+      }
       const { title, content } = buildMarkdown(messages, mode);
       const { publishLink } = await publishToHackMD(`${title} — ${new Date().toLocaleString()}`, content, token);
-      await navigator.clipboard.writeText(publishLink).catch(() => {});
-      alert(`${t('publish.success')}\n\n${publishLink}`);
+      const copied = await navigator.clipboard?.writeText(publishLink).then(() => true, () => false);
+      alert(`${t(copied ? 'publish.success' : 'publish.manual')}\n\n${publishLink}`);
       window.open(publishLink, '_blank', 'noopener,noreferrer');
     } catch (error) {
       alert(`${t('publish.failed')} ${humanizeError(String(error))}`);
