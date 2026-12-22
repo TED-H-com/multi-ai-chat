@@ -261,6 +261,28 @@ test('a malformed title cannot break the conversation drawer', () => {
 test('byte trimming never orphans the selected conversation behind a large history', () => {
   const recent = conv('recent', { messages: [msg('r', 'ai', 'x'.repeat(7_499_900))] });
   const selected = conv('active', { messages: [msg('q', 'user', 'keep me')] });
-  const result = toPersistPayload([recent, selected], 'active');
-  assert.deepEqual(result.conversations, [selected]);
+  assert.throws(() => toPersistPayload([recent, selected], 'active'), RangeError);
+});
+
+test('selecting an older chat beyond the byte budget never overwrites newer saved history', () => {
+  const recent = conv('recent', { title: 'recent', messages: [msg('r', 'ai', 'x'.repeat(7_410_000))] });
+  const middle = conv('middle', { messages: [msg('m', 'ai', 'x'.repeat(50_000))] });
+  const old = conv('old', { messages: [msg('o', 'user', 'old'), msg('p', 'ai', 'x'.repeat(100_000))] });
+  const history = [recent, middle, old];
+  let saved = toPersistPayload(history, 'recent');
+  const original = saved;
+  const failures: boolean[] = [];
+  const saver = createConversationPersister({
+    write: payload => { saved = toPersistPayload(payload.conversations, payload.activeConversationId); },
+    onFailureChange: value => failures.push(value),
+  });
+  saver.enable();
+  saver.track(payloadFromInputs({
+    conversations: history, activeConversationId: 'old', mode: 'free', messages: old.messages,
+    roles: DEFAULT_DEBATE_ROLES, providerUrls: {},
+  }, 'untitled'));
+  saver.flush();
+  assert.equal(saved === original, true);
+  assert.deepEqual(saved.conversations.map(item => item.id), ['recent', 'middle']);
+  assert.deepEqual(failures, [true]);
 });

@@ -122,10 +122,11 @@ export function toPersistPayload(
   conversations: Conversation[],
   activeConversationId: string,
 ): ConversationPersistPayload {
-  let fitted = fitConversationsForStorage(conversations);
+  const fitted = fitConversationsForStorage(conversations);
+  // Browsing an older chat must never displace more recent durable history.
+  // Refuse the write so the panel can offer export and retry.
   if (fitted.length < conversations.length && !fitted.some(item => item.id === activeConversationId)) {
-    const selected = conversations.find(item => item.id === activeConversationId);
-    if (selected) fitted = fitConversationsForStorage([selected, ...conversations.filter(item => item !== selected)]);
+    throw new RangeError('Selected conversation exceeds the history budget');
   }
   return { conversations: fitted, activeConversationId };
 }
@@ -136,13 +137,14 @@ export function payloadFromInputs(
   now = Date.now(),
 ): ConversationPersistPayload | null {
   if (!inputs.activeConversationId) return null;
-  return toPersistPayload(commitActiveConversation(inputs.conversations, {
+  const conversations = commitActiveConversation(inputs.conversations, {
     id: inputs.activeConversationId,
     messages: inputs.messages,
     mode: inputs.mode,
     roles: inputs.roles,
     providerUrls: inputs.providerUrls,
-  }, untitled, now), inputs.activeConversationId);
+  }, untitled, now);
+  return { conversations, activeConversationId: inputs.activeConversationId };
 }
 
 export function fitConversationsForStorage(conversations: Conversation[]): Conversation[] {
