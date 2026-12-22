@@ -1,3 +1,4 @@
+import { createHash, X509Certificate } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:https';
@@ -45,9 +46,12 @@ const directory = mkdtempSync(join(tmpdir(), 'multi-ai-chat-'));
 const key = join(directory, 'key.pem');
 const cert = join(directory, 'cert.pem');
 let server;
+let publicKeyPin;
 try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
     '-subj', '/CN=localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const publicKey = new X509Certificate(readFileSync(cert)).publicKey;
+  publicKeyPin = createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("base64");
   server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (request, response) => {
     const editor = editors[request.headers.host];
     if (!editor) return response.writeHead(404).end();
@@ -63,8 +67,8 @@ const port = server.address().port;
 const extension = resolve('dist');
 const context = await chromium.launchPersistentContext('', {
   channel: 'chromium', headless: true, locale: 'en-US', viewport: { width: 375, height: 850 },
-  ignoreHTTPSErrors: true,
-  args: ['--no-proxy-server', '--disable-quic', `--host-resolver-rules=MAP * 127.0.0.1:${port}`,
+
+  args: [`--ignore-certificate-errors-spki-list=${publicKeyPin}`, '--no-proxy-server', '--disable-quic', `--host-resolver-rules=MAP * 127.0.0.1:${port}`,
     `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
 });
 const errors = [];
