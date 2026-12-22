@@ -1,5 +1,4 @@
 const path = require('path');
-const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
@@ -39,13 +38,9 @@ module.exports = {
     },
   },
   plugins: [
-    new HtmlWebpackPlugin({
-      template: './src/sidepanel/index.html',
-      filename: 'sidepanel.html',
-      chunks: ['sidepanel'],
-    }),
     new CopyWebpackPlugin({
       patterns: [
+        { from: "src/sidepanel/index.html", to: "sidepanel.html" },
         { from: 'public', to: '.' },
       ],
     }),
