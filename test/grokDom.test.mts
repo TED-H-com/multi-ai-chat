@@ -10,7 +10,6 @@ import {
   isGrokStopControl,
   isGrokSendControl,
   grokSessionReady,
-  updateGrokTextControl,
   isGrokAssistantResponseCandidate,
 } from '../src/content/grokDom.ts';
 import { firstAcceptedCandidate } from '../src/content/elementSelection.ts';
@@ -108,20 +107,6 @@ test('an empty replacement composer does not confirm a Grok Retry send', () => {
     GROK_REQUIRE_SAME_COMPOSER_FOR_CLEAR_CONFIRMATION,
     false,
   ), false);
-});
-
-test('native Grok textarea injection sets value and dispatches input', () => {
-  const textarea = { value: '' };
-  const events: string[] = [];
-
-  updateGrokTextControl(
-    'retry prompt',
-    (value) => { textarea.value = value; },
-    (value) => { events.push(`input:${value}`); },
-  );
-
-  assert.equal(textarea.value, 'retry prompt');
-  assert.deepEqual(events, ['input:retry prompt']);
 });
 
 test('hidden stop controls and historical Thinking text do not keep Grok active', () => {

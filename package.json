@@ -19,7 +19,8 @@
     "test": "node --test \"test/*.test.mts\"",
     "verify": "npm run typecheck && npm run build && npm run test && npm run check:version",
     "clean": "rimraf dist",
-    "benchmark": "node --test \"test/benchmarks/*.bench.mts\""
+    "benchmark": "node --test \"test/benchmarks/*.bench.mts\"",
+    "test:browser": "node test/browser-smoke.mjs"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -29,6 +30,7 @@
     "copy-webpack-plugin": "^14.0.0",
     "css-loader": "^7.1.5",
     "mini-css-extract-plugin": "^2.10.2",
+    "playwright": "^1.66.1",
     "postcss": "^8.5.35",
     "postcss-loader": "^8.1.1",
     "rimraf": "^6.0.1",

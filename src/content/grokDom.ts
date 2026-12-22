@@ -80,15 +80,6 @@ export function isGrokGenerationActive<T>(
   return signals.streaming || signals.thinkingTexts.some(isActiveThinkingText);
 }
 
-export function updateGrokTextControl(
-  text: string,
-  setNativeValue: (value: string) => void,
-  dispatchInput: (value: string) => void,
-): void {
-  setNativeValue(text);
-  dispatchInput(text);
-}
-
 /**
  * Read the same visual/editor content used for send verification. ProseMirror
  * renders paragraphs as DOM blocks: textContent concatenates them while

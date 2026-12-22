@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { resolve, join } from 'node:path';
+import { createServer } from 'node:https';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { chromium } from 'playwright';
+
+// Serve every provider URL from memory. The extension still sees its real MV3
+// match patterns, isolated content scripts, tab events and storage.
+const editors = {
+  'chatgpt.com': '<button data-testid="accounts-profile-button">Profile</button><form data-type="unified-composer"><textarea id="prompt-textarea"></textarea><button type="button" data-testid="send-button">Send</button></form>',
+  'claude.ai': '<fieldset><div contenteditable="true" class="ProseMirror"></div><button aria-label="Send message">Send</button></fieldset>',
+  'gemini.google.com': '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea><button class="send-button">Send</button>',
+  'grok.com': '<div data-testid="chat-input"><textarea aria-label="Ask Grok anything"></textarea><button data-testid="chat-submit">Send</button></div>',
+};
+
+function fixture(editor) {
+  return `<!doctype html><style>div, textarea{min-height:40px;white-space:pre-wrap}</style>
+    ${editor}<main></main><script>
+    const input = document.querySelector('textarea, [contenteditable]');
+    const main = document.querySelector('main');
+    let count = 0;
+    document.querySelector('button:not([data-testid="accounts-profile-button"])').onclick = () => {
+      const prompt = input.value || input.innerText;
+      if (!prompt) return;
+      const user = document.createElement('div');
+      user.dataset.testid = 'user-message';
+      user.dataset.messageAuthorRole = 'user';
+      user.textContent = prompt;
+      main.append(user);
+      input.value = input.innerHTML = '';
+      const reply = document.createElement('div');
+      reply.dataset.testid = 'assistant-message';
+      reply.dataset.messageAuthorRole = 'assistant';
+      reply.className = 'font-claude-response model-response-text';
+      reply.textContent = 'Working ' + location.hostname;
+      main.append(reply);
+      setTimeout(() => { reply.textContent = 'Answer ' + location.hostname + ' ' + (++count); }, 1100);
+    };
+  </script>`;
+}
+
+const directory = mkdtempSync(join(tmpdir(), 'multi-ai-chat-'));
+const key = join(directory, 'key.pem');
+const cert = join(directory, 'cert.pem');
+let server;
+try {
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-subj', '/CN=localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (request, response) => {
+    const editor = editors[request.headers.host];
+    if (!editor) return response.writeHead(404).end();
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end(fixture(editor));
+  });
+} finally {
+  rmSync(directory, { force: true, recursive: true });
+}
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+server.unref();
+const port = server.address().port;
+const extension = resolve('dist');
+const context = await chromium.launchPersistentContext('', {
+  channel: 'chromium', headless: true, locale: 'en-US', viewport: { width: 375, height: 850 },
+  ignoreHTTPSErrors: true,
+  args: ['--no-proxy-server', '--disable-quic', `--host-resolver-rules=MAP * 127.0.0.1:${port}`,
+    `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+});
+const errors = [];
+context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
+context.setDefaultTimeout(20000);
+const panel = await context.newPage();
+try {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await panel.goto(new URL('sidepanel.html', worker.url()).href);
+  await panel.getByRole('button', { name: 'Connect all' }).click();
+  await panel.getByText('4/4 ready', { exact: true }).waitFor();
+  const old = context.pages().find(page => page.url().startsWith('https://chatgpt.com/'));
+  await old.locator('textarea').fill('keep my draft');
+  await panel.getByRole('button', { name: 'ChatGPT · Use new tab' }).click();
+  await panel.waitForFunction(async () => {
+    const state = await chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS' });
+    return state.chatgpt.status === 'connected' && (await chrome.tabs.query({ url: 'https://chatgpt.com/*' })).length === 2;
+  });
+  for (const turn of [1, 2]) {
+    await panel.locator('textarea').fill(`Local smoke ${turn}`);
+    await panel.getByRole('button', { name: 'Send', exact: true }).click();
+    await panel.getByText(/^Working /).first().waitFor();
+    await panel.locator('textarea:enabled').waitFor();
+    for (const host of Object.keys(editors)) {
+      await panel.getByText(`Answer ${host} ${turn}`, { exact: true }).waitFor();
+    }
+  }
+  assert.equal(await old.locator('textarea').inputValue(), 'keep my draft');
+  await panel.reload();
+  await panel.getByText('Answer grok.com 2', { exact: true }).waitFor();
+  assert.equal(await panel.locator('article').count(), 10);
+  assert.deepEqual(errors, []);
+  console.log('Chromium passed: tab replacement, retained draft, two streamed four-provider turns and persisted reload.');
+} catch (error) {
+  console.error(await panel.locator('body').innerText(), errors);
+  for (const page of context.pages()) console.error(page.url(), await page.locator('main').innerText({ timeout: 500 }).catch(() => ''));
+  throw error;
+} finally {
+  await context.close();
+  server.close();
+}
