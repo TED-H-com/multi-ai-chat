@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 import type { AIProvider } from '../src/shared/types.ts';
 import { openUnreadyProviders } from '../src/sidepanel/openUnreadyProviders.ts';
 import { SUPPORTED_LOCALES, setLocale, t } from '../src/shared/i18n.ts';
@@ -50,7 +50,7 @@ const module = { exports: {} as { default: React.ComponentType<any> } };
 const code = ts.transpileModule(readFileSync(new URL('../src/sidepanel/components/InputBar.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText;
-vm.runInNewContext(`(function(require, module, exports) {${code}\n})`)(
+vm.runInNewContext(`(function(require, module, exports) {${code}\n})`, { React })(
   (id: string) => {
     if (id === 'react') return React;
     if (id === '../../shared/i18n') return { t };

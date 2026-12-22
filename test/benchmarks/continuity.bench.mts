@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 function loadContinuity() {
   const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
 import { encodeError } from '../src/shared/errors.ts';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 function classifier(): (reason: string) => string {
   const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));

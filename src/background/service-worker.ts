@@ -7,7 +7,6 @@ import type {
   CodingRoles,
   RoundtableRoles,
   AutonomousRecoverySettings,
-  ProviderFailureKind,
   StepRecoveryRequest,
   ExtensionMessage,
   WorkflowStatusPayload,

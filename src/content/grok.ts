@@ -128,7 +128,6 @@ createContentScript({
         : window.HTMLInputElement.prototype;
       const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
       updateGrokTextControl(
-        el,
         text,
         (value) => setter ? setter.call(el, value) : (el.value = value),
         (value) => el.dispatchEvent(new InputEvent('input', {

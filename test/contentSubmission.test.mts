@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test, { type TestContext } from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 import { appendResponseLanguagePolicy } from '../src/shared/promptLanguage.ts';
 
 function content(t: TestContext, options: {

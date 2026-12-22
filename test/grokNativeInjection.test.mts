@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 // Exercise the real Grok adapter's contenteditable injection, rather than
 // merely checking source text or stubbing away the native insertion path.

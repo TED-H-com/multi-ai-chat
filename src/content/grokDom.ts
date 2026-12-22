@@ -81,7 +81,6 @@ export function isGrokGenerationActive<T>(
 }
 
 export function updateGrokTextControl(
-  control: { value: string },
   text: string,
   setNativeValue: (value: string) => void,
   dispatchInput: (value: string) => void,

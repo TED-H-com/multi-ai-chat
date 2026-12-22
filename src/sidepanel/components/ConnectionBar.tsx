@@ -1,4 +1,3 @@
-import React from 'react';
 import type { AIProvider, AIConnection } from '../../shared/types';
 import { AI_PROVIDERS } from '../../shared/constants';
 import { t } from '../../shared/i18n';

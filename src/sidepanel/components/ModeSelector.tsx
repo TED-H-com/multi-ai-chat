@@ -1,4 +1,3 @@
-import React from 'react';
 import type { ChatMode } from '../../shared/types';
 import { CHAT_MODES } from '../../shared/constants';
 import { t } from '../../shared/i18n';

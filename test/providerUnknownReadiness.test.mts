@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 for (const provider of ['claude', 'gemini']) {
   test(`${provider}: missing composer is unknown, not evidence of logout`, () => {

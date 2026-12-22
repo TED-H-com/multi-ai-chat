@@ -115,7 +115,6 @@ test('native Grok textarea injection sets value and dispatches input', () => {
   const events: string[] = [];
 
   updateGrokTextControl(
-    textarea,
     'retry prompt',
     (value) => { textarea.value = value; },
     (value) => { events.push(`input:${value}`); },
