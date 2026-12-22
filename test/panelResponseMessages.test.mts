@@ -41,8 +41,19 @@ test('cancel preserves partial content once and late chunks cannot reopen it', (
   const stream = updateResponse(done, 'claude', 'b', 'partial', false);
   const stopped = interruptResponses(stream, '⚠️ Interrupted');
   assert.equal(stopped[0], done[0]);
-  assert.equal(stopped[1].id, 'b');
+  assert.equal(stopped[1].id, 'b-interrupted');
   assert.equal(stopped[1].content, '⚠️ Interrupted\n\npartial');
   assert.equal(updateResponse(stopped, 'claude', 'b', 'late', false), stopped);
   assert.equal(interruptResponses(stopped, '⚠️ Interrupted'), stopped);
+});
+
+test('a checkpoint final replaces only its own persisted interruption exactly once', () => {
+  const stream = updateResponse([], 'claude', 'r', 'starting', false, 'role.pro');
+  const restored = JSON.parse(JSON.stringify(interruptResponses(stream, '⚠️ Interrupted')));
+  assert.equal(updateResponse(restored, 'grok', 'r', 'wrong', true), restored);
+  const resumed = updateResponse(restored, 'claude', 'r', 'complete', true);
+  assert.equal(resumed.length, 1);
+  assert.equal(resumed[0].content, 'complete');
+  assert.equal(resumed[0].modeRole, 'role.pro');
+  assert.equal(updateResponse(resumed, 'claude', 'r', 'duplicate', true), resumed);
 });

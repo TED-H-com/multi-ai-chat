@@ -9,7 +9,10 @@ export function updateResponse(
     for (let i = messages.length - 1; i >= 0; i--) {
       const previous = messages[i];
       if (previous.requestId !== requestId) continue;
-      if (!previous.id.endsWith('-streaming') || (!done && previous.content === content)) return messages;
+      // Restored checkpoints can deliver a final after a worker disconnect.
+      const recovered = done && previous.id === `${requestId}-interrupted`;
+      if (previous.provider !== provider || (!previous.id.endsWith('-streaming') && !recovered)) return messages;
+      if (!done && previous.content === content) return messages;
       const copy = messages.slice();
       copy[i] = { ...previous, id: done ? requestId : previous.id, content };
       return copy;
@@ -23,6 +26,6 @@ export function updateResponse(
 export function interruptResponses(messages: ChatMessage[], warning: string): ChatMessage[] {
   if (!messages.some(message => message.id.endsWith('-streaming'))) return messages;
   return messages.map(message => message.id.endsWith('-streaming')
-    ? { ...message, id: message.id.slice(0, -'-streaming'.length), content: `${warning}\n\n${message.content}` }
+    ? { ...message, id: message.id.replace(/-streaming$/, '-interrupted'), content: `${warning}\n\n${message.content}` }
     : message);
 }
