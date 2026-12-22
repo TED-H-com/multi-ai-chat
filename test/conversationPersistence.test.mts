@@ -211,3 +211,14 @@ test('current snapshot on close persists the live mode without a versioned rewri
   assert.equal(payload?.conversations[0].roles, undefined);
   assert.equal('conversationStateVersion' in (payload ?? {}), false);
 });
+
+test('storage keeps the longest newest prefix that fits including UTF-8 and comma bytes', () => {
+  const first = conv('first', { messages: [msg('a', 'user', '中'.repeat(2_000_000))] });
+  const second = conv('second', { messages: [msg('b', 'ai', '')] });
+  const history = [first, second];
+  second.messages[0].content = 'a'.repeat(7_500_000 - Buffer.byteLength(JSON.stringify(history)));
+  assert.equal(toPersistPayload(history, 'first').conversations.length, 2);
+  second.messages[0].content += 'x';
+  assert.deepEqual(toPersistPayload(history, 'first').conversations, [first]);
+  assert.equal(history.length, 2);
+});

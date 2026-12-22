@@ -141,27 +141,23 @@ export function payloadFromInputs(
 }
 
 export function fitConversationsForStorage(conversations: Conversation[]): Conversation[] {
-  const persisted = [...conversations];
   const encoder = new TextEncoder();
+  const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
+  let size = 2; // Array brackets
+  for (let index = 0; index < conversations.length; index++) {
+    const conversation = conversations[index];
+    size += bytes(conversation) + (index ? 1 : 0);
+    if (size <= MAX_CONVERSATION_STORAGE_BYTES) continue;
+    if (index) return conversations.slice(0, index);
 
-  let currentSize = encoder.encode(JSON.stringify(persisted)).byteLength;
-  while (persisted.length > 1 && currentSize > MAX_CONVERSATION_STORAGE_BYTES) {
-    const removed = persisted.pop();
-    currentSize -= encoder.encode(JSON.stringify(removed)).byteLength + 1; // +1 for the comma (approximate)
-  }
-
-  if (persisted.length === 1) {
-    currentSize = encoder.encode(JSON.stringify(persisted)).byteLength;
-    if (currentSize > MAX_CONVERSATION_STORAGE_BYTES) {
-      const conversation = { ...persisted[0], messages: [...persisted[0].messages] };
-      while (conversation.messages.length > 2 && currentSize > MAX_CONVERSATION_STORAGE_BYTES) {
-        const removed = conversation.messages.shift();
-        currentSize -= encoder.encode(JSON.stringify(removed)).byteLength + 1;
-      }
-      persisted[0] = conversation;
+    const messages = conversation.messages ?? [];
+    let start = 0;
+    while (messages.length - start > 2 && size > MAX_CONVERSATION_STORAGE_BYTES) {
+      size -= bytes(messages[start++]) + 1;
     }
+    return [{ ...conversation, messages: messages.slice(start) }];
   }
-  return persisted;
+  return conversations.slice();
 }
 
 export function createConversationPersister(options: {
@@ -215,6 +211,8 @@ function sameConversationContent(existing: Conversation, next: Conversation): bo
   return existing.title === next.title
     && existing.mode === next.mode
     && JSON.stringify(existing.roles) === JSON.stringify(next.roles)
-    && JSON.stringify(existing.messages) === JSON.stringify(next.messages)
+    && existing.messages?.length === next.messages.length
+    && existing.messages.every((message, index) => message === next.messages[index]
+      || JSON.stringify(message) === JSON.stringify(next.messages[index]))
     && JSON.stringify(existing.providerUrls ?? {}) === JSON.stringify(next.providerUrls ?? {});
 }
