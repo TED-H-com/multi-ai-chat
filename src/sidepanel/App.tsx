@@ -59,7 +59,7 @@ import {
   activeWorkflowAfterStatus,
   shouldClearStepRecovery,
 } from './stepRecoveryMessages';
-import { updateResponse } from './responseMessages';
+import { interruptResponses, updateResponse } from './responseMessages';
 import ConnectionBar from './components/ConnectionBar';
 import ModeSelector from './components/ModeSelector';
 import RoleConfig from './components/RoleConfig';
@@ -139,6 +139,10 @@ export default function App() {
   const [mode, setMode] = useState<ChatMode>('free');
   const [roles, setRoles] = useState<ModeRoles>(DEFAULT_DEBATE_ROLES);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const interruptStreams = useCallback(() => {
+    const warning = `${ERROR_MARKER} ${t('chat.partial')}`;
+    setMessages(current => interruptResponses(current, warning));
+  }, []);
   const [standbyProvider, setStandbyProvider] = useState<AIProvider>(DEFAULT_STANDBY_PROVIDER);
   const standbyProviderRef = useRef(DEFAULT_STANDBY_PROVIDER);
   const providers = activeProviders(standbyProvider);
@@ -393,6 +397,7 @@ export default function App() {
             resolvingRecoveryRef.current = false;
             setIsResolvingRecovery(false);
             if (status.cancelled) {
+              interruptStreams();
               pendingRolesRef.current = {};
               ignoreWorkflow(status.workflowId, ignoredWorkflowIdsRef);
             }
@@ -440,7 +445,7 @@ export default function App() {
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
-  }, [applyProviderSelection]);
+  }, [applyProviderSelection, interruptStreams]);
 
   useEffect(() => {
     if (!hydrated || !activeConversationId) return;
@@ -551,12 +556,14 @@ export default function App() {
         || activeConversationIdRef.current !== workflowScope.sessionId) return;
       activeWorkflowIdRef.current = undefined;
       setContextNeedsReplay(true);
+      interruptStreams();
       setMessages((current) => [...current, { id: `system-${crypto.randomUUID()}`, role: 'ai', provider: 'system' as AIProvider, content: `${ERROR_MARKER} ${String(error)}`, timestamp: Date.now() }]);
       setIsProcessing(false);
     });
-  }, [activeConversationId, autonomousRecovery, contextNeedsReplay, freeTargets, isProcessing, messages, mode, roles]);
+  }, [interruptStreams, activeConversationId, autonomousRecovery, contextNeedsReplay, freeTargets, isProcessing, messages, mode, roles]);
 
   const stopWorkflow = useCallback(() => {
+    interruptStreams();
     conversationRevisionRef.current += 1;
     const workflowId = activeWorkflowIdRef.current;
     if (workflowId) ignoreWorkflow(workflowId, ignoredWorkflowIdsRef);
@@ -570,7 +577,7 @@ export default function App() {
     setIsResolvingRecovery(false);
     pendingRolesRef.current = {};
     setIsProcessing(false);
-  }, []);
+  }, [interruptStreams]);
 
   const resolveStepRecovery = useCallback(async (action: StepRecoveryAction) => {
     const recovery = stepRecovery;

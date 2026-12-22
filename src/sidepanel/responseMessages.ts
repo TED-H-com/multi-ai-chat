@@ -18,3 +18,11 @@ export function updateResponse(
   const id = (requestId ?? crypto.randomUUID()) + (done ? '' : '-streaming');
   return [...messages, { id, role: 'ai', provider, modeRole, content, timestamp: Date.now(), requestId }];
 }
+
+// Use the existing error marker so unfinished output stays out of replay.
+export function interruptResponses(messages: ChatMessage[], warning: string): ChatMessage[] {
+  if (!messages.some(message => message.id.endsWith('-streaming'))) return messages;
+  return messages.map(message => message.id.endsWith('-streaming')
+    ? { ...message, id: message.id.slice(0, -'-streaming'.length), content: `${warning}\n\n${message.content}` }
+    : message);
+}

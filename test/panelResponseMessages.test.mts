@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { updateResponse } from '../src/sidepanel/responseMessages.ts';
+import { interruptResponses, updateResponse } from '../src/sidepanel/responseMessages.ts';
 
 test('duplicate final responses are idempotent and retain their original attribution', () => {
   const first = updateResponse([], 'grok', 'request', 'complete', true, 'role.judge');
@@ -34,4 +34,15 @@ test('unchanged chunks skip rendering and finalization retains the original role
   assert.equal(final[0].modeRole, 'role.judge');
   assert.equal(final[0].id, 'r');
   assert.equal(stream[0].id, 'r-streaming');
+});
+
+test('cancel preserves partial content once and late chunks cannot reopen it', () => {
+  const done = updateResponse([], 'grok', 'a', 'answer', true);
+  const stream = updateResponse(done, 'claude', 'b', 'partial', false);
+  const stopped = interruptResponses(stream, '⚠️ Interrupted');
+  assert.equal(stopped[0], done[0]);
+  assert.equal(stopped[1].id, 'b');
+  assert.equal(stopped[1].content, '⚠️ Interrupted\n\npartial');
+  assert.equal(updateResponse(stopped, 'claude', 'b', 'late', false), stopped);
+  assert.equal(interruptResponses(stopped, '⚠️ Interrupted'), stopped);
 });

@@ -22,6 +22,7 @@ function detectLocale(): Locale {
 let currentLocale: Locale = detectLocale();
 
 const en: Record<string, string> = {
+  'chat.partial': 'Stopped. Partial response.',
   'connection.restore': 'Reopen this conversation',
   'connection.restore_failed': 'Could not switch chats. Retry before sending.',
   'connection.fresh': 'Use new tab',
@@ -213,6 +214,7 @@ const en: Record<string, string> = {
 
 const zh: Record<string, string> = {
   "trace.view_full": "查看完整執行紀錄",
+  'chat.partial': '已停止，以下是部分回覆。',
   'connection.restore': '重新開啟此對話',
   'connection.restore_failed': '切換對話失敗，請先重試再送出。',
   'connection.fresh': '改用新分頁',
@@ -299,6 +301,7 @@ const zh: Record<string, string> = {
 
 const ja: Record<string, string> = {
   "trace.view_full": "実行ログをすべて表示",
+  'chat.partial': '停止しました。途中までの回答です。',
   'connection.restore': 'この会話を開き直す',
   'connection.restore_failed': '会話を切り替えられません。送信前に再試行してください。',
   'connection.fresh': '新しいタブを使う',
@@ -381,6 +384,7 @@ const ja: Record<string, string> = {
 
 const de: Record<string, string> = {
   "trace.view_full": "Vollständiges Ablaufprotokoll anzeigen",
+  'chat.partial': 'Angehalten. Unvollständige Antwort.',
   'connection.restore': 'Chat erneut öffnen',
   'connection.restore_failed': 'Chatwechsel fehlgeschlagen. Vor dem Senden erneut versuchen.',
   'connection.fresh': 'Neuer Tab',
@@ -463,6 +467,7 @@ const de: Record<string, string> = {
 
 const ko: Record<string, string> = {
   "trace.view_full": "전체 실행 기록 보기",
+  'chat.partial': '중지됨. 일부 응답만 표시합니다.',
   'connection.restore': '이 대화 다시 열기',
   'connection.restore_failed': '대화를 전환하지 못했습니다. 보내기 전에 다시 시도하세요.',
   'connection.fresh': '새 탭 사용',
