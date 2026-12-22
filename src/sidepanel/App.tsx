@@ -59,6 +59,7 @@ import {
   activeWorkflowAfterStatus,
   shouldClearStepRecovery,
 } from './stepRecoveryMessages';
+import { updateResponse } from './responseMessages';
 import ConnectionBar from './components/ConnectionBar';
 import ModeSelector from './components/ModeSelector';
 import RoleConfig from './components/RoleConfig';
@@ -153,7 +154,6 @@ export default function App() {
   const [showRoleConfig, setShowRoleConfig] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
-  const [pendingRoles, setPendingRoles] = useState<Record<string, string>>({});
   const [locale, setLocale] = useState<Locale>(getLocale());
   const [theme, setTheme] = useState<ThemeMode>('system');
   const [autonomousRecovery, setAutonomousRecovery] = useState<AutonomousRecoverySettings>(DEFAULT_AUTONOMOUS_RECOVERY);
@@ -217,10 +217,6 @@ export default function App() {
     persistInputsRef.current = { ...persistInputsRef.current, roles: nextRoles };
     if (next !== previous) setContextNeedsReplay(true);
   }, []);
-
-  useEffect(() => {
-    pendingRolesRef.current = pendingRoles;
-  }, [pendingRoles]);
 
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
@@ -334,24 +330,24 @@ export default function App() {
           if (clientId !== clientIdRef.current || sessionId !== activeConversationIdRef.current || message.workflowId !== activeWorkflowIdRef.current) break;
           if (message.provider && (!message.requestId || !ignoredRequestIdsRef.current.has(message.requestId))) {
             const roleKey = message.requestId ?? message.provider;
-            setPendingRoles((current) => {
-              const next = { ...current, [roleKey]: labelKey };
-              pendingRolesRef.current = next;
-              return next;
-            });
+            pendingRolesRef.current[roleKey] = labelKey;
           }
           break;
         }
         case 'RESPONSE_CHUNK':
-          if (!message.provider || !acceptWorkflowResponse(message.workflowId, activeWorkflowIdRef.current, ignoredWorkflowIdsRef.current)) break;
-          if (message.requestId && ignoredRequestIdsRef.current.has(message.requestId)) break;
-          setMessages((current) => upsertStreamingMessage(current, message.provider!, message.requestId, String(message.payload ?? ''), pendingRolesRef, setPendingRoles));
+        case 'RESPONSE_DONE': {
+          const { provider, requestId } = message;
+          if (!provider || !acceptWorkflowResponse(message.workflowId, activeWorkflowIdRef.current, ignoredWorkflowIdsRef.current)) break;
+          if (requestId && ignoredRequestIdsRef.current.has(requestId)) break;
+          const key = requestId && pendingRolesRef.current[requestId] ? requestId : provider;
+          const role = pendingRolesRef.current[key];
+          delete pendingRolesRef.current[key];
+          const done = message.action === 'RESPONSE_DONE';
+          const text = String(message.payload ?? '');
+          const content = done ? humanizeError(text) : text;
+          setMessages(current => updateResponse(current, provider, requestId, content, done, role));
           break;
-        case 'RESPONSE_DONE':
-          if (!message.provider || !acceptWorkflowResponse(message.workflowId, activeWorkflowIdRef.current, ignoredWorkflowIdsRef.current)) break;
-          if (message.requestId && ignoredRequestIdsRef.current.has(message.requestId)) break;
-          setMessages((current) => finalizeMessage(current, message.provider!, message.requestId, humanizeError(String(message.payload ?? '')), pendingRolesRef, setPendingRoles));
-          break;
+        }
         case 'STEP_RECOVERY_REQUIRED': {
           const recovery = acceptStepRecoveryMessage(message, {
             clientId: clientIdRef.current,
@@ -365,7 +361,7 @@ export default function App() {
           if (!recovery) break;
           activeWorkflowIdRef.current = recovery.workflowId;
           ignoreRequest(recovery.failedRequestId, ignoredRequestIdsRef);
-          discardPendingRole(recovery.failedRequestId, pendingRolesRef, setPendingRoles);
+          delete pendingRolesRef.current[recovery.failedRequestId];
           setMessages((current) => current.filter((entry) => entry.requestId !== recovery.failedRequestId));
           stepRecoveryRef.current = recovery;
           setStepRecovery(recovery);
@@ -397,7 +393,7 @@ export default function App() {
             resolvingRecoveryRef.current = false;
             setIsResolvingRecovery(false);
             if (status.cancelled) {
-              clearPendingRoles(pendingRolesRef, setPendingRoles);
+              pendingRolesRef.current = {};
               ignoreWorkflow(status.workflowId, ignoredWorkflowIdsRef);
             }
             activeWorkflowIdRef.current = activeWorkflowAfterStatus(activeWorkflowIdRef.current, status);
@@ -535,7 +531,7 @@ export default function App() {
     setStepRecovery(null);
     resolvingRecoveryRef.current = false;
     setIsResolvingRecovery(false);
-    clearPendingRoles(pendingRolesRef, setPendingRoles);
+    pendingRolesRef.current = {};
     setContextNeedsReplay(false);
     chrome.runtime.sendMessage({
       action: 'SEND_MESSAGE',
@@ -549,7 +545,7 @@ export default function App() {
         recovery: autonomousRecovery,
       },
     }).then((response: { ok?: boolean; error?: string } | undefined) => {
-      if (response?.ok === false) throw new Error(response.error ?? 'The workflow was not accepted');
+      if (response?.ok !== true) throw new Error(response?.error ?? t('error.worker_stopped'));
     }).catch((error) => {
       if (conversationRevisionRef.current !== revision || activeWorkflowIdRef.current !== workflowScope.workflowId
         || activeConversationIdRef.current !== workflowScope.sessionId) return;
@@ -572,7 +568,7 @@ export default function App() {
     setStepRecovery(null);
     resolvingRecoveryRef.current = false;
     setIsResolvingRecovery(false);
-    clearPendingRoles(pendingRolesRef, setPendingRoles);
+    pendingRolesRef.current = {};
     setIsProcessing(false);
   }, []);
 
@@ -659,7 +655,7 @@ export default function App() {
     setStepRecovery(null);
     resolvingRecoveryRef.current = false;
     setIsResolvingRecovery(false);
-    clearPendingRoles(pendingRolesRef, setPendingRoles);
+    pendingRolesRef.current = {};
     closeDrawer();
     setConnectionsOpen(true);
     persistNow(nextConversations, conversation.id);
@@ -1016,92 +1012,6 @@ export default function App() {
 
 function BrandMark() {
   return <span className="grid h-8 w-8 shrink-0 grid-cols-2 gap-0.5 rounded-lg bg-slate-50 p-1.5" aria-hidden="true"><span className="rounded-full bg-sky-500" /><span className="rounded-full bg-rose-500" /><span className="rounded-full bg-amber-400" /><span className="rounded-full bg-emerald-500" /></span>;
-}
-
-function upsertStreamingMessage(
-  messages: ChatMessage[],
-  provider: AIProvider,
-  requestId: string | undefined,
-  content: string,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): ChatMessage[] {
-  if (requestId) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const existing = messages[i];
-      if (existing.requestId === requestId) {
-        if (!existing.id.endsWith('-streaming')) return messages;
-        const copy = [...messages];
-        copy[i] = { ...existing, content };
-        return copy;
-      }
-    }
-  }
-  const modeRole = consumePendingRole(provider, requestId, pendingRolesRef, setPendingRoles);
-  return [...messages, { id: `${requestId ?? crypto.randomUUID()}-streaming`, role: 'ai', provider, modeRole, content, timestamp: Date.now(), requestId }];
-}
-
-function finalizeMessage(
-  messages: ChatMessage[],
-  provider: AIProvider,
-  requestId: string | undefined,
-  content: string,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): ChatMessage[] {
-  if (requestId) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const existing = messages[i];
-      if (existing.requestId === requestId) {
-        if (!existing.id.endsWith('-streaming')) return messages;
-        const copy = [...messages];
-        copy[i] = { ...existing, id: existing.id.replace(/-streaming$/, ''), content };
-        return copy;
-      }
-    }
-  }
-  const modeRole = consumePendingRole(provider, requestId, pendingRolesRef, setPendingRoles);
-  return [...messages, { id: requestId ?? crypto.randomUUID(), role: 'ai', provider, modeRole, content, timestamp: Date.now(), requestId }];
-}
-
-function consumePendingRole(
-  provider: AIProvider,
-  requestId: string | undefined,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): string | undefined {
-  const key = requestId && pendingRolesRef.current[requestId] ? requestId : provider;
-  const role = pendingRolesRef.current[key];
-  if (!role) return undefined;
-  setPendingRoles((current) => {
-    const next = { ...current };
-    delete next[key];
-    pendingRolesRef.current = next;
-    return next;
-  });
-  return role;
-}
-
-function discardPendingRole(
-  requestId: string,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): void {
-  if (!pendingRolesRef.current[requestId]) return;
-  setPendingRoles((current) => {
-    const next = { ...current };
-    delete next[requestId];
-    pendingRolesRef.current = next;
-    return next;
-  });
-}
-
-function clearPendingRoles(
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): void {
-  pendingRolesRef.current = {};
-  setPendingRoles({});
 }
 
 function ignoreWorkflow(workflowId: string, ignoredWorkflowIdsRef: React.MutableRefObject<Set<string>>): void {
