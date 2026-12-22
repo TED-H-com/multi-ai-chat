@@ -50,6 +50,8 @@ async function completeRemaining(app: ReturnType<typeof worker>, running: Promis
   return finished;
 }
 
+const compiledWorkerFiles = new Map<string, string>();
+
 // Run the actual service worker against a Chrome transport double. Transpile its
 // extensionless browser imports without changing production module resolution.
 function worker(
@@ -275,9 +277,10 @@ function worker(
     if (cache.has(file)) return cache.get(file)!.exports;
     const module = { exports: {} };
     cache.set(file, module);
-    const code = ts.transpileModule(readFileSync(file, 'utf8'), {
+    const code = compiledWorkerFiles.get(file) ?? ts.transpileModule(readFileSync(file, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText;
+    compiledWorkerFiles.set(file, code);
     const inspectWaiters = file === path.join(root, 'src/background/service-worker.ts')
       ? '\nmodule.exports.pendingResponseCount = () => responseWaiters.size;'
       : '';
@@ -2380,4 +2383,18 @@ test('PUBLISH_HACKMD rejects messages from other extensions', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error, 'Unauthorized sender');
   app.close();
+});
+
+test('restore keeps a saved conversation without opening missing providers or sending a prompt', async (t) => {
+  const app = worker({}, true, {}, ['claude', 'gemini', 'grok']);
+  t.after(app.close);
+  await app.ready;
+  const url = 'https://chatgpt.com/c/saved';
+  const result = await app.command({ action: 'RESTORE_PROVIDER_SESSIONS', payload: {
+    urls: { chatgpt: url, claude: 'https://claude.ai/chat/another' },
+  } });
+  assert.equal(result.ok, true);
+  assert.deepEqual(app.navigations, [{ tabId: 1, url }]);
+  assert.equal(app.created.length, 0);
+  assert.equal(app.sent.length, 0);
 });
