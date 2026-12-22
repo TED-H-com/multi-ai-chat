@@ -622,6 +622,18 @@ export default function App() {
     persisterRef.current?.flush();
   };
 
+  const [sessionState, setSessionState] = useState<'idle' | 'switching' | 'failed'>('idle');
+  const switchProviderSessions = async (urls: Partial<Record<AIProvider, string>>) => {
+    const revision = conversationRevisionRef.current;
+    setSessionState('switching');
+    try {
+      const response = await chrome.runtime.sendMessage({ action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } });
+      if (revision === conversationRevisionRef.current) setSessionState(response?.ok ? 'idle' : 'failed');
+    } catch {
+      if (revision === conversationRevisionRef.current) setSessionState('failed');
+    }
+  };
+
   const startNewConversation = () => {
     if (!hydrated || isProcessing) return;
     conversationRevisionRef.current += 1;
@@ -661,7 +673,7 @@ export default function App() {
     persistNow(nextConversations, conversation.id);
     // A cancelled or rejected send may have changed a provider conversation even
     // when it never produced an app transcript entry.
-    chrome.runtime.sendMessage({ action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } }).catch(() => {});
+    void switchProviderSessions({});
   };
 
   const selectConversation = (conversation: Conversation) => {
@@ -690,10 +702,7 @@ export default function App() {
     setRoles(nextRoles);
     setTrace([]);
     persistNow(committed, conversation.id);
-    const action = conversation.providerUrls && Object.keys(conversation.providerUrls).length
-      ? { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls: conversation.providerUrls } }
-      : { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } };
-    chrome.runtime.sendMessage(action).catch(() => {});
+    void switchProviderSessions(conversation.providerUrls ?? {});
   };
 
   const deleteConversation = (id: string) => {
@@ -865,6 +874,9 @@ export default function App() {
           <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">{connectedCount}/4 {t('app.connected')}</span>
           <button type="button" onClick={() => setIsSettingsOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-300 text-xl leading-none text-slate-700 hover:bg-slate-100" title={t('app.settings')} aria-label={t('app.settings')}>⚙</button>
         </div>
+        {sessionState === 'failed' && <p role="alert" className="mt-2 text-xs text-red-700">
+          {t('connection.restore_failed')} <button type="button" className="underline" onClick={() => void switchProviderSessions(providerUrls)}>{t('recovery.retry')}</button>
+        </p>}
         {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
           {t('session.save_failed')} <button type="button" className="underline" onClick={() => persisterRef.current?.flush()}>{t('recovery.retry')}</button>
         </p>}
@@ -912,6 +924,9 @@ export default function App() {
           <div className="border-t border-slate-200 p-2.5">
             <ConnectionBar providers={providers} connections={connections} onOpenLogin={openConnection} busy={isProcessing || isOpeningUnready || !hydrated} />
             {readinessOpenError && <p role="alert" className="mt-1 text-xs text-red-700">{readinessOpenError}</p>}
+            <button type="button" className="mt-2 text-xs text-sky-800 underline disabled:opacity-50"
+              disabled={!hydrated || isProcessing || isOpeningUnready || sessionState === 'switching'}
+              onClick={() => void switchProviderSessions(providerUrls)}>{t('connection.restore')}</button>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">{t('connection.help')}</p>
           </div>
         </details>
@@ -961,7 +976,10 @@ export default function App() {
               className="shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100">
               {t('app.close')}
             </button>
-            {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
+            {sessionState === 'failed' && <p role="alert" className="mt-2 text-xs text-red-700">
+          {t('connection.restore_failed')} <button type="button" className="underline" onClick={() => void switchProviderSessions(providerUrls)}>{t('recovery.retry')}</button>
+        </p>}
+        {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
           {t('session.save_failed')} <button type="button" className="underline" onClick={() => persisterRef.current?.flush()}>{t('recovery.retry')}</button>
         </p>}
       </header>
@@ -992,7 +1010,7 @@ export default function App() {
           <button type="button" onClick={() => void publishConversation()} disabled={!messages.length || isPublishing} className="hover:text-sky-700 disabled:opacity-30">{isPublishing ? t('publish.publishing') : t('app.publish')}</button>
         </div>
       </div>
-      <InputBar mode={mode} onSend={handleSend} onCancel={stopWorkflow} disabled={!hydrated || isProcessing || !readiness.canSend}
+      <InputBar mode={mode} onSend={handleSend} onCancel={stopWorkflow} disabled={!hydrated || isProcessing || sessionState !== 'idle' || isOpeningUnready || !readiness.canSend}
         isProcessing={isProcessing} readinessNotice={readinessNotice}
         onOpenUnready={readiness.unready.length ? () => { void handleOpenUnready(); } : undefined}
         isOpeningUnready={isOpeningUnready} readinessOpenError={connectionsOpen ? undefined : readinessOpenError} />

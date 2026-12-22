@@ -749,6 +749,19 @@ async function restoreProviderSessions(urls: Partial<Record<AIProvider, string>>
   });
 }
 
+function providerSessionUrl(provider: AIProvider, savedUrl?: string): string {
+  const entry = AI_PROVIDERS[provider].url;
+  if (typeof savedUrl !== 'string' || getProviderFromUrl(savedUrl) !== provider) return entry;
+  const url = new URL(savedUrl);
+  if (url.pathname === '/' || url.pathname === '/login' || url.pathname.startsWith('/auth/')) return entry;
+  if (url.hostname === 'chat.openai.com') {
+    url.hostname = 'chatgpt.com';
+    url.searchParams.delete('model');
+    return url.href;
+  }
+  return savedUrl;
+}
+
 async function navigateProviderSessions(
   providers: AIProvider[],
   urls: Partial<Record<AIProvider, string>>,
@@ -756,8 +769,7 @@ async function navigateProviderSessions(
   if (activeWorkflowId) await abortWorkflow(activeWorkflowId);
   const results = await Promise.allSettled(providers.map(async (provider) => {
     const savedUrl = urls[provider];
-    const url = typeof savedUrl === 'string' && getProviderFromUrl(savedUrl) === provider
-      ? savedUrl : AI_PROVIDERS[provider].url;
+    const url = providerSessionUrl(provider, savedUrl);
     const tabId = connections[provider].tabId;
     if (!tabId) return;
     sessionNavigationProviders.add(provider);

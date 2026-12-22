@@ -2470,3 +2470,22 @@ test('fresh connection switches ownership without navigating the existing tab or
   assert.equal((await app.command({ ...command, provider: 'meta' })).ok, false);
   assert.equal(app.created.length, 1);
 });
+
+test('a failed restore can retry on the canonical ChatGPT host without resending prompts', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  const command = { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls: {
+    chatgpt: 'https://chat.openai.com/c/history?model=retired',
+    gemini: 'https://gemini.google.com/',
+    claude: 'https://claude.ai/login',
+  } } };
+  app.holdNavigations(async () => { throw Error('offline'); });
+  assert.equal((await app.command(command)).ok, false);
+  app.holdNavigations();
+  assert.equal((await app.command(command)).ok, true);
+  assert.deepEqual(app.navigations.slice(-4).map(n => n.url), [
+    'https://chatgpt.com/c/history', 'https://claude.ai/new', 'https://gemini.google.com/app', AI_PROVIDERS.grok.url,
+  ]);
+  assert.equal(app.sent.length, 0);
+});

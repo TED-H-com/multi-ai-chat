@@ -22,6 +22,8 @@ function detectLocale(): Locale {
 let currentLocale: Locale = detectLocale();
 
 const en: Record<string, string> = {
+  'connection.restore': 'Reopen this conversation',
+  'connection.restore_failed': 'Could not switch chats. Retry before sending.',
   'connection.fresh': 'Use new tab',
   'publish.manual': 'Published. Copy the link below.',
   'session.save_failed': 'Could not save this chat. Export it before closing.',
@@ -211,6 +213,8 @@ const en: Record<string, string> = {
 
 const zh: Record<string, string> = {
   "trace.view_full": "查看完整執行紀錄",
+  'connection.restore': '重新開啟此對話',
+  'connection.restore_failed': '切換對話失敗，請先重試再送出。',
   'connection.fresh': '改用新分頁',
   'publish.manual': '已發佈，請手動複製下方連結。',
   'session.save_failed': '對話未儲存，請在關閉前匯出。',
@@ -295,6 +299,8 @@ const zh: Record<string, string> = {
 
 const ja: Record<string, string> = {
   "trace.view_full": "実行ログをすべて表示",
+  'connection.restore': 'この会話を開き直す',
+  'connection.restore_failed': '会話を切り替えられません。送信前に再試行してください。',
   'connection.fresh': '新しいタブを使う',
   'publish.manual': '公開しました。下のリンクをコピーしてください。',
   'session.save_failed': '保存できませんでした。閉じる前に書き出してください。',
@@ -375,6 +381,8 @@ const ja: Record<string, string> = {
 
 const de: Record<string, string> = {
   "trace.view_full": "Vollständiges Ablaufprotokoll anzeigen",
+  'connection.restore': 'Chat erneut öffnen',
+  'connection.restore_failed': 'Chatwechsel fehlgeschlagen. Vor dem Senden erneut versuchen.',
   'connection.fresh': 'Neuer Tab',
   'publish.manual': 'Veröffentlicht. Bitte den Link kopieren.',
   'session.save_failed': 'Speichern fehlgeschlagen. Chat vor dem Schließen exportieren.',
@@ -455,6 +463,8 @@ const de: Record<string, string> = {
 
 const ko: Record<string, string> = {
   "trace.view_full": "전체 실행 기록 보기",
+  'connection.restore': '이 대화 다시 열기',
+  'connection.restore_failed': '대화를 전환하지 못했습니다. 보내기 전에 다시 시도하세요.',
   'connection.fresh': '새 탭 사용',
   'publish.manual': '게시했습니다. 아래 링크를 복사하세요.',
   'session.save_failed': '저장하지 못했습니다. 닫기 전에 내보내세요.',
