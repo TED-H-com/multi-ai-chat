@@ -187,10 +187,12 @@ export default function App() {
     roles: DEFAULT_DEBATE_ROLES,
     providerUrls: {},
   });
+  const [saveFailed, setSaveFailed] = useState(false);
   const persisterRef = useRef<ConversationPersister | null>(null);
   if (!persisterRef.current) {
     persisterRef.current = createConversationPersister({
-      write: (payload) => { void chrome.storage.local.set(payload).catch(() => {}); },
+      write: ({ conversations, activeConversationId }) => chrome.storage.local.set(toPersistPayload(conversations, activeConversationId)),
+      onFailureChange: setSaveFailed,
     });
   }
   const persistEnabledRef = useRef(false);
@@ -297,7 +299,7 @@ export default function App() {
           roles: nextRoles,
           providerUrls: nextUrls,
         };
-        persisterRef.current?.track(toPersistPayload(initial, selected.id));
+        persisterRef.current?.track({ conversations: initial, activeConversationId: selected.id });
         persisterRef.current?.enable();
         persistEnabledRef.current = true;
         skipHydratePersistRef.current = true;
@@ -481,7 +483,7 @@ export default function App() {
       roles,
       providerUrls,
     };
-    persisterRef.current?.track(toPersistPayload(next, activeConversationId));
+    persisterRef.current?.track({ conversations: next, activeConversationId });
     if (skipHydratePersistRef.current) {
       skipHydratePersistRef.current = false;
       return;
@@ -620,7 +622,7 @@ export default function App() {
 
   const persistNow = (nextConversations: Conversation[], nextActiveId: string) => {
     persistInputsRef.current = { ...persistInputsRef.current, conversations: nextConversations, activeConversationId: nextActiveId };
-    persisterRef.current?.track(toPersistPayload(nextConversations, nextActiveId));
+    persisterRef.current?.track({ conversations: nextConversations, activeConversationId: nextActiveId });
     persisterRef.current?.flush();
   };
 
@@ -851,6 +853,9 @@ export default function App() {
           <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">{connectedCount}/4 {t('app.connected')}</span>
           <button type="button" onClick={() => setIsSettingsOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-300 text-xl leading-none text-slate-700 hover:bg-slate-100" title={t('app.settings')} aria-label={t('app.settings')}>⚙</button>
         </div>
+        {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
+          {t('session.save_failed')} <button type="button" className="underline" onClick={() => persisterRef.current?.flush()}>{t('recovery.retry')}</button>
+        </p>}
       </header>
 
       <section className="min-h-0 max-h-[46vh] shrink overflow-y-auto overscroll-contain border-b border-slate-200 bg-white px-3 py-3">
@@ -943,7 +948,10 @@ export default function App() {
               className="shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100">
               {t('app.close')}
             </button>
-          </header>
+            {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
+          {t('session.save_failed')} <button type="button" className="underline" onClick={() => persisterRef.current?.flush()}>{t('recovery.retry')}</button>
+        </p>}
+      </header>
           <div role="log" aria-live="off" aria-label={t('trace.events')}
             className="min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-3 [overflow-wrap:anywhere]">
             {trace.length === 0 && <p className="text-xs text-slate-500">{t('trace.empty')}</p>}

@@ -222,3 +222,33 @@ test('storage keeps the longest newest prefix that fits including UTF-8 and comm
   assert.deepEqual(toPersistPayload(history, 'first').conversations, [first]);
   assert.equal(history.length, 2);
 });
+
+test('a write failure is visible until retry succeeds and stale failures cannot overwrite success', async () => {
+  let rejectOld!: (error: Error) => void;
+  const old = new Promise<void>((_, reject) => { rejectOld = reject; });
+  const states: boolean[] = [];
+  let attempts = 0;
+  const saver = createConversationPersister({
+    write: () => {
+      if (++attempts === 1) return old;
+      if (attempts === 2) throw new Error('full');
+    },
+    onFailureChange: failed => states.push(failed),
+  });
+  saver.enable();
+  saver.track(toPersistPayload([conv('a')], 'a'));
+  saver.flush();
+  saver.flush();
+  assert.deepEqual(states, [true]);
+  saver.flush();
+  rejectOld(new Error('old'));
+  await Promise.resolve();
+  assert.deepEqual(states, [true, false]);
+});
+
+test('a damaged mode and a non-text message do not prevent loading other messages', () => {
+  const question = msg('q', 'user', 'keep');
+  const [restored] = usableConversations([{ id: 'x', mode: 'removed', messages: [question, { id: 'bad', role: 'ai', content: {} }] }]);
+  assert.equal(restored.mode, 'free');
+  assert.deepEqual(restored.messages, [question]);
+});

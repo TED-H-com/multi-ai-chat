@@ -22,6 +22,7 @@ function detectLocale(): Locale {
 let currentLocale: Locale = detectLocale();
 
 const en: Record<string, string> = {
+  'session.save_failed': 'Could not save this chat. Export it before closing.',
   "trace.view_full": "View full workflow log",
   "trace.full_title": "Complete workflow history",
   "trace.events": "All workflow events",
@@ -208,6 +209,7 @@ const en: Record<string, string> = {
 
 const zh: Record<string, string> = {
   "trace.view_full": "查看完整執行紀錄",
+  'session.save_failed': '對話未儲存，請在關閉前匯出。',
   "trace.full_title": "完整執行紀錄",
   "trace.events": "所有工作流事件",
   "trace.empty": "尚無工作流事件。",
@@ -289,6 +291,7 @@ const zh: Record<string, string> = {
 
 const ja: Record<string, string> = {
   "trace.view_full": "実行ログをすべて表示",
+  'session.save_failed': '保存できませんでした。閉じる前に書き出してください。',
   "trace.full_title": "完全な実行履歴",
   "trace.events": "すべての実行イベント",
   "trace.empty": "実行イベントはまだありません。",
@@ -366,6 +369,7 @@ const ja: Record<string, string> = {
 
 const de: Record<string, string> = {
   "trace.view_full": "Vollständiges Ablaufprotokoll anzeigen",
+  'session.save_failed': 'Speichern fehlgeschlagen. Chat vor dem Schließen exportieren.',
   "trace.full_title": "Vollständiger Ablaufverlauf",
   "trace.events": "Alle Workflow-Ereignisse",
   "trace.empty": "Noch keine Workflow-Ereignisse.",
@@ -443,6 +447,7 @@ const de: Record<string, string> = {
 
 const ko: Record<string, string> = {
   "trace.view_full": "전체 실행 기록 보기",
+  'session.save_failed': '저장하지 못했습니다. 닫기 전에 내보내세요.',
   "trace.full_title": "전체 실행 기록",
   "trace.events": "모든 워크플로 이벤트",
   "trace.empty": "아직 워크플로 이벤트가 없습니다.",

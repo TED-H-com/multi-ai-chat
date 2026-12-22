@@ -67,17 +67,19 @@ export function usableConversations(raw: unknown): Conversation[] {
   const usable: Conversation[] = [];
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-    const conversation = entry as Conversation;
+    let conversation = entry as Conversation;
     if (typeof conversation.id !== 'string' || !conversation.id) continue;
-    if (conversation.messages == null) {
-      usable.push(conversation);
-      continue;
+    if (!['free', 'debate', 'consult', 'coding', 'roundtable'].includes(conversation.mode)) {
+      conversation = { ...conversation, mode: 'free', roles: undefined };
     }
+    if (conversation.messages == null) conversation = { ...conversation, messages: [] };
     if (!Array.isArray(conversation.messages)) continue;
     const messages = conversation.messages.filter((message): message is ChatMessage => (
       Boolean(message)
       && typeof message === 'object'
-      && typeof (message as ChatMessage).id === 'string'
+      && typeof message.id === 'string'
+      && typeof message.content === 'string'
+      && (message.role === 'user' || message.role === 'ai')
     ));
     if (messages.length === conversation.messages.length) usable.push(conversation);
     else usable.push({ ...conversation, messages });
@@ -162,6 +164,7 @@ export function fitConversationsForStorage(conversations: Conversation[]): Conve
 
 export function createConversationPersister(options: {
   write: (payload: ConversationPersistPayload) => void | Promise<void>;
+  onFailureChange?: (failed: boolean) => void;
   delayMs?: number;
   schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   cancel?: (id: ReturnType<typeof setTimeout>) => void;
@@ -169,6 +172,7 @@ export function createConversationPersister(options: {
   const delayMs = options.delayMs ?? 350;
   const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
   const cancelTimer = options.cancel ?? ((id) => clearTimeout(id));
+  let revision = 0;
   let enabled = false;
   let latest: ConversationPersistPayload | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -196,11 +200,16 @@ export function createConversationPersister(options: {
       timer = undefined;
     }
     if (!enabled || !latest) return;
+    const current = ++revision;
+    const report = (failed: boolean) => {
+      if (current === revision) options.onFailureChange?.(failed);
+    };
     try {
       const result = options.write(latest);
-      if (result && typeof result.then === 'function') void result.catch(() => {});
+      if (result) void result.then(() => report(false), () => report(true));
+      else report(false);
     } catch {
-      // Quota / shutdown failures must not surface as unhandled rejections.
+      report(true);
     }
   }
 
