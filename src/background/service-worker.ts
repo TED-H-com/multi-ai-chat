@@ -259,7 +259,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
   if (isOwner && (changeInfo.status === 'loading' || changeInfo.status === 'complete')) {
     const navigationError = new Error(encodeError('error.reloaded', { provider }));
-    if (changeInfo.status === 'loading') rejectUnboundWaitersForProvider(provider, tabId, navigationError);
+    // Unbound requests check readiness and bind the document before sending.
     void verifyBoundWaiterDocuments(provider, tabId, navigationError);
   }
 
@@ -1145,14 +1145,6 @@ function rejectWaitersForProvider(provider: AIProvider, error: Error): void {
   }
 }
 
-function rejectUnboundWaitersForProvider(provider: AIProvider, tabId: number, error: Error): void {
-  for (const [requestId, waiter] of responseWaiters) {
-    if (waiter.provider === provider && waiter.tabId === tabId && waiter.documentId === undefined) {
-      rejectResponseWaiter(requestId, error);
-    }
-  }
-}
-
 async function verifyBoundWaiterDocuments(provider: AIProvider, tabId: number, error: Error): Promise<void> {
   const snapshots = Array.from(responseWaiters, ([requestId, waiter]) => ({
     requestId,
@@ -1164,7 +1156,14 @@ async function verifyBoundWaiterDocuments(provider: AIProvider, tabId: number, e
     && typeof snapshot.documentId === 'string'
   ));
   if (snapshots.length === 0) return;
-  const currentDocumentId = await currentTopFrameDocumentId(tabId);
+  // Same-document URL changes can temporarily prevent script injection.
+  let currentDocumentId = await currentTopFrameDocumentId(tabId);
+  for (let retry = 0; !currentDocumentId && retry < 2; retry++) {
+    await delay(50);
+    if (!snapshots.some(({ requestId, waiter }) => responseWaiters.get(requestId) === waiter)) return;
+    currentDocumentId = await currentTopFrameDocumentId(tabId);
+  }
+  if (!currentDocumentId) return;
   for (const { requestId, waiter, documentId } of snapshots) {
     if (responseWaiters.get(requestId) !== waiter
       || waiter.tabId !== tabId
