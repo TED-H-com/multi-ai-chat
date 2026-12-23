@@ -310,6 +310,9 @@ export default function App() {
         setStandbyProvider(standby);
         setFreeTargets(savedTargets.length ? savedTargets : activeProviders(standby));
         const refreshing = Boolean(activeConversationIdRef.current);
+        // Another panel changed the active conversation. The trace on screen
+        // describes the conversation this panel showed before.
+        if (refreshing && activeConversationIdRef.current !== selected.id) setTrace([]);
         conversationRevisionRef.current += 1;
         activeWorkflowIdRef.current = undefined;
         setConversations(initial);
