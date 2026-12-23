@@ -1056,7 +1056,7 @@ function relayProviderRequestState(message: ExtensionMessage, sender: chrome.run
   );
   if (waiter.submission === 'submitted' && waiter.documentId && activeWorkflowId === waiter.workflowId) {
     pendingReplyUrls.delete(waiter);
-    workflowProviders.set(waiter.provider, sender.tab.url);
+    recordProviderUrl(waiter.provider, message.requestId, sender.tab.url);
   }
   void checkpointProviderState(message.requestId, state, waiter.submission, waiter.documentId).catch(() => {
     // The awaited attempt checkpoint still guards against replay on restart.
@@ -1068,6 +1068,20 @@ function relayProviderRequestState(message: ExtensionMessage, sender: chrome.run
     stage: `provider_${state}`,
     submission: waiter.submission,
     ...sanitizeProviderRequestDiagnostics(payload.diagnostics),
+  });
+}
+
+function recordProviderUrl(provider: AIProvider, requestId: string, url: string, chunk = false): void {
+  workflowProviders.set(provider, url);
+  const checkpoint = activeCheckpoint;
+  if (checkpoint?.current?.requestId !== requestId) return;
+  const saved = checkpoint.providerUrls?.[provider];
+  if (saved?.requestId === requestId && saved.url === url) return;
+  const providerUrls = { ...checkpoint.providerUrls, [provider]: { requestId, url } };
+  activeCheckpoint = { ...checkpoint, providerUrls };
+  // State reports and completed turns already write the checkpoint.
+  if (chunk) void persistCheckpoint(activeCheckpoint).catch(() => {
+    console.warn('Could not persist provider thread link', { provider });
   });
 }
 
@@ -1120,7 +1134,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
     const responseUrl = pendingReplyUrls.get(waiter);
     if (responseUrl && activeWorkflowId === waiter.workflowId
       && (waiter.submission === 'submitted' || (done && !/^\[Error:.*]$/s.test(response)))) {
-      workflowProviders.set(waiter.provider, responseUrl);
+      recordProviderUrl(waiter.provider, requestId, responseUrl, !done);
     }
     await chrome.runtime.sendMessage({
       action: done ? 'RESPONSE_DONE' : 'RESPONSE_CHUNK',
@@ -1471,7 +1485,7 @@ async function notifyInterruptedWorkflow(target?: { clientId?: string; sessionId
     const restoreTarget = { clientId: target.clientId, sessionId: target.sessionId };
     const checkpointStored = await chrome.storage.local.get([WORKFLOW_CHECKPOINT_STORAGE_KEY, 'pendingConversationSwitch']);
     if (activeWorkflowId || restoreInFlight) return;
-    const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
+    const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY], getProviderFromUrl);
     if (checkpoint && checkpoint.sessionId === target.sessionId
       && (checkpoint.mode === 'roundtable' || checkpoint.mode === 'debate'
         || checkpoint.mode === 'consult' || checkpoint.mode === 'coding')) {
@@ -1519,6 +1533,10 @@ async function initializeCheckpointRestore(
   activeClientId = target.clientId;
   workflowAborted = false;
   workflowProviders.clear();
+  for (const provider of PROVIDERS) {
+    const link = checkpoint.providerUrls?.[provider];
+    if (link) workflowProviders.set(provider, link.url);
+  }
   lastWorkflowStatus = undefined;
   lastRoleAssignment = undefined;
   activeCheckpoint = checkpointForClient(checkpoint, target.clientId);
@@ -1654,6 +1672,11 @@ async function reconcileSavedRequest(): Promise<void> {
   waiter.documentId = documentId;
   waiter.deliveryAccepted = true;
   waiter.releaseDelivery();
+  // Read between binding and querying the document. It may have changed threads since completing.
+  const saved = checkpoint.providerUrls?.[current.provider];
+  const hasThread = saved?.requestId === current.requestId && /\/(?:c|chat|app|prompt)\/[^/]+/.test(new URL(saved.url).pathname);
+  const tabUrl = hasThread ? undefined : await chrome.tabs.get(connection.tabId).then(tab => tab?.url, () => undefined);
+  checkAborted(checkpoint.workflowId);
   let snapshot: { state?: unknown; submission?: unknown; response?: unknown } | undefined;
   try {
     snapshot = await deliverToTab(current.provider, connection.tabId, {
@@ -1677,6 +1700,10 @@ async function reconcileSavedRequest(): Promise<void> {
   waiter.submission = preserveStrongestSubmissionEvidence(
     waiter.submission, preserveStrongestSubmissionEvidence(observedSubmission, submissionEvidenceForState(state)),
   );
+  if (tabUrl && getProviderFromUrl(tabUrl) === current.provider && submissionEvidenceForState(state) === 'submitted'
+    && activeCheckpoint?.providerUrls?.[current.provider] === saved) {
+    recordProviderUrl(current.provider, current.requestId, tabUrl);
+  }
   await checkpointProviderState(current.requestId, state, waiter.submission, documentId);
   checkAborted(checkpoint.workflowId);
   if (state === 'response_complete' && typeof snapshot?.response === 'string') {

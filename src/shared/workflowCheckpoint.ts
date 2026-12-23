@@ -59,6 +59,7 @@ export interface WorkflowCheckpoint {
   recovery: AutonomousRecoverySettings;
   contributions: WorkflowContributionCheckpoint[];
   current?: WorkflowRequestCheckpoint;
+  providerUrls?: Partial<Record<AIProvider, { requestId: string; url: string }>>;
   failures: WorkflowFailureCheckpoint[];
   createdAt: number;
   updatedAt: number;
@@ -97,7 +98,10 @@ export function createWorkflowCheckpoint(start: WorkflowCheckpointStart, now = D
   };
 }
 
-export function normalizeWorkflowCheckpoint(value: unknown): WorkflowCheckpoint | undefined {
+export function normalizeWorkflowCheckpoint(
+  value: unknown,
+  getProviderFromUrl?: (url: string) => AIProvider | null,
+): WorkflowCheckpoint | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const candidate = value as Partial<WorkflowCheckpoint>;
   if (candidate.version !== WORKFLOW_CHECKPOINT_VERSION
@@ -115,8 +119,24 @@ export function normalizeWorkflowCheckpoint(value: unknown): WorkflowCheckpoint 
     || !candidate.contributions.every(isContribution)
     || !candidate.failures.every(isFailure)
     || (candidate.current !== undefined && !isCurrent(candidate.current))) return undefined;
+  const { providerUrls, ...checkpoint } = candidate;
+  const links: WorkflowCheckpoint['providerUrls'] = {};
+  // Restore supplies the URL validator. Cleanup only needs the workflow ID.
+  if (getProviderFromUrl && providerUrls && typeof providerUrls === 'object') {
+    for (const [provider, link] of Object.entries(providerUrls)) {
+      if (!isProvider(provider) || !link || typeof link.requestId !== 'string' || !link.requestId
+        || typeof link.url !== 'string' || getProviderFromUrl(link.url) !== provider) continue;
+      const { requestId, url } = link;
+      if ((candidate.current?.provider === provider && candidate.current.requestId === requestId
+        && candidate.current.submission === 'submitted')
+        || candidate.contributions.some(item => item.provider === provider && item.requestId === requestId)) {
+        links[provider] = { requestId, url };
+      }
+    }
+  }
   return {
-    ...candidate,
+    ...checkpoint,
+    ...(Object.keys(links).length ? { providerUrls: links } : {}),
     recovery: normalizeRecovery(candidate.recovery),
   } as WorkflowCheckpoint;
 }
@@ -159,6 +179,11 @@ export function checkpointTurnCompleted(
   now = Date.now(),
 ): WorkflowCheckpoint {
   const withoutCurrent = checkpoint.current?.turnKey === contribution.turnKey ? undefined : checkpoint.current;
+  // Roundtable supplies the turn but omits the request ID when it completes.
+  if (!contribution.requestId && checkpoint.current?.turnKey === contribution.turnKey
+    && checkpoint.current.provider === contribution.provider) {
+    contribution = { ...contribution, requestId: checkpoint.current.requestId };
+  }
   const existing = checkpoint.contributions.findIndex((item) => item.turnKey === contribution.turnKey);
   const contributions = existing < 0
     ? [...checkpoint.contributions, contribution]
