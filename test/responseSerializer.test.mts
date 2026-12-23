@@ -195,3 +195,17 @@ test('a final read must grow past the cached length to replace it, even by one c
   assert.equal(longerResponseText('Yes', 'No!'), 'Yes');
   assert.equal(longerResponseText('Yes', 'Yes.'), 'Yes.');
 });
+
+test('a parent list item keeps instructions after its sublist in reading order', () => {
+  const tasks = element('ul', [
+    element('li', [
+      element('p', ['Before deploying:']),
+      element('ol', [element('li', ['Back up']), element('li', ['Verify backup'])]),
+      element('p', ['Now deploy.']),
+    ]),
+    element('li', ['Monitor']),
+  ]);
+
+  assert.equal(serializeResponseText(tasks),
+    '- Before deploying:\n  1. Back up\n  2. Verify backup\n\n  Now deploy.\n- Monitor');
+});

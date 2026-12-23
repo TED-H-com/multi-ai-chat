@@ -140,28 +140,37 @@ function serializeList(element: Element, ordered: boolean, context: Serializatio
 }
 
 function serializeListItem(item: Element, marker: string, context: SerializationContext, depth: number): string {
+  const indent = '  '.repeat(depth);
+  const continuationIndent = `${indent}${' '.repeat(marker.length + 1)}`;
+  const output: string[] = [];
   let content = '';
-  const nested: string[] = [];
+  // A paragraph can follow a nested list within the same item. Emit each run
+  // of prose where it occurs and give only the first run the item's marker.
+  const flushContent = () => {
+    const [first, ...rest] = normalizeDocument(content).split('\n');
+    content = '';
+    if (!output.length) output.push(`${indent}${marker}${first ? ` ${first}` : ''}`);
+    else if (first) output.push('', `${continuationIndent}${first}`);
+    for (const line of rest) output.push(`${continuationIndent}${line}`);
+  };
+
   for (const child of Array.from(item.childNodes ?? [])) {
     if (child.nodeType === ELEMENT_NODE) {
       const childElement = child as Element;
       const childTag = tagName(childElement);
       if (childTag === 'UL' || childTag === 'OL') {
         const nestedList = serializeList(childElement, childTag === 'OL', context, depth + 1);
-        if (nestedList) nested.push(nestedList);
+        if (nestedList) {
+          flushContent();
+          output.push(nestedList);
+        }
         continue;
       }
     }
     content += serializeNode(child, context);
   }
 
-  const indent = '  '.repeat(depth);
-  const continuationIndent = `${indent}${' '.repeat(marker.length + 1)}`;
-  const lines = normalizeDocument(content).split('\n').filter((line, index, all) => line || (index > 0 && index < all.length - 1));
-  const first = lines.shift() ?? '';
-  const output = [`${indent}${marker}${first ? ` ${first}` : ''}`];
-  output.push(...lines.map((line) => `${continuationIndent}${line}`));
-  output.push(...nested);
+  flushContent();
   return output.join('\n');
 }
 
