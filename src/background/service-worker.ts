@@ -168,6 +168,8 @@ const excludedSessionTabs = new Map<AIProvider, Set<number>>();
 const lastStatusDocuments = new Map<AIProvider, string>();
 // Providers whose current page has reported that it cannot tell its sign-in state.
 const unknownStatusProviders = new Set<AIProvider>();
+// Counts the loads of each provider's tab, to tell a report of the previous page from one of the new page.
+const providerPageLoads = new Map<AIProvider, number>();
 const sendReadinessChecks = new Set<(provider: AIProvider) => void>();
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
@@ -305,7 +307,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     void verifyBoundWaiterDocuments(provider, tabId, navigationError);
   }
 
-  if (isOwner && changeInfo.status === 'loading') unknownStatusProviders.delete(provider);
+  if (isOwner && changeInfo.status === 'loading') {
+    unknownStatusProviders.delete(provider);
+    providerPageLoads.set(provider, (providerPageLoads.get(provider) ?? 0) + 1);
+  }
   const becameAvailable = changeInfo.discarded === false || changeInfo.frozen === false;
   const urlOnly = changeInfo.url !== undefined && changeInfo.status === undefined && !becameAvailable;
   const markChecking = !isOwner || changeInfo.status === 'loading' || becameAvailable;
@@ -441,12 +446,15 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       );
       if (next === current) return false;
       const provider = message.provider;
+      const pageLoads = providerPageLoads.get(provider);
       const accept = () => {
         if (connections[provider] !== current || sessionNavigationProviders.has(provider)) return;
         clearStatusProbeRetry(provider, next.tabId);
         const changed = updateConnection(provider, next);
         if (sender.documentId) lastStatusDocuments.set(provider, sender.documentId);
-        if (next.status === 'checking') unknownStatusProviders.add(provider);
+        // The document check below is asynchronous. A tab that started loading
+        // in the meantime shows a page that has not reported yet.
+        if (next.status === 'checking' && providerPageLoads.get(provider) === pageLoads) unknownStatusProviders.add(provider);
         if (changed) broadcastConnections();
       };
       // A late report from the previous page can race the fresh status request.

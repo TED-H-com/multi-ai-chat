@@ -282,6 +282,52 @@ test('a page that starts loading again after an unknown report is waited for lik
   assert.equal(app.pendingTimerCount(), 0);
 });
 
+test('an unknown report checked across a reload does not shorten the wait for the reloading page', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() }, true, { claude: null });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  app.holdDocumentProbes(async tabId => { if (tabId === 2) await held; });
+  // The same page reports again, and the tab starts loading while that report is checked.
+  app.receive({ action: 'STATUS_REPORT', provider: 'claude', payload: { loggedIn: null } },
+    { tab: { id: 2, url: 'https://claude.ai/new', status: 'complete' } });
+  app.failStatusProbe('claude', 'The message port closed before a response was received.');
+  app.updateTab(2, { status: 'loading', url: urls.claude });
+  release();
+  await setImmediate();
+  app.holdDocumentProbes();
+  app.setDocumentId(2, 'new-2');
+  t.mock.timers.tick(9000);
+  await setImmediate();
+  assertWaiting(app);
+});
+
+test('Stop during the five seconds for an unknown page ends the wait and leaves no timer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const checkpoint = savedDebate();
+  const app = worker({ multiAiWorkflowCheckpoint: checkpoint }, true, { claude: null });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  t.mock.timers.tick(1000);
+  await setImmediate();
+  assertWaiting(app);
+  const payload = { ...reconnect.payload, workflowId: checkpoint.workflowId };
+  assert.equal((await app.command({ action: 'CANCEL_WORKFLOW', payload })).ok, true);
+  assert.equal(app.pendingTimerCount(), 0);
+  t.mock.timers.tick(10_000);
+  await setImmediate();
+  assert.equal(app.sent.length, 0);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
 test('Stop releases the extended readiness wait immediately and stops the saved request', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { local, session, request } = await interruptedDebate(t);
