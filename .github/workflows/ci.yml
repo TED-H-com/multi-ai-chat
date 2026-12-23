@@ -48,6 +48,21 @@ jobs:
             exit 1
           fi
 
+      - name: Confirm the release archive is reproducible
+        id: archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          archive="$RUNNER_TEMP/multi-ai-chat-store-v${version}.zip"
+          python3 scripts/package-extension.py --output "$archive"
+          release_checksum="store/multi-ai-chat-store-v${version}.zip.sha256"
+          if [[ -e "$release_checksum" ]] && ! cmp "$release_checksum" "${archive}.sha256"; then
+            echo "The archive built here does not match $release_checksum." >&2
+            exit 1
+          fi
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
+
       - name: Test the packaged extension against local provider pages
         run: |
           npx playwright install --with-deps chromium
@@ -58,5 +73,15 @@ jobs:
         with:
           name: multi-ai-chat-${{ github.sha }}
           path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: multi-ai-chat-store-${{ github.sha }}
+          path: |
+            ${{ steps.archive.outputs.path }}
+            ${{ steps.archive.outputs.path }}.sha256
           if-no-files-found: error
           retention-days: 14
