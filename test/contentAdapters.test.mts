@@ -10,6 +10,51 @@ type Provider = 'chatgpt' | 'gemini' | 'grok' | 'meta';
 type Attributes = Record<string, string>;
 const compiled = new Map<string, string>();
 
+// Node's mock timers before 22.20 and 24.8, including 22.18.0, the version CI
+// uses, re-arm an interval that clears itself inside its own callback, which
+// browsers never do. Pages clear their response polling and done-check
+// intervals that way, so the clock they get drops the callbacks of cleared
+// intervals. On those versions such an interval stays queued and fires as a
+// no-op, which is harmless for the positive delays pages use.
+function pageClock() {
+  // Capture the mocked timers, as a page does when it loads.
+  const timers = { setTimeout, clearTimeout, setInterval, clearInterval };
+  const cleared = new WeakSet<object>();
+  const forget = (timer: unknown) => {
+    if (timer && typeof timer === 'object') cleared.add(timer);
+  };
+  return {
+    Date,
+    setTimeout: timers.setTimeout,
+    clearTimeout(timer?: Parameters<typeof clearTimeout>[0]) {
+      forget(timer);
+      timers.clearTimeout(timer);
+    },
+    setInterval(callback: (...args: any[]) => void, delay?: number, ...args: any[]) {
+      const timer = timers.setInterval(() => {
+        if (!cleared.has(timer)) callback(...args);
+      }, delay);
+      return timer;
+    },
+    clearInterval(timer?: Parameters<typeof clearInterval>[0]) {
+      forget(timer);
+      timers.clearInterval(timer);
+    },
+  };
+}
+
+test('a page interval that clears itself in its own callback stops, as in a browser', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const clock = pageClock();
+  let runs = 0;
+  const timer = clock.setInterval(() => {
+    runs += 1;
+    clock.clearInterval(timer);
+  }, 1000);
+  t.mock.timers.tick(5000);
+  assert.equal(runs, 1);
+});
+
 // Use the whole-script loader from chatgptStatusReporting, caching only the
 // compiled JS across tests. Each page gets its own modules, DOM and listeners.
 function loadAdapter(provider: Provider, context: vm.Context) {
@@ -33,7 +78,7 @@ function loadAdapter(provider: Provider, context: vm.Context) {
 
 function page(t: TestContext, provider: Provider) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10_000 });
-  const clock = { Date, setTimeout, clearTimeout, setInterval, clearInterval };
+  const clock = pageClock();
   const messages: any[] = [];
   let listener: Function;
   let mutate: () => void;
