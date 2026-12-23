@@ -15,16 +15,28 @@ const editors = {
   'gemini.google.com': '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea><button class="send-button">Send</button>',
   'grok.com': '<div data-testid="chat-input"><textarea aria-label="Ask Grok anything"></textarea><button data-testid="chat-submit">Send</button></div>',
 };
+// Provider id, with its fixture host and the name on its panel cards.
+const providers = {
+  chatgpt: { host: 'chatgpt.com', name: 'ChatGPT' },
+  claude: { host: 'claude.ai', name: 'Claude' },
+  gemini: { host: 'gemini.google.com', name: 'Gemini' },
+  grok: { host: 'grok.com', name: 'Grok' },
+};
+const question = turn => `Local smoke ${turn}`;
 
+// Every fixture answers any prompt the same way, so it also keeps what it was
+// actually asked: a stale or misrouted prompt must not look like a good turn.
 function fixture(editor) {
   return `<!doctype html><style>div, textarea{min-height:40px;white-space:pre-wrap}</style>
     ${editor}<main></main><script>
     const input = document.querySelector('textarea, [contenteditable]');
     const main = document.querySelector('main');
     let count = 0;
+    window.prompts = [];
     document.querySelector('button:not([data-testid="accounts-profile-button"])').onclick = () => {
       const prompt = input.value || input.innerText;
       if (!prompt) return;
+      window.prompts.push(prompt);
       const user = document.createElement('div');
       user.dataset.testid = 'user-message';
       user.dataset.messageAuthorRole = 'user';
@@ -40,6 +52,39 @@ function fixture(editor) {
       setTimeout(() => { reply.textContent = 'Answer ' + location.hostname + ' ' + (++count); }, 1100);
     };
   </script>`;
+}
+
+// The worker sends the typed text between these delimiters, next to context and policy.
+const currentTask = prompt => prompt.match(/^--- Current user task ---\n+([^]*?)\n+--- End current user task ---$/m)?.[1];
+
+// Runs in the panel. A reply streams for about a second, which a poll from this
+// process can miss, so the page records every transcript state it ever shows.
+function recordTranscript() {
+  window.transcriptFrames = [];
+  const record = () => {
+    const cards = Array.from(document.querySelectorAll('article'), article => {
+      const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      while (walker.nextNode()) texts.push(walker.currentNode.data.trim());
+      return texts.filter(Boolean).join(' ');
+    });
+    if (cards.join('\n') !== window.transcriptFrames.at(-1)?.join('\n')) window.transcriptFrames.push(cards);
+  };
+  new MutationObserver(record).observe(document.body, { childList: true, subtree: true, characterData: true });
+  record();
+}
+
+// Retries a check until it passes; when time runs out its last failure is the report.
+async function eventually(check, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    try {
+      return await check();
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
 }
 
 const directory = mkdtempSync(join(tmpdir(), 'multi-ai-chat-'));
@@ -87,16 +132,35 @@ try {
     const state = await chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS' });
     return state.chatgpt.status === 'connected' && (await chrome.tabs.query({ url: 'https://chatgpt.com/*' })).length === 2;
   });
+  await panel.evaluate(recordTranscript);
+  const transcript = [];
   for (const turn of [1, 2]) {
-    await panel.locator('textarea').fill(`Local smoke ${turn}`);
+    await panel.locator('textarea').fill(question(turn));
     await panel.getByRole('button', { name: 'Send', exact: true }).click();
-    await panel.getByText(/^Working /).first().waitFor();
+    // A turn appends the question and one finished reply per provider, in arrival order.
+    const frames = await eventually(async () => {
+      const frames = await panel.evaluate(() => window.transcriptFrames);
+      const [asked, ...replies] = frames.at(-1).slice(transcript.length);
+      assert.deepEqual([...frames.at(-1).slice(0, transcript.length), asked, ...replies.sort()],
+        [...transcript, `You ${question(turn)}`, ...Object.values(providers).map(({ host, name }) => `${name} Answer ${host} ${turn}`).sort()]);
+      return frames;
+    });
     await panel.locator('textarea:enabled').waitFor();
-    for (const host of Object.keys(editors)) {
-      await panel.getByText(`Answer ${host} ${turn}`, { exact: true }).waitFor();
+    for (const { host, name } of Object.values(providers)) {
+      // Finishing a reply remounts its card, so find it again in every frame.
+      const states = frames.map(frame => frame.slice(transcript.length + 1).find(card => card.startsWith(`${name} `)))
+        .filter((state, index, all) => state && state !== all[index - 1]);
+      // The final text may or may not also be relayed as a chunk before completion.
+      assert.deepEqual(states.filter(state => state !== `${name} responding… Answer ${host} ${turn}`),
+        [`${name} responding… Working ${host}`, `${name} Answer ${host} ${turn}`], `${name} must stream turn ${turn} before finishing it`);
+      const pages = context.pages().filter(page => new URL(page.url()).hostname === host);
+      const prompts = (await Promise.all(pages.map(page => page.evaluate(() => window.prompts)))).flat();
+      assert.deepEqual(prompts.map(currentTask), [1, 2].slice(0, turn).map(question), `${name} must be asked each question once, as typed`);
     }
+    transcript.push(...frames.at(-1).slice(transcript.length));
   }
   assert.equal(await old.locator('textarea').inputValue(), 'keep my draft');
+  assert.deepEqual(await old.evaluate(() => window.prompts), []);
   await panel.reload();
   await panel.getByText('Answer grok.com 2', { exact: true }).waitFor();
   assert.equal(await panel.locator('article').count(), 10);
