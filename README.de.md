@@ -92,7 +92,7 @@ Beide Versionen verwenden die Web-Sitzungen der Provider und benötigen keine Mo
 
 Am Rundtisch kannst du einen Beitrag überspringen oder abbrechen. Jeder neue Versuch erhält eine eigene Anfrage-ID. Bei erfolgreichem oder unklarem Versand ist „Erneut versuchen“ deaktiviert. Bei manueller Wiederherstellung hast du vier Minuten Zeit für die Entscheidung.
 
-Bei allen fünf Anbietern muss die Sendetaste auf der Seite aktiv sein. Die Erweiterung klickt einmal und prüft die Bestätigung. Sie weicht nie auf die Eingabetaste (Enter) aus.
+Auf allen fünf Anbieterseiten braucht die Erweiterung eine aktive Schaltfläche zum Senden. Sie klickt einmal und prüft die Bestätigung. Fehlt die Schaltfläche, bricht sie ab, ohne Enter zu drücken.
 
 Die Sprache der Oberfläche bestimmt die Antwortsprache nicht. Vorrang haben ausdrückliche Sprach- oder Übersetzungswünsche, dann noch gültige Vorgaben aus diesem Chat und zuletzt die Sprache deiner Aufgabe. Zitate und frühere KI-Antworten dienen als Quellen. Im Auszug können ältere Nachrichten fehlen und lange Texte gekürzt sein.
 
@@ -149,7 +149,7 @@ Lade anschließend den erzeugten Ordner `dist/` über `chrome://extensions`. Wä
 1. Wähle eine Workflow-Karte.
 2. Im freien Modus bleiben alle vier Provider ausgewählt; nicht benötigte Provider kannst du abwählen.
 3. Klappe **KI-Verbindungen** auf und öffne fehlende Provider oder melde dich an.
-4. Gib eine Frage ein und drücke Enter oder **Senden**.
+4. Gib die Frage im Seitenbereich ein und drücke Enter oder klicke auf **Senden**.
 5. Verfolge den Workflow-Status; mit **Stopp** kannst du jederzeit abbrechen.
 6. Stelle nach Abschluss weitere Fragen oder starte über das Menü einen **Neuen Chat**.
 
@@ -189,12 +189,13 @@ npm run verify
 npm audit
 ```
 
-Wichtige Module:
+### Wichtige Module
 
-- `src/background/service-worker.ts`: Workflow-Steuerung, Request-Isolation, Abbruch und Tab-Wiederherstellung
-- `src/content/base.ts`: geprüfte Eingabe-, Sende- und Antwortlogik
-- `src/content/*.ts`: Provider-spezifische Selektoren und Editor-Strategien
-- `src/sidepanel/`: React-Oberfläche, lokale Sitzungen, Markdown, Themes und Lokalisierung
+- `src/background/service-worker.ts` Workflow-Steuerung, Trennung von Anfragen, Abbruch und Wiederherstellung von Tabs
+- `src/content/base.ts` Prüfen der Eingabe, Versand und Zuordnung von Antworten
+- `src/content/*.ts` Selektoren und Editorfunktionen der einzelnen Anbieter
+- `src/sidepanel/` React-Oberfläche, lokale Sitzungen, Markdown, Designs und Lokalisierung
+- `src/shared/` Gemeinsame Typen, Konstanten, Regeln für die Wiederherstellung, Fehler und Übersetzungen
 
 Führe vor einem Pull Request `npm run verify` aus. Wenn eine Provider-Seite nicht mehr funktioniert, erstelle ein [Issue](https://github.com/TED-H-com/multi-ai-chat/issues) mit Provider und Browser-Version. Entferne zuvor Prompts, Antworten, Kontodaten und Tokens aus Screenshots oder Logs.
 
@@ -209,3 +210,7 @@ Führe vor einem Pull Request `npm run verify` aus. Wenn eine Provider-Seite nic
 Gesponsert von [AI-Sister.com](https://ai-sister.com). Erstellt von Ted Huang ([TED@TED-H.com](mailto:TED@TED-H.com), [ted-h.com](https://ted-h.com)).
 
 Besonderer Dank gilt [@DaveTseng2019](https://github.com/DaveTseng2019) für umfangreiche Beiträge zu v0.2.x: Zuverlässigkeit beim Senden und Empfangen, Verbindungswiederherstellung, lokalisierte Fehlerbehandlung, Dark Mode, Side-Panel-UX, das transparente Symbol und die Projektlizenz.
+
+## Architektur der Anbieteranbindung
+
+Der [Architekturleitfaden](./docs/provider-architecture.md) erklärt die Einrichtung der Anbieter, die Umgebungsvariablen für Tests und die Wiederherstellung nach Fehlern.

@@ -92,7 +92,7 @@ Node.js 24.22.1에서 로컬 처리 시간을 비교했습니다. 준비 실행 
 
 원탁 토론에서 이번 발언을 건너뛰거나 취소할 수 있습니다. 다시 시도할 때는 새 요청 ID를 사용합니다. 이미 전송했거나 전송 여부가 불확실하면 다시 시도 버튼이 비활성화됩니다. 수동 복구 시 4분 안에 선택하세요.
 
-다섯 AI 모두 활성화된 전송 버튼이 필요합니다. 확장 프로그램은 버튼을 한 번 누르고 전송 여부를 확인합니다. 대신 Enter 키를 누르지 않습니다.
+다섯 AI 사이트 모두 활성화된 전송 버튼이 필요합니다. 확장 프로그램은 버튼을 한 번 누르고 전송 여부를 확인합니다. 버튼이 없으면 Enter 키를 누르지 않고 멈춥니다.
 
 화면 언어와 답변 언어는 별개입니다. 명시한 언어나 번역 요청을 우선하고, 그다음에는 이 대화에서 아직 유효한 언어 설정을 따르도록 지시합니다. 둘 다 없으면 질문에 쓴 언어를 사용합니다. 인용문과 이전 AI 답변은 참고 자료입니다. 이전 대화에서 오래된 메시지는 빠지거나 긴 글은 줄어들 수 있습니다.
 
@@ -149,7 +149,7 @@ npm run verify
 1. Workflow 모드 카드를 선택합니다.
 2. 자유 모드는 기본적으로 네 provider가 모두 선택됩니다. 필요 없는 provider는 끌 수 있습니다.
 3. **AI 연결**을 펼치고 누락된 provider를 열거나 로그인합니다.
-4. 질문을 입력하고 Enter 또는 **전송**을 누릅니다.
+4. 측면 패널에 질문을 입력한 뒤 Enter 키를 누르거나 **전송**을 클릭하세요.
 5. Workflow 상태를 확인합니다. 언제든 **중지**할 수 있습니다.
 6. 완료 후 계속 질문하거나 메뉴에서 **새 대화**를 시작합니다.
 
@@ -189,12 +189,13 @@ npm run verify
 npm audit
 ```
 
-주요 모듈:
+### 주요 모듈
 
-- `src/background/service-worker.ts`: workflow 조율, request 격리, 취소, 탭 복구
-- `src/content/base.ts`: 검증된 입력, 전송, 응답 engine
-- `src/content/*.ts`: provider별 selector와 editor strategy
-- `src/sidepanel/`: React UI, 로컬 session, Markdown, theme, localization
+- `src/background/service-worker.ts` 워크플로 제어, 요청 분리, 취소 및 탭 복구
+- `src/content/base.ts` 입력 검증, 전송 및 답변 추적
+- `src/content/*.ts` AI 사이트별 선택자와 편집기 제어 방식
+- `src/sidepanel/` React 측면 패널, 로컬 세션, Markdown, 테마 및 현지화
+- `src/shared/` 공통 타입, 상수, 복구 정책, 오류 처리 및 번역
 
 Pull Request를 열기 전에 `npm run verify`를 실행하세요. Provider 페이지가 작동하지 않으면 provider와 브라우저 버전을 적어 [Issue](https://github.com/TED-H-com/multi-ai-chat/issues)를 열 수 있습니다. 스크린샷이나 log에서는 prompt, 응답, 계정 정보, Token을 제거하세요.
 
@@ -209,3 +210,7 @@ Pull Request를 열기 전에 `npm run verify`를 실행하세요. Provider 페�
 [AI-Sister.com](https://ai-sister.com)의 후원으로 개발되었습니다. 제작자 Ted Huang([TED@TED-H.com](mailto:TED@TED-H.com), [ted-h.com](https://ted-h.com)).
 
 전송 및 응답 안정성, 연결 복구, 다국어 오류 처리, 다크 모드, Side Panel UX, 투명 아이콘, 프로젝트 라이선스 등 v0.2.x에 크게 기여한 [@DaveTseng2019](https://github.com/DaveTseng2019)에게 특별히 감사드립니다.
+
+## AI 서비스 연동 구조
+
+[연동 구조 안내서](./docs/provider-architecture.md)에서 AI 서비스 설정, 테스트용 환경 변수, 오류 발생 시 복구 방법을 확인할 수 있습니다.

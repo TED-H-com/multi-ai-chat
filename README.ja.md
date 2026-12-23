@@ -92,7 +92,7 @@ npm run benchmark
 
 円卓討論では発言をスキップするか、処理を中止できます。再試行には新しいリクエスト ID を使います。送信済みの場合や送信結果が不明な場合、再試行は無効です。手動復旧では4分以内に選んでください。
 
-5つの AI すべてで、有効な送信ボタンが必要です。ボタンを1回押して送信を確認します。代わりに Enter キーを押すことはありません。
+5つの AI のどのページでも、有効な送信ボタンが必要です。拡張機能はボタンを1回押して送信を確認します。ボタンがない場合は Enter キーを押さずに停止します。
 
 画面の言語と回答の言語は別です。言語や翻訳先の明示的な指定を優先し、次にこの会話で有効な希望、それもなければ質問の言語で答えるよう指示します。引用文や過去の AI の回答は参考資料です。履歴の引用では古いメッセージを省いたり長文を短くしたりすることがあります。
 
@@ -149,7 +149,7 @@ npm run verify
 1. Workflow のモードカードを選びます。
 2. 自由モードでは初期状態で4つすべてが選択されています。不要な provider は解除できます。
 3. **AI 接続**を展開し、不足している provider を開くかログインします。
-4. 質問を入力し、Enter または **送信**を押します。
+4. サイドパネルに質問を入力し、Enter キーを押すか「**送信**」をクリックします。
 5. Workflow の状態を確認します。必要ならいつでも **停止**できます。
 6. 完了後も質問を続けるか、メニューから **新しい会話**を始めます。
 
@@ -189,12 +189,13 @@ npm run verify
 npm audit
 ```
 
-主要モジュール：
+### 主要モジュール
 
-- `src/background/service-worker.ts`：workflow の編成、request の分離、キャンセル、タブ復旧
-- `src/content/base.ts`：検証付きの入力・送信・応答 engine
-- `src/content/*.ts`：provider 固有の selector と editor strategy
-- `src/sidepanel/`：React UI、ローカル session、Markdown、theme、localization
+- `src/background/service-worker.ts` ワークフローの制御、リクエストの分離、キャンセル、タブの復旧
+- `src/content/base.ts` 入力の検証、送信、回答の追跡
+- `src/content/*.ts` 各 AI のページで使うセレクターとエディタの操作
+- `src/sidepanel/` React のサイドパネル、ローカルセッション、Markdown、テーマ、言語切り替え
+- `src/shared/` 共通の型、定数、復旧方針、エラー処理、翻訳
 
 Pull Request の前に `npm run verify` を実行してください。Provider ページが動作しなくなった場合は、provider 名とブラウザーのバージョンを添えて [Issue](https://github.com/TED-H-com/multi-ai-chat/issues) を作成できます。スクリーンショットや log から prompt、応答、アカウント情報、Token を削除してください。
 
@@ -209,3 +210,7 @@ Pull Request の前に `npm run verify` を実行してください。Provider �
 [AI-Sister.com](https://ai-sister.com) のスポンサーにより開発されています。作者：Ted Huang（[TED@TED-H.com](mailto:TED@TED-H.com)、[ted-h.com](https://ted-h.com)）。
 
 送信・応答の信頼性、接続復旧、多言語エラー処理、ダークモード、Side Panel UX、透明アイコン、プロジェクトライセンスなど、v0.2.x に多大な貢献をしてくださった [@DaveTseng2019](https://github.com/DaveTseng2019) に感謝します。
+
+## AI サービスの連携設計
+
+[連携設計ガイド](./docs/provider-architecture.md)では、各 AI の設定、テスト用の環境変数、エラーからの復旧方法を説明しています。

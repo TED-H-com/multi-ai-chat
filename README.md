@@ -92,7 +92,7 @@ Both editions use the providers' web sessions and do not require model API keys.
 
 Roundtable lets you skip a contribution or cancel. Retry uses a new request ID and is disabled if the send succeeded or is uncertain. In manual recovery you have four minutes to decide.
 
-All five AIs require an enabled Send button. The extension activates it once and checks for confirmation. It never falls back to Enter.
+On all five provider pages, the extension needs an enabled Send button. It clicks once and checks for confirmation. If the button is missing, it stops without pressing Enter.
 
 The interface language is separate from the answer language. Instructions prioritize explicit language or translation requests, then applicable preferences from this conversation, then the language of your task. Quotes and earlier AI replies are reference material. Replay may omit older messages and shorten long ones.
 
@@ -149,7 +149,7 @@ Then load the generated `dist/` folder from `chrome://extensions`. During develo
 1. Choose a workflow card.
 2. In Free mode, keep all four providers selected or turn off any you do not need.
 3. Expand **AI connections** and open or sign in to missing providers.
-4. Enter a question and press Enter or **Send**.
+4. Type your question in the Side Panel and press Enter or click **Send**.
 5. Follow the workflow status; press **Stop** at any time.
 6. Continue the conversation after completion, or use the menu to start a **New chat**.
 
@@ -191,10 +191,11 @@ npm audit
 
 ### Core Modules
 
-- `src/background/`: Contains the service worker (`service-worker.ts`) and scripts for workflow orchestration, request isolation, cancellation, tab recovery, and messaging.
-- `src/content/`: Injected into provider pages. `base.ts` handles the verified input, send, and response engine. `*.ts` files contain provider-specific selectors and editor strategies.
-- `src/sidepanel/`: The React-based Chrome Side Panel interface, managing local sessions, Markdown rendering, themes, and localization.
-- `src/shared/`: Shared types, constants, and utilities (such as autonomous recovery, error definitions, and i18n) used across the background, content, and sidepanel scripts.
+- `src/background/service-worker.ts` Workflow orchestration, request isolation, cancellation and tab recovery
+- `src/content/base.ts` Input verification, sending and response tracking
+- `src/content/*.ts` Provider selectors and editor behavior
+- `src/sidepanel/` React panel, local sessions, Markdown, themes and localization
+- `src/shared/` Shared types, constants, recovery policies, errors and translations
 
 Please run `npm run verify` before opening a pull request. For a provider-page breakage, [open an issue](https://github.com/TED-H-com/multi-ai-chat/issues) with the provider and browser version, but remove prompts, responses, account details, and tokens from screenshots or logs.
 
@@ -212,4 +213,4 @@ Special thanks to [@DaveTseng2019](https://github.com/DaveTseng2019) for substan
 
 ## Provider Architecture Documentation
 
-For more detailed information on provider integration setup, environment variable requirements for testing, and the error fallback architecture, please refer to the [Provider Architecture Documentation](./docs/provider-architecture.md).
+The [provider architecture guide](./docs/provider-architecture.md) covers provider setup, test environment variables and recovery after errors.

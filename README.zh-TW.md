@@ -92,7 +92,7 @@ npm run benchmark
 
 道理辯證可略過這一棒或取消流程。重試會使用新的請求 ID。已送出或無法確認是否送出時，重試按鈕會停用。手動復原時，請在 4 分鐘內做出選擇。
 
-五家 AI 都需要可用的傳送按鈕。擴充功能只按一次，再確認是否送出。找不到按鈕時不會改按 Enter。
+在五家 AI 的網頁上，擴充功能都需要可用的傳送按鈕。它只按一次，再確認是否送出。找不到按鈕時就會停止，不會改按 Enter。
 
 介面語言不決定回答語言。系統會優先要求 AI 遵照你指定的語言或翻譯目標，其次採用這段對話中仍適用的偏好，最後才依照提問的語言。引文和先前的 AI 回答僅供參考。引用對話時可能省略較舊的訊息或截短長文。
 
@@ -149,7 +149,7 @@ npm run verify
 1. 選擇一張 workflow 模式卡。
 2. 自由模式預設四家全選，也可以關掉不需要的 provider。
 3. 展開「**AI 連線**」，開啟或登入缺少的 provider。
-4. 輸入問題，按 Enter 或「**送出**」。
+4. 在側邊面板輸入問題，按 Enter 或點選「**送出**」。
 5. 查看 workflow 狀態；任何時候都能按「**停止**」。
 6. 完成後可直接繼續追問，或從選單開始「**新對話**」。
 
@@ -189,12 +189,13 @@ npm run verify
 npm audit
 ```
 
-核心模組：
+### 核心模組
 
-- `src/background/service-worker.ts`：workflow 編排、request 隔離、取消與分頁復原
-- `src/content/base.ts`：經驗證的輸入、送出與回應引擎
-- `src/content/*.ts`：provider selector 與 editor strategy
-- `src/sidepanel/`：React 介面、本機 session、Markdown、theme 與 localization
+- `src/background/service-worker.ts` 協調工作流程、隔離請求、取消執行及復原分頁
+- `src/content/base.ts` 驗證輸入、傳送訊息及追蹤回答
+- `src/content/*.ts` 各 AI 網頁的選取器與編輯器操作方式
+- `src/sidepanel/` React 側邊面板、本機工作階段、Markdown、佈景主題與在地化
+- `src/shared/` 共用型別、常數、復原原則、錯誤處理與翻譯
 
 開 Pull Request 前請執行 `npm run verify`。遇到 provider 頁面失效時，可到 [Issues](https://github.com/TED-H-com/multi-ai-chat/issues) 提供 provider 與瀏覽器版本；請先從截圖或 log 移除 prompt、回答、帳號資料與 Token。
 
@@ -209,3 +210,7 @@ npm audit
 Sponsored by [AI-Sister.com](https://ai-sister.com)。作者 Ted Huang（[TED@TED-H.com](mailto:TED@TED-H.com)、[ted-h.com](https://ted-h.com)）。
 
 特別感謝 [@DaveTseng2019](https://github.com/DaveTseng2019) 對 v0.2.x 的大量貢獻：送出／回應可靠性、連線恢復、在地化錯誤處理、深色模式、Side Panel UX、透明圖示與專案授權。
+
+## AI 服務整合架構
+
+[架構說明](./docs/provider-architecture.md)介紹如何設定各家 AI 服務、測試用的環境變數，以及發生錯誤時的復原方式。
