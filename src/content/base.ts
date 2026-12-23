@@ -555,7 +555,20 @@ export function createContentScript(config: ContentScriptConfig): void {
   }
 
   function querySendButton(input: Element): Element | null {
-    const matches = (button: Element) => config.sendButtonFilter?.(button, input) ?? true;
+    const inputs = Array.from(document.querySelectorAll(inputSelectors.join(', ')))
+      .filter(editor => (!requireVisibleInput || isVisible(editor)) && inputFilter(editor));
+    if (!inputs.includes(input)) return null;
+    const matches = (button: Element) => {
+      if (config.sendButtonFilter && !config.sendButtonFilter(button, input)) return false;
+      if (inputs.length === 1) return true;
+      // Send can sit outside the editor wrapper. The nearest ancestor with
+      // usable editors must identify this composer alone, even in a shared form.
+      for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+        const editors = inputs.filter(editor => parent.contains(editor));
+        if (editors.length) return editors.length === 1 && editors[0] === input;
+      }
+      return false;
+    };
     const container = input.closest?.('form, fieldset, [data-testid*="composer"], [class*="composer"], [class*="input-area"]');
     if (container) {
       const local = queryFirst(config.sendButtonSelectors, container, true, matches);

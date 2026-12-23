@@ -29,6 +29,7 @@ function content(t: TestContext, options: {
   useGeminiAdapter?: boolean;
   useClaudeAdapter?: boolean;
   otherClaudeForm?: boolean;
+  sendLayout?: 'other' | 'ambiguous' | 'nested' | 'own' | 'single' | 'inactive';
   formatInjectedText?: (text: string) => string;
   grokPromptMarkdown?: boolean;
   prepareResponse?: (response: any) => boolean;
@@ -84,6 +85,10 @@ function content(t: TestContext, options: {
     tagName = 'DIV';
     disabled = false;
     isConnected = true;
+    parentElement: Element | null = null;
+    contains(node: Element): boolean {
+      return node === this || Boolean(node.parentElement && this.contains(node.parentElement));
+    }
     focus() { document.activeElement = this; }
     closest(_selector: string): unknown { return null; }
     matches(_selector: string) { return false; }
@@ -126,9 +131,14 @@ function content(t: TestContext, options: {
   const stop = Object.assign(new Element(), { click() { stopClicks++; stopAvailable = false; } });
   const users: Element[] = [];
   const responses: Element[] = [];
+  const editors = [input];
+  const editorSelector = options.useChatGptAdapter ? '.ProseMirror[contenteditable="true"]' : '.input-area [contenteditable="true"]';
+  const sendSelector = options.useChatGptAdapter ? '[data-testid="send-button"]' : 'button.send-button';
   const document = {
     body: {}, activeElement: input as Element,
     querySelectorAll(selector: string) {
+      if (options.sendLayout && selector.split(', ').includes(editorSelector)) return editors;
+      if (options.sendLayout && selector === sendSelector) return [send];
       if (selector === '#input') return inputAvailable ? [input] : [];
       if (selector === '#send') return sendAvailable ? [send] : [];
       if (selector === claudeSendSelector) return claudeButtons;
@@ -143,6 +153,51 @@ function content(t: TestContext, options: {
       return [];
     },
   };
+  if (options.sendLayout) {
+    const wrap = (...children: Element[]) => {
+      const parent = new Element();
+      for (const child of children) child.parentElement = parent;
+      return Object.assign(parent, {
+        querySelectorAll: (selector: string) => document.querySelectorAll(selector).filter(node => parent.contains(node)),
+      });
+    };
+    const local = (editor: Textarea) => {
+      const container = wrap(editor);
+      Object.assign(editor, {
+        isContentEditable: true,
+        closest: (selector: string) => selector.includes('[data-testid*="composer"]') || selector.includes('.input-area')
+          ? container : null,
+      });
+      return container;
+    };
+    Object.assign(send, {
+      tagName: 'BUTTON',
+      getAttribute: (name: string) => options.useChatGptAdapter && name === 'data-testid' ? 'send-button' : null,
+      matches: (selector: string) => selector.split(', ').includes(sendSelector),
+    });
+    const own = local(input);
+    const actions = wrap(send);
+    if (options.sendLayout === 'single') {
+      wrap(own, actions);
+    } else {
+      const other = new Textarea();
+      editors.push(other);
+      const unrelated = local(other);
+      if (options.sendLayout === 'other') wrap(own, wrap(unrelated, actions));
+      if (options.sendLayout === 'nested') {
+        const outer = wrap(own, wrap(unrelated, actions));
+        input.closest = selector => selector.includes('[inert]') ? null : outer;
+      }
+      if (options.sendLayout === 'own') wrap(wrap(own, actions), unrelated);
+      if (options.sendLayout === 'ambiguous') wrap(own, unrelated, actions);
+      if (options.sendLayout === 'inactive') {
+        other.disabled = true;
+        const hidden = Object.assign(new Textarea(), { getClientRects: () => [] });
+        editors.push(hidden);
+        wrap(own, unrelated, local(hidden), actions);
+      }
+    }
+  }
   const window = { ...timers, getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) } as any;
   const context = vm.createContext({
     window, document, ...timers, Date: class extends Date { static now() { return now; } },
@@ -197,7 +252,8 @@ function content(t: TestContext, options: {
   const singleMode = Boolean(options.single || options.useGeminiAdapter || options.useClaudeAdapter || options.useChatGptAdapter);
   load(fileURLToPath(new URL('../src/content/base.ts', import.meta.url))).createContentScript({
     ...adapterConfig,
-    provider: 'grok', inputSelectors: ['#input'], sendButtonSelectors: options.useClaudeAdapter ? adapterConfig.sendButtonSelectors : ['#send'],
+    provider: 'grok', inputSelectors: options.sendLayout ? adapterConfig.inputSelectors : ['#input'],
+    sendButtonSelectors: options.useClaudeAdapter || options.sendLayout ? adapterConfig.sendButtonSelectors : ['#send'],
     userMessageSelectors: options.trackUserMessages === false ? undefined : ['#user'],
     userMessageTracking: options.useChatGptAdapter ? adapterConfig.userMessageTracking : 'semantic-count',
     sendConfirmation: options.useGrokAdapter || options.useClaudeAdapter ? adapterConfig.sendConfirmation
@@ -212,7 +268,8 @@ function content(t: TestContext, options: {
     stopButtonSelectors: ['#stop'], stopButtonFilter: () => true,
     requireMatchingUserMessageForGenerationSignals: !singleMode,
     anchorSemanticResponsesAfterMatchingUserMessage: !singleMode,
-    inputFilter: () => true, sendButtonFilter: options.useClaudeAdapter ? adapterConfig.sendButtonFilter : () => true, isThinking: () => thinking,
+    inputFilter: options.sendLayout ? adapterConfig.inputFilter : () => true,
+    sendButtonFilter: options.useClaudeAdapter || options.sendLayout ? adapterConfig.sendButtonFilter : () => true, isThinking: () => thinking,
     loginDetector: () => true,
     loggedOutDetector: () => loggedOut,
     injectInput: (editor: Textarea, text: string, isActive?: () => boolean) => {
@@ -320,6 +377,34 @@ test('a prepared fresh answer replaces a longer cached rendering with transient 
   assert.equal(app.done()[0]?.payload, 'function add(a, b) { return a + b; }');
   assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
 });
+
+for (const provider of ['ChatGPT', 'Gemini']) {
+  const adapter = { useChatGptAdapter: provider === 'ChatGPT', useGeminiAdapter: provider === 'Gemini' };
+  for (const [sendLayout, location] of [
+    ['other', 'in another composer'],
+    ['ambiguous', 'shared by two composers'],
+    ['nested', 'in a nested second composer'],
+  ] as const) {
+    test(`${provider} rejects Send ${location}`, async t => {
+      const app = content(t, { ...adapter, sendLayout });
+      await app.send(); await app.advance(2000);
+      assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+      assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+    });
+  }
+  for (const [sendLayout, condition] of [
+    ['single', 'for a single composer'],
+    ['own', 'for the selected composer of two'],
+    ['inactive', 'despite hidden and disabled editors'],
+  ] as const) {
+    test(`${provider} clicks Send outside the local container ${condition}`, async t => {
+      const app = content(t, { ...adapter, sendLayout });
+      await app.send(); await app.advance(2000);
+      assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+      assert.equal((await app.queryRequest()).state, 'submission_pending');
+    });
+  }
+}
 
 test('Claude never clicks another form when only its Send button is enabled', async t => {
   const app = content(t, { useClaudeAdapter: true, otherClaudeForm: true, disabled: true, draft: 'prompt' });
