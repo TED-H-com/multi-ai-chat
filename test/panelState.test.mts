@@ -134,7 +134,15 @@ function mountPanel(selected = chat('local')) {
       if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
       return [slots[i], (value: unknown) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
     },
-    useEffect: effect, useLayoutEffect: effect, useCallback: (fn: unknown) => fn,
+    useEffect: effect, useLayoutEffect: effect,
+    // Keep a callback until its dependencies change, as React does. An effect
+    // that depends on it must not run again on every render.
+    useCallback(fn: unknown, deps: unknown[]) {
+      const i = cursor++;
+      if (slots[i] && deps.every((dep, index) => Object.is(dep, slots[i].deps[index]))) return slots[i].fn;
+      slots[i] = { fn, deps };
+      return fn;
+    },
     createElement(type: string, props: { title?: string } | null, label: unknown) {
       if (type === 'span') return label;
       if (type === 'button' && typeof label === 'string') ui[label] = props;
