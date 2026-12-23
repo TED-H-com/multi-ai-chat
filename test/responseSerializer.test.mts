@@ -324,9 +324,15 @@ test('a code block reads its visible source, not an aria-hidden code preview bes
   assert.equal(serializeResponseText(root), '```\nfirst\nsecond\n  third\n```');
 });
 
-test('inline code that is only spaces stays a code span', () => {
-  const root = element('p', ['Use ', element('code', [' ']), ' as the separator.']);
-  assert.match(serializeResponseText(root), /^Use `+ +`+ as the separator\.$/);
+test('inline code that is only spaces stays a code span of the same spaces', () => {
+  // CommonMark keeps every space of a code span made only of spaces, so
+  // padding it would add two spaces to the code.
+  for (const spaces of [' ', '   ']) {
+    const root = element('p', ['Use ', element('code', [spaces]), ' as the separator.']);
+    assert.equal(serializeResponseText(root), `Use \`${spaces}\` as the separator.`);
+  }
+  const tab = element('p', ['Use ', element('code', ['\t']), ' as the separator.']);
+  assert.equal(serializeResponseText(tab), 'Use ` \t ` as the separator.');
 });
 
 test('a picture or labelled image wrapper in a hidden placeholder is not generated media', () => {

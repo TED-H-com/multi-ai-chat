@@ -308,7 +308,9 @@ function inlineCode(value: string): string {
   if (!code) return '';
   const longestFence = Math.max(0, ...Array.from(code.matchAll(/`+/g), (match) => match[0].length));
   const fence = '`'.repeat(Math.max(1, longestFence + 1));
-  const needsPadding = /^\s|\s$|^`|`$/.test(code);
+  // CommonMark strips one space from each end of a padded span, except a
+  // span made only of spaces, which therefore needs no padding.
+  const needsPadding = !/^ +$/.test(code) && /^\s|\s$|^`|`$/.test(code);
   return `${fence}${needsPadding ? ' ' : ''}${code}${needsPadding ? ' ' : ''}${fence}`;
 }
 
