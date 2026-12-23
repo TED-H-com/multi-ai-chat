@@ -59,6 +59,7 @@ export function worker(
     beforeCreate?: (tab: { id: number; url: string; pendingUrl?: string; status: string }) => void | Promise<void>;
     beforeQuery?: () => Promise<void>;
     deferStatusReport?: (provider: AIProvider) => boolean;
+    beforeTabGet?: (tab: { id: number; url: string; pendingUrl?: string; status?: string }) => void | Promise<void>;
     fetch?: typeof fetch;
     resumeSnapshot?: { state: string; submission: 'not_submitted' | 'uncertain' | 'submitted'; response?: string };
     beforeLocalSet?: (updates: Record<string, unknown>) => void | Promise<void>;
@@ -85,7 +86,7 @@ export function worker(
   const statusProbeErrors = new Map<AIProvider, string>();
   const deniedInjectionHosts = new Set<AIProvider>();
   let injectionFailure: string | undefined;
-  const tabs: Array<{ id: number; url: string; status?: string }> = ALL_PROVIDERS.flatMap((provider, index) => (
+  const tabs: Array<{ id: number; url: string; pendingUrl?: string; status?: string }> = ALL_PROVIDERS.flatMap((provider, index) => (
     missingTabs.includes(provider) ? [] : [{ id: index + 1, url: AI_PROVIDERS[provider].url }]
   ));
   const documentIds = new Map(tabs.map((tab) => [tab.id, `document-${tab.id}-initial`]));
@@ -141,7 +142,14 @@ export function worker(
         if (extras.beforeQuery) await extras.beforeQuery();
         return tabs;
       },
-      get: async (id: number) => tabs.find((tab) => tab.id === id),
+      get: async (id: number) => {
+        const tab = tabs.find((tab) => tab.id === id);
+        if (!tab) return undefined;
+        // The initial provider pages are already loaded unless a test starts a load.
+        const snapshot = { status: 'complete', ...tab };
+        if (extras.beforeTabGet) await extras.beforeTabGet(snapshot);
+        return snapshot;
+      },
       create: async (options: { url: string }) => {
         created.push(options);
         const tab = { id: 100 + created.length, ...options, status: 'loading' };
@@ -309,6 +317,11 @@ export function worker(
   return {
     command, receive, sent, stops, broadcasts, local, session, navigated, navigations, activations, created, ready, complete, fail, removeTab,
     updateTab, replaceTab, scriptExecutions,
+    setPendingUrl(tabId: number, url?: string) {
+      const tab = tabs.find(candidate => candidate.id === tabId);
+      if (!tab) throw new Error(`missing tab ${tabId}`);
+      tab.pendingUrl = url;
+    },
     failStatusProbe(provider: AIProvider, error?: string) { if (error) statusProbeErrors.set(provider, error); else statusProbeErrors.delete(provider); },
     denyInjectionHost(provider: AIProvider, denied: boolean) { if (denied) deniedInjectionHosts.add(provider); else deniedInjectionHosts.delete(provider); },
     failInjection(error?: string) { injectionFailure = error; },

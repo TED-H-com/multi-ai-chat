@@ -154,10 +154,15 @@ const stepRecoveryReplay = new StepRecoveryReplayCoordinator();
 const workflowStartGate = new WorkflowStartGate();
 const workflowMarkerGate = new WorkflowStartGate();
 const workflowLifecycle = new WorkflowLifecycleRegistry();
-const sessionNavigationProviders = new Map<AIProvider, {
+interface SessionNavigation {
   tabId: number;
+  accepted: boolean;
   outgoingDocumentId?: string;
-}>();
+  outgoingUrl?: string;
+  retry?: ReturnType<typeof setTimeout>;
+}
+const sessionNavigationProviders = new Map<AIProvider, SessionNavigation>();
+const lastStatusDocuments = new Map<AIProvider, string>();
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
 const workflowProviders = new Map<AIProvider, string>();
@@ -294,9 +299,15 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   // URL-only events are SPA navigation. Keep an already-ready owner ready while
   // confirming it in the background; a transient probe must not create flicker.
   if (changeInfo.status === 'complete' || urlOnly || becameAvailable) {
-    void requestTabStatus(provider, tabId, {
-      preserveConnectedOnFailure: urlOnly && isOwner && current.status === 'connected',
-    });
+    const navigation = sessionNavigationProviders.get(provider);
+    if (navigation?.tabId === tabId) {
+      if (changeInfo.status === 'complete') navigation.outgoingUrl = undefined;
+      void checkSessionNavigation(provider, navigation);
+    } else {
+      void requestTabStatus(provider, tabId, {
+        preserveConnectedOnFailure: urlOnly && isOwner && current.status === 'connected',
+      });
+    }
   }
   if (releasedOwner) void refreshConnections();
 });
@@ -391,20 +402,16 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
     case 'STATUS_REPORT': {
       if (!message.provider || !sender.tab?.id) return false;
-      if (sender.tab.status === 'loading') return false;
       if (!sender.tab.url || sender.frameId !== 0 || getProviderFromUrl(sender.tab.url) !== message.provider) return false;
       const { loggedIn = false } = (message.payload as { loggedIn?: boolean | null } | undefined) ?? {};
       const current = connections[message.provider];
       if (current.tabId !== undefined && current.tabId !== sender.tab.id) return false;
       const navigation = sessionNavigationProviders.get(message.provider);
-      if (navigation?.tabId === sender.tab.id && navigation.outgoingDocumentId) {
-        // Chrome can still deliver reports from the page being replaced after tabs.update resolves.
-        if (sender.documentId === navigation.outgoingDocumentId) return false;
-        // A report from another document proves that the navigation committed.
-        // The earlier page is an ordinary page again from here on, for example
-        // when the user goes Back and Chrome restores it from its page cache.
-        sessionNavigationProviders.delete(message.provider);
+      if (navigation?.tabId === sender.tab.id) {
+        void checkSessionNavigation(message.provider, navigation, sender.documentId);
+        return false;
       }
+      if (sender.tab.status === 'loading') return false;
       const next = connectionForStatusReport(
         current,
         message.provider,
@@ -413,9 +420,23 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         isProviderTabUnavailable(sender.tab),
       );
       if (next === current) return false;
-      clearStatusProbeRetry(message.provider, sender.tab.id);
-      if (!updateConnection(message.provider, next)) return false;
-      broadcastConnections();
+      const provider = message.provider;
+      const accept = () => {
+        if (connections[provider] !== current || sessionNavigationProviders.has(provider)) return;
+        clearStatusProbeRetry(provider, next.tabId);
+        const changed = updateConnection(provider, next);
+        if (sender.documentId) lastStatusDocuments.set(provider, sender.documentId);
+        if (changed) broadcastConnections();
+      };
+      // A late report from the previous page can race the fresh status request.
+      if (sender.documentId && (current.status === 'disconnected'
+        || (current.status === 'checking' && lastStatusDocuments.get(provider) === sender.documentId))) {
+        void currentTopFrameDocumentId(sender.tab.id).then(documentId => {
+          if (!documentId || documentId === sender.documentId) accept();
+        });
+      } else {
+        accept();
+      }
       return false;
     }
 
@@ -719,7 +740,8 @@ function updateConnection(provider: AIProvider, next: AIConnection): boolean {
   if (sameConnection(connections[provider], next)) return false;
   const previous = connections[provider];
   if (previous.tabId !== next.tabId) {
-    sessionNavigationProviders.delete(provider);
+    clearSessionNavigation(provider);
+    lastStatusDocuments.delete(provider);
   }
   connections[provider] = next;
   if (previous.tabId !== next.tabId || next.status !== 'connected') {
@@ -727,6 +749,12 @@ function updateConnection(provider: AIProvider, next: AIConnection): boolean {
   }
   connectionsRevision += 1;
   return true;
+}
+
+function clearSessionNavigation(provider: AIProvider): void {
+  const navigation = sessionNavigationProviders.get(provider);
+  if (navigation?.retry !== undefined) clearTimeout(navigation.retry);
+  sessionNavigationProviders.delete(provider);
 }
 
 function broadcastConnections(): void {
@@ -831,20 +859,37 @@ async function navigateProviderSessions(
     const url = providerSessionUrl(provider, savedUrl);
     const tabId = connections[provider].tabId;
     if (!tabId) return;
+    const superseding = sessionNavigationProviders.has(provider);
+    clearSessionNavigation(provider);
+    const navigation: SessionNavigation = { tabId, accepted: false };
+    sessionNavigationProviders.set(provider, navigation);
+    updateConnection(provider, { provider, status: 'checking', tabId });
     // A destination that differs from the current URL only by its fragment
     // keeps the same document, so there is no outgoing page to wait out.
     const currentUrl = await chrome.tabs.get(tabId).then(tab => tab?.url, () => undefined);
-    const outgoingDocumentId = staysInSameDocument(currentUrl, url)
-      ? undefined
-      : await currentTopFrameDocumentId(tabId);
+    const sameDocument = staysInSameDocument(currentUrl, url);
+    if (!sameDocument) {
+      navigation.outgoingDocumentId = await currentTopFrameDocumentId(tabId) ?? lastStatusDocuments.get(provider);
+    }
     if (connections[provider].tabId !== tabId) return;
-    sessionNavigationProviders.set(provider, { tabId, outgoingDocumentId });
-    updateConnection(provider, { provider, status: 'checking', tabId });
     try {
       const tab = await chrome.tabs.update(tabId, { url });
-      if (tab?.status === 'complete') void requestTabStatus(provider, tabId);
+      if (sessionNavigationProviders.get(provider) !== navigation) return;
+      navigation.accepted = true;
+      if (!sameDocument && !tab?.pendingUrl && tab?.status !== 'loading') {
+        // An earlier restore can commit between the outgoing probe and this update.
+        navigation.outgoingUrl = superseding ? tab?.url : currentUrl ?? tab?.url;
+        if (superseding && currentUrl !== tab?.url) navigation.outgoingDocumentId = undefined;
+      }
+      // Cancelling a navigation may leave the same page without a load event.
+      navigation.retry = setTimeout(() => {
+        navigation.retry = undefined;
+        navigation.outgoingUrl = undefined;
+        void checkSessionNavigation(provider, navigation);
+      }, STATUS_PROBE_RETRY_MS);
+      void checkSessionNavigation(provider, navigation);
     } catch (error) {
-      sessionNavigationProviders.delete(provider);
+      clearSessionNavigation(provider);
       if (connections[provider].tabId === tabId) updateConnection(provider, { provider, status: 'disconnected', tabId });
       throw error;
     }
@@ -855,6 +900,28 @@ async function navigateProviderSessions(
     : undefined;
   broadcastConnections();
   if (sessionNavigationFailure) throw sessionNavigationFailure;
+}
+
+async function checkSessionNavigation(
+  provider: AIProvider,
+  navigation: SessionNavigation,
+  reportingDocumentId?: string,
+): Promise<void> {
+  if (!navigation.accepted) return;
+  const tab = await chrome.tabs.get(navigation.tabId).catch(() => undefined);
+  if (!tab || sessionNavigationProviders.get(provider) !== navigation) return;
+  if (tab.pendingUrl || tab.status !== 'complete') {
+    if (tab.pendingUrl || tab.status === 'loading') navigation.outgoingUrl = undefined;
+    return;
+  }
+  // Chrome may still show the unchanged, complete page just after accepting an update.
+  if (navigation.outgoingUrl && navigation.outgoingUrl === tab.url) {
+    if (!reportingDocumentId || !navigation.outgoingDocumentId || reportingDocumentId === navigation.outgoingDocumentId) return;
+    const documentId = await currentTopFrameDocumentId(navigation.tabId);
+    if (sessionNavigationProviders.get(provider) !== navigation || documentId !== reportingDocumentId) return;
+  }
+  clearSessionNavigation(provider);
+  void requestTabStatus(provider, navigation.tabId);
 }
 
 async function sendToProvider(provider: AIProvider, text: string, requestId: string, workflowId: string): Promise<void> {
@@ -890,7 +957,7 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
   }
   const navigation = sessionNavigationProviders.get(provider);
   if (connections[provider].status !== 'connected'
-    || (navigation?.tabId === tabId && navigation.outgoingDocumentId === documentId)) {
+    || navigation?.tabId === tabId) {
     throw new Error(encodeError('error.reloaded', { provider }));
   }
   waiter.documentId = documentId;
