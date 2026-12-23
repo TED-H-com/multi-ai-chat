@@ -15,6 +15,7 @@ function content(t: TestContext, options: {
   inputMatchesPrompt?: (editor: any, text: string) => boolean;
   initialThinking?: boolean;
   draft?: string;
+  defaultValue?: string;
   inputAvailable?: boolean;
   sendAvailable?: boolean;
   disabled?: boolean;
@@ -90,6 +91,10 @@ function content(t: TestContext, options: {
   }
   class Textarea extends Element { value = ''; get innerText() { return this.value; } }
   let input = Object.assign(new Textarea(), { value: options.draft ?? '' });
+  if (options.useGrokAdapter) {
+    input.tagName = 'TEXTAREA';
+    input.textContent = options.defaultValue ?? '';
+  }
   const send = Object.assign(new Element(), {
     disabled: options.disabled ?? false,
     click() { clicks++; if (options.clearOnClick) input.value = ''; },
@@ -168,8 +173,8 @@ function content(t: TestContext, options: {
       : singleMode ? 'single-activation' : options.strict === false ? 'heuristic' : 'matching-user-message',
     userMessageText: options.useGrokAdapter ? adapterConfig.userMessageText : undefined,
     preserveExistingDraft: options.preserveExistingDraft ?? (options.useClaudeAdapter ? adapterConfig.preserveExistingDraft : undefined),
-    readInputText: options.readInputText ?? (options.useClaudeAdapter ? adapterConfig.readInputText : undefined),
-    inputMatchesPrompt: options.inputMatchesPrompt ?? (options.useClaudeAdapter ? adapterConfig.inputMatchesPrompt : undefined),
+    readInputText: options.readInputText ?? (options.useClaudeAdapter || options.useGrokAdapter ? adapterConfig.readInputText : undefined),
+    inputMatchesPrompt: options.inputMatchesPrompt ?? (options.useClaudeAdapter || options.useGrokAdapter ? adapterConfig.inputMatchesPrompt : undefined),
     requireSameComposerForClearConfirmation: true,
     responseSelectors: options.useClaudeAdapter ? adapterConfig.responseSelectors : ['#answer'], responseTracking: 'semantic-latest',
     prepareResponse: options.prepareResponse,
@@ -648,6 +653,15 @@ test('Grok reacquires a remounted accepted user turn after its ordered list beco
   await app.advance(15000);
   assert.equal(app.done()[0]?.payload, 'Genuine test report');
   assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+});
+
+test('Grok leaves a private live draft untouched when the textarea default matches the prompt', async t => {
+  const app = content(t, { useGrokAdapter: true, draft: 'private draft', defaultValue: 'prompt' });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 0 });
+  assert.equal(app.draft(), 'private draft');
+  assert.match(app.done()[0]?.payload, /error.existing_draft/);
 });
 
 test('Grok preserves a different existing draft without activating submission', async t => {
