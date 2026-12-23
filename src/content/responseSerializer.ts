@@ -114,7 +114,7 @@ function serializeNode(node: Node, context: SerializationContext): string {
     return content ? block(`${'#'.repeat(Number(tag[1]))} ${content}`) : '';
   }
 
-  if (tag === 'CODE') return inlineCode(plainText(element));
+  if (tag === 'CODE') return inlineCode(visibleTextOrLabel(element, plainText(element)));
   if (tag === 'A') return serializeLink(element);
   const content = serializeChildren(element, context);
   if (tag === 'STRONG' || tag === 'B') return wrapInline(content, '**');
@@ -261,8 +261,13 @@ function inlineCode(value: string): string {
   return `${fence}${needsPadding ? ' ' : ''}${code}${needsPadding ? ' ' : ''}${fence}`;
 }
 
+// Use an explicit label only when the visible text is all aria-hidden.
+function visibleTextOrLabel(element: Element, text: string): string {
+  return text.trim() ? text : attribute(element, 'aria-label')?.trim() ?? '';
+}
+
 function serializeLink(element: Element): string {
-  const label = normalizeText(plainText(element)).trim();
+  const label = normalizeText(visibleTextOrLabel(element, plainText(element))).trim();
   const href = safeHttpUrl(attribute(element, 'href'));
   if (!label) return href ?? '';
   if (!href || label === href) return label;

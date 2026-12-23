@@ -284,3 +284,19 @@ test('decorative media in an aria-hidden subtree cannot become the generated ans
   assert.equal(extractResponseContent(turn(element('img', [], { alt: 'Map' })), grokResponseContentRoot),
     '[Image generated: Map]');
 });
+
+test('a link or inline code whose visible text is aria-hidden keeps its explicit label', () => {
+  const root = element('p', [
+    'See ',
+    element('a', [element('span', ['Guide'], { 'aria-hidden': 'true' })], { href: 'https://example.org/', 'aria-label': 'Guide' }),
+    ' and run ',
+    element('code', [element('span', ['npm test'], { 'aria-hidden': 'true' })], { 'aria-label': 'npm test' }),
+    '.',
+  ]);
+  assert.equal(serializeResponseText(root), 'See [Guide](https://example.org/) and run `npm test`.');
+  // Visible text still wins over the label, and an unlabelled icon link stays a bare URL.
+  const visible = element('a', ['Guide', element('span', ['↗'], { 'aria-hidden': 'true' })], { href: 'https://example.org/', 'aria-label': 'Guide, opens in a new tab' });
+  assert.equal(serializeResponseText(element('p', [visible])), '[Guide](https://example.org/)');
+  const icon = element('a', [element('span', ['↗'], { 'aria-hidden': 'true' })], { href: 'https://example.org/' });
+  assert.equal(serializeResponseText(element('p', [icon])), 'https://example.org/');
+});
