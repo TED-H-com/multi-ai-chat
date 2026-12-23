@@ -321,11 +321,13 @@ for (const outcome of ['completed', 'cancelled']) {
     await waitUntil(() => writing, 'pending initial write');
     await app.command(reconnect);
     await waitUntil(() => reopenedPanel(app).busy, 'adopted workflow');
-    if (outcome === 'cancelled') {
-      const cancel = await app.command({ action: 'CANCEL_WORKFLOW', payload: { ...reconnect.payload, workflowId } });
-      assert.equal(cancel.ok, true);
-    }
+    // Stop clears saved progress behind the pending write before it answers.
+    const cancel = outcome === 'cancelled'
+      ? app.command({ action: 'CANCEL_WORKFLOW', payload: { ...reconnect.payload, workflowId } })
+      : undefined;
+    if (cancel) await setImmediate();
     write.resolve();
+    if (cancel) assert.equal((await cancel).ok, true);
     await running;
     const panel = reopenedPanel(app);
     assert.equal(panel.busy, false);
