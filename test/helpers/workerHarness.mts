@@ -50,6 +50,7 @@ export function worker(
   missingTabs: AIProvider[] = [],
   extras: {
     session?: Record<string, unknown>;
+    beforeStorageSet?: (area: 'local' | 'session', updates: Record<string, unknown>) => Promise<void> | void;
     rejectSend?: AIProvider[];
     metaHostPermitted?: boolean;
     panelBehaviorError?: boolean;
@@ -106,7 +107,10 @@ export function worker(
         if (beforeGet?.current) await beforeGet.current();
         return snapshot;
       },
-      set: async (updates: Record<string, unknown>) => { Object.assign(values, updates); },
+      set: async (updates: Record<string, unknown>) => {
+        if (extras.beforeStorageSet) await extras.beforeStorageSet(values === local ? 'local' : 'session', updates);
+        Object.assign(values, updates);
+      },
       remove: async (key: string) => { delete values[key]; },
       setAccessLevel: async () => {},
     };

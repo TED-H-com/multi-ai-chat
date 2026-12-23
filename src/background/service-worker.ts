@@ -1189,26 +1189,39 @@ async function beginWorkflow(params: SendParams): Promise<void> {
     activeWorkflowId = params.workflowId;
     activeSessionId = params.sessionId;
     activeClientId = params.clientId;
-    activeCheckpoint = createWorkflowCheckpoint({
-      workflowId: params.workflowId,
-      sessionId: params.sessionId,
-      clientId: params.clientId,
-      mode: params.mode,
-      text: params.text,
-      context: params.context,
-      roles: params.roles,
-      targets: params.targets,
-      recovery: normalizeAutonomousRecoverySettings(params.recovery),
-    });
-    await workflowMarkerGate.run(() => chrome.storage.session.set({
-      [ACTIVE_WORKFLOW_STORAGE_KEY]: {
+    try {
+      activeCheckpoint = createWorkflowCheckpoint({
         workflowId: params.workflowId,
         sessionId: params.sessionId,
         clientId: params.clientId,
-        startedAt: Date.now(),
-      },
-    }));
-    await persistCheckpoint(activeCheckpoint);
+        mode: params.mode,
+        text: params.text,
+        context: params.context,
+        roles: params.roles,
+        targets: params.targets,
+        recovery: normalizeAutonomousRecoverySettings(params.recovery),
+      });
+      await workflowMarkerGate.run(() => chrome.storage.session.set({
+        [ACTIVE_WORKFLOW_STORAGE_KEY]: {
+          workflowId: params.workflowId,
+          sessionId: params.sessionId,
+          clientId: params.clientId,
+          startedAt: Date.now(),
+        },
+      }));
+      await persistCheckpoint(activeCheckpoint);
+    } catch (error) {
+      // Roll back before releasing the start gate to queued connection changes.
+      await clearPersistedWorkflow(params.workflowId).catch(() => {});
+      if (activeWorkflowId === params.workflowId) {
+        activeWorkflowId = undefined;
+        activeSessionId = undefined;
+        activeClientId = undefined;
+        activeCheckpoint = undefined;
+        if (standbyProvider !== 'meta') trackMetaHostAccess();
+      }
+      throw error;
+    }
   });
 }
 
@@ -1357,17 +1370,17 @@ async function restoreCheckpointedWorkflow(
     activeCheckpoint.contributions = activeCheckpoint.contributions.map(item => isMissingWorkflowText(item.text)
       ? { ...item, text: SKIP_RESPONSE, status: 'unavailable' } : item);
   }
-  await persistCheckpoint(activeCheckpoint);
-  await workflowMarkerGate.run(() => chrome.storage.session.set({
-    [ACTIVE_WORKFLOW_STORAGE_KEY]: {
-      workflowId: checkpoint.workflowId,
-      sessionId: checkpoint.sessionId,
-      clientId: target.clientId,
-      startedAt: checkpoint.createdAt,
-    },
-  }));
-
   try {
+    await persistCheckpoint(activeCheckpoint);
+    await workflowMarkerGate.run(() => chrome.storage.session.set({
+      [ACTIVE_WORKFLOW_STORAGE_KEY]: {
+        workflowId: checkpoint.workflowId,
+        sessionId: checkpoint.sessionId,
+        clientId: target.clientId,
+        startedAt: checkpoint.createdAt,
+      },
+    }));
+
     await sendWorkflowStatus({ key: 'workflow.resuming' }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
     await reconcileCheckpointRequest();
     checkAborted(checkpoint.workflowId);
@@ -1391,12 +1404,15 @@ async function restoreCheckpointedWorkflow(
     if (activeWorkflowId === checkpoint.workflowId) {
       await sendWorkflowStatus({ key: '', done: true, cancelled: false }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
       await clearPersistedWorkflow(checkpoint.workflowId);
+    }
+  } finally {
+    if (activeWorkflowId === checkpoint.workflowId) {
       activeWorkflowId = undefined;
       activeSessionId = undefined;
       activeClientId = undefined;
+      activeCheckpoint = undefined;
       if (standbyProvider !== 'meta') trackMetaHostAccess();
     }
-  } finally {
     workflowLifecycle.finish(checkpoint.workflowId);
   }
 }

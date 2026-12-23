@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeError } from '../src/shared/errors.ts';
+import { createWorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
 import { worker, waitUntil, completeRemaining } from './helpers/workerHarness.mts';
 
 for (const failure of ['closed port', 'closed port after repair', 'missing acknowledgement']) {
@@ -73,4 +74,76 @@ test('cancelling during the recovery diagnostic leaves no prompt or timer', asyn
   assert.equal(app.broadcasts.some(m => m.action === 'STEP_RECOVERY_REQUIRED'), false);
   await running;
   assert.equal((await app.command({ action: 'OPEN_LOGIN', provider: 'claude', payload: { fresh: true } })).ok, true);
+});
+
+for (const operation of ['start', 'restore']) {
+  for (const area of ['session', 'local']) {
+    test(`a ${area} quota error during workflow ${operation} releases the workflow and allows connection changes`, async (t) => {
+      const scope = { workflowId: crypto.randomUUID(), sessionId: 'session', clientId: 'client' };
+      const checkpoint = createWorkflowCheckpoint({
+        ...scope, mode: 'debate', text: 'Hello', recovery: { enabled: false, policy: 'safe' },
+      });
+      const restoring = operation === 'restore';
+      const key = area === 'session' ? 'multiAiActiveWorkflow' : 'multiAiWorkflowCheckpoint';
+      let rejected = false;
+      const app = worker(restoring ? { multiAiWorkflowCheckpoint: checkpoint } : {}, false, {}, [], {
+        session: restoring ? { multiAiActiveWorkflow: { ...scope, startedAt: checkpoint.createdAt } } : {},
+        metaHostPermitted: true,
+        beforeStorageSet(storage, updates) {
+          if (storage === area && key in updates) {
+            rejected = true;
+            throw new Error('QUOTA_BYTES exceeded');
+          }
+        },
+      });
+      t.after(app.close);
+      await app.ready;
+      if (restoring) {
+        await app.command({ action: 'GET_CONNECTIONS', payload: { sessionId: scope.sessionId, clientId: 'reopened' } });
+        await waitUntil(() => rejected && !app.session.multiAiActiveWorkflow && !app.local.multiAiWorkflowCheckpoint, 'restore rollback');
+        assert.ok(app.broadcasts.some(m => m.provider === 'system' && /QUOTA_BYTES/.test(m.payload)));
+        assert.ok(app.broadcasts.some(m => m.action === 'WORKFLOW_STATUS' && m.payload.done && m.payload.clientId === 'reopened'));
+      } else {
+        const result = await app.send('debate', undefined, scope);
+        assert.equal(result.ok, false);
+        assert.match(result.error, /QUOTA_BYTES/);
+      }
+      assert.equal(rejected, true);
+      assert.equal(app.sent.length, 0);
+      assert.equal(app.session.multiAiActiveWorkflow, undefined);
+      assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+      assert.equal((await app.command({ action: 'OPEN_LOGIN', provider: 'claude', payload: { fresh: true } })).ok, true);
+      assert.equal((await app.command({ action: 'SET_STANDBY_PROVIDER', payload: { standbyProvider: 'grok' } })).ok, true);
+      const cancel = await app.command({ action: 'CANCEL_WORKFLOW', payload: { ...scope, clientId: restoring ? 'reopened' : scope.clientId } });
+      assert.equal(cancel.ok, false);
+    });
+  }
+}
+
+test('a delayed restore rollback keeps the replacement workflow active', async (t) => {
+  const checkpoint = createWorkflowCheckpoint({
+    workflowId: crypto.randomUUID(), sessionId: 'session', clientId: 'client',
+    mode: 'debate', text: 'Hello', recovery: { enabled: false, policy: 'safe' },
+  });
+  const app = worker({ multiAiWorkflowCheckpoint: checkpoint }, false, {}, [], {
+    beforeStorageSet(_area, updates) {
+      if ((updates.multiAiActiveWorkflow as any)?.workflowId === checkpoint.workflowId) throw new Error('QUOTA_BYTES exceeded');
+    },
+  });
+  t.after(app.close);
+  await app.ready;
+  let release: (() => void) | undefined;
+  app.holdSessionGets(() => new Promise<void>(resolve => { release = resolve; }));
+  await app.command({ action: 'GET_CONNECTIONS', payload: { sessionId: 'session', clientId: 'reopened' } });
+  await waitUntil(() => !!release, 'restore rollback reading the marker');
+  const workflowId = crypto.randomUUID();
+  const running = app.send('free', ['chatgpt'], { workflowId });
+  await new Promise(resolve => setImmediate(resolve));
+  app.holdSessionGets();
+  release!();
+  await waitUntil(() => app.sent.length === 1, 'replacement request');
+  assert.equal(app.sent[0].workflowId, workflowId);
+  assert.equal((app.session.multiAiActiveWorkflow as any).workflowId, workflowId);
+  assert.equal((app.local.multiAiWorkflowCheckpoint as any).workflowId, workflowId);
+  await completeRemaining(app, running);
 });
