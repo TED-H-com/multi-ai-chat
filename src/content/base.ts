@@ -675,10 +675,10 @@ export function createContentScript(config: ContentScriptConfig): void {
     if (requireMatchingUserMessageForGenerationSignals && !hasNewMatchingUserMessage()) return null;
     if (responseTracking === 'semantic-latest') {
       const responses = querySemanticResponses();
-      // A change in a historical slot is only attributable to this request
-      // when the slot now follows its newly submitted user message.
+      // The site may reuse a slot or unmount older turns. Without count
+      // growth, the last reply must follow the new matching user message.
       const currentTurnConfirmed = responses.length > semanticResponseBaseline.count
-        || (responses.length === semanticResponseBaseline.count && responses.length > 0
+        || (responses.length > 0
           && hasNewMatchingUserMessage(true) && matchingUserMessageElement !== undefined
           && responsesFollowingAnchor(responses.slice(-1), matchingUserMessageElement).length > 0);
       return currentSemanticResponseText(

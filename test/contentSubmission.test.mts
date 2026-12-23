@@ -24,6 +24,7 @@ function content(t: TestContext, options: {
   injectMismatch?: boolean;
   useGrokAdapter?: boolean;
   useChatGptAdapter?: boolean;
+  trackUserMessages?: boolean;
   loggedOut?: boolean;
   useGeminiAdapter?: boolean;
   useClaudeAdapter?: boolean;
@@ -197,7 +198,8 @@ function content(t: TestContext, options: {
   load(fileURLToPath(new URL('../src/content/base.ts', import.meta.url))).createContentScript({
     ...adapterConfig,
     provider: 'grok', inputSelectors: ['#input'], sendButtonSelectors: options.useClaudeAdapter ? adapterConfig.sendButtonSelectors : ['#send'],
-    userMessageSelectors: ['#user'], userMessageTracking: options.useChatGptAdapter ? adapterConfig.userMessageTracking : 'semantic-count',
+    userMessageSelectors: options.trackUserMessages === false ? undefined : ['#user'],
+    userMessageTracking: options.useChatGptAdapter ? adapterConfig.userMessageTracking : 'semantic-count',
     sendConfirmation: options.useGrokAdapter || options.useClaudeAdapter ? adapterConfig.sendConfirmation
       : singleMode ? 'single-activation' : options.strict === false ? 'heuristic' : 'matching-user-message',
     userMessageText: options.useGrokAdapter ? adapterConfig.userMessageText : undefined,
@@ -631,6 +633,41 @@ test('ChatGPT delivers only C when history shrinks from A and B to A after Send'
   await app.advance(3500);
   assert.deepEqual(app.chunks().map(message => message.payload), ['C']);
   assert.deepEqual(app.done().map(message => message.payload), ['C']);
+});
+
+test('ChatGPT delivers C after the new prompt when both earlier answers unmount', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.accepted('first'); app.answer('A');
+  app.accepted('second'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.accepted();
+  app.unmountLastAnswer(); app.unmountLastAnswer();
+  app.answer('C');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks().map(message => message.payload), ['C']);
+  assert.deepEqual(app.done().map(message => message.payload), ['C']);
+});
+
+test('ChatGPT ignores a shorter history ending before the new prompt', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.answer('A'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.unmountLastAnswer(); app.accepted();
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+});
+
+test('a shorter history cannot supply an answer without user message tracking', async t => {
+  const app = content(t, { single: true, trackUserMessages: false });
+  app.answer('A'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.accepted();
+  app.unmountLastAnswer(); app.unmountLastAnswer();
+  app.answer('C');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
 });
 
 test('a same-count replacement must follow the new matching user turn', async t => {

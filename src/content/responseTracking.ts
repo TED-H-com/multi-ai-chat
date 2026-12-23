@@ -73,7 +73,7 @@ export function currentSemanticResponseText<T>(
   // assistant turn may be appended after the Retry baseline, so count growth alone is not
   // proof that a response belongs to Retry. Strong-tracking providers first require the new
   // matching user turn that the site renders for the accepted send.
-  if (!currentTurnConfirmed || responses.length < baseline.count || !responses.length) return null;
+  if (!currentTurnConfirmed || !responses.length) return null;
 
   // Never fall through to an older non-empty answer while the newly appended assistant turn
   // is still an empty shell. Only elements beyond the captured turn count belong to it.
@@ -81,8 +81,8 @@ export function currentSemanticResponseText<T>(
     return latestNonEmptyText(responses.slice(baseline.count), readText);
   }
 
-  // Reusing the last slot requires independent confirmation. An empty slot
-  // must never expose an earlier historical reply while the DOM settles.
+  // For a reused slot or shorter history, only the independently confirmed
+  // last reply is eligible. Never fall back to an earlier historical reply.
   const latestText = readText(responses[responses.length - 1]);
   return latestText && latestText !== baseline.latestText ? latestText : null;
 }

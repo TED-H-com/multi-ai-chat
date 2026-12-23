@@ -24,9 +24,16 @@ test('shrinking history and empty recycled turns never expose an earlier reply',
   const first = { text: 'A' };
   const last = { text: 'B' };
   const baseline = captureSemanticResponseBaseline([first, last], readText);
-  assert.equal(currentSemanticResponseText([first], baseline, readText, true), null);
+  assert.equal(currentSemanticResponseText([first], baseline, readText), null);
   assert.equal(currentSemanticResponseText([first, { text: '' }], baseline, readText, true), null);
   assert.equal(currentSemanticResponseText([first, last, { text: 'C' }], baseline, readText), 'C');
+});
+
+test('a confirmed shorter history delivers only a changed, nonempty last answer', () => {
+  const baseline = captureSemanticResponseBaseline([{ text: 'A' }, { text: 'B' }], readText);
+  assert.equal(currentSemanticResponseText([], baseline, readText, true), null);
+  assert.equal(currentSemanticResponseText([{ text: 'B' }], baseline, readText, true), null);
+  assert.equal(currentSemanticResponseText([{ text: 'C' }], baseline, readText, true), 'C');
 });
 
 test('a recycled Grok assistant element requires current-turn evidence when its text changes', () => {
