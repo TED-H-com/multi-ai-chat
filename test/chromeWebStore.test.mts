@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -14,7 +14,7 @@ const uploaded = { ...identity, uploadState: 'SUCCEEDED', crxVersion: '0.4.1' };
 const submitted = { ...identity, state: 'PENDING_REVIEW' };
 
 // Run the real CLI with a fake HTTP boundary. No network or Google credentials.
-function run(responses: unknown[], options: { mode?: string; preflight?: boolean; version?: string; exitCodes?: number[] } = {}) {
+function run(responses: unknown[], options: { mode?: string; preflight?: boolean; version?: string; exitCodes?: number[]; noJq?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'cws-test-'));
   try {
     writeFileSync(join(dir, 'responses.json'), JSON.stringify(responses));
@@ -22,6 +22,10 @@ function run(responses: unknown[], options: { mode?: string; preflight?: boolean
     writeFileSync(join(dir, 'calls.json'), '[]');
     writeFileSync(join(dir, 'output'), '');
     writeFileSync(join(dir, 'archive.zip'), 'test archive bytes');
+    if (options.noJq) symlinkSync(process.execPath, join(dir, 'node'));
+    writeFileSync(join(dir, 'bash-env'), options.noJq
+      ? 'PATH="$CWS_TEST_DIR"\n'
+      : 'enable -n mapfile readarray 2>/dev/null || :\n');
     writeFileSync(join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     writeFileSync(join(dir, 'curl'), `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -43,6 +47,7 @@ process.exit(JSON.parse(fs.readFileSync(dir + '/exit-codes.json', 'utf8'))[index
       encoding: 'utf8', timeout: 20_000,
       env: {
         ...process.env, PATH: `${dir}:${process.env.PATH}`, CWS_TEST_DIR: dir,
+        BASH_ENV: join(dir, 'bash-env'), BASH_COMPAT: '3.2',
         ACCESS_TOKEN: 'test-token', CWS_PUBLISHER_ID: 'publisher', CWS_EXTENSION_ID: 'extension',
         PUBLISH_MODE: options.mode ?? 'automatic', EXPECTED_VERSION: options.version ?? '0.4.1',
         ARCHIVE: join(dir, 'archive.zip'), GITHUB_OUTPUT: join(dir, 'output'),
@@ -116,6 +121,34 @@ for (const version of ['0.3.0', '0.3.0.0', '0.2.9', '1.2.bad', '1.2.3.4.5', '655
 test('preflight compares numeric version components', () => {
   const result = run([{ ...published, publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [{ crxVersion: '0.9.0' }] } }], { version: '0.10.0', preflight: true });
   assert.equal(result.status, 0, result.stderr);
+});
+
+test('preflight checks every channel without Bash 4 builtins', () => {
+  for (const status of [identity, published]) {
+    const result = run([status], { preflight: true });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const newer = { state: 'REJECTED', distributionChannels: [{ crxVersion: '0.3.0' }, { crxVersion: '0.5.0' }] };
+  const result = run([{ ...published, submittedItemRevisionStatus: newer }], { preflight: true });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /must be newer than existing version 0\.5\.0/);
+  assert.equal(result.calls.length, 1);
+});
+
+test('preflight rejects malformed channel versions instead of treating them as an empty listing', () => {
+  for (const crxVersion of ['', '\n']) {
+    const revision = { state: 'PUBLISHED', distributionChannels: [{ crxVersion }] };
+    const result = run([{ ...identity, publishedItemRevisionStatus: revision }], { preflight: true });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.calls.length, 1);
+  }
+});
+
+test('missing jq stops the Store client before the first HTTP request', () => {
+  const result = run([published], { noJq: true });
+  assert.notEqual(result.status, 0);
+  assert.equal(result.calls.length, 0);
+  assert.match(result.stderr, /jq is required/);
 });
 
 test('missing item identity or unknown revision state cannot pass preflight', () => {

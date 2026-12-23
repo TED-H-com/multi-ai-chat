@@ -23,6 +23,11 @@ case "$PUBLISH_MODE" in
   *) echo "Unsupported publish mode: $PUBLISH_MODE" >&2; exit 1 ;;
 esac
 
+if ! command -v jq >/dev/null 2>&1; then
+  echo 'jq is required to validate Chrome Web Store responses. Install jq and try again.' >&2
+  exit 1
+fi
+
 item="publishers/${CWS_PUBLISHER_ID}/items/${CWS_EXTENSION_ID}"
 api="https://chromewebstore.googleapis.com"
 auth_header="Authorization: Bearer ${ACCESS_TOKEN}"
@@ -89,13 +94,15 @@ if [[ "$(jq -r '.lastAsyncUploadState // empty' <<<"$status_response")" == 'IN_P
   exit 1
 fi
 
-mapfile -t current_versions < <(jq -r '
+current_versions="$(jq -r '
   [
     .publishedItemRevisionStatus.distributionChannels[]?.crxVersion,
     .submittedItemRevisionStatus.distributionChannels[]?.crxVersion
-  ] | unique[]
-' <<<"$status_response")
-for current_version in "${current_versions[@]}"; do
+  ] | unique[] |
+  if . == "" or contains("\n") then error("Invalid extension version") else . end
+' <<<"$status_response")"
+while IFS= read -r current_version; do
+  [[ -n "$current_version" ]] || continue
   if ! node - "$EXPECTED_VERSION" "$current_version" <<'NODE'
 const [nextVersion, currentVersion] = process.argv.slice(2);
 const normalize = (version) => {
@@ -113,7 +120,7 @@ NODE
     echo "Version $EXPECTED_VERSION must be newer than existing version $current_version." >&2
     exit 1
   fi
-done
+done <<<"$current_versions"
 
 if [[ "${1:-}" == '--preflight' ]]; then
   echo 'upload_state=not-run' >> "$GITHUB_OUTPUT"
