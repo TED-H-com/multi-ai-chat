@@ -125,8 +125,8 @@ createContentScript({
       const prototype = el instanceof HTMLTextAreaElement
         ? window.HTMLTextAreaElement.prototype
         : window.HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-      if (setter) setter.call(el, text);
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value');
+      if (descriptor?.set) descriptor.set.call(el, text);
       else el.value = text;
       el.dispatchEvent(new InputEvent('input', {
         bubbles: true, inputType: 'insertText', data: text,

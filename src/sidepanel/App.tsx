@@ -146,7 +146,7 @@ function buildMarkdown(messages: ChatMessage[], mode: ChatMode): { title: string
 }
 
 function formatWorkflowStatus(status: WorkflowStatusPayload): string {
-  const params = { ...(status.params ?? {}) };
+  const params = { ...status.params };
   if (typeof params.actionKey === 'string') params.action = t(params.actionKey);
   if (typeof params.labelKey === 'string') params.label = t(params.labelKey);
   return t(status.key, params);
@@ -332,6 +332,7 @@ export default function App() {
           providerUrls: nextUrls,
         };
         const pendingConversationSwitch = stored.pendingConversationSwitch === selected.id ? selected.id : null;
+        // oxlint-disable-next-line react/immutability -- This effect's storage callback runs after render initializes the session state hook.
         setSessionState(pendingConversationSwitch ? 'failed' : 'idle');
         hydrationRef.current = { revision: stored.conversationRevision, pendingConversationSwitch };
         setHydrated(true);
@@ -378,7 +379,7 @@ export default function App() {
           const role = pendingRolesRef.current[key];
           delete pendingRolesRef.current[key];
           const done = message.action === 'RESPONSE_DONE';
-          const text = String(message.payload ?? '');
+          const text = String((message.payload as string | undefined) ?? '');
           const content = done ? humanizeError(text) : text;
           setMessages(current => updateResponse(current, provider, requestId, content, done, role));
           break;
@@ -530,11 +531,12 @@ export default function App() {
       return;
     }
     persisterRef.current?.debounce();
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Depending on conversations would re-run this effect on its own list updates and restart the save timer.
   }, [activeConversationId, hydrated, messages, mode, providerUrls, roles]);
 
   useEffect(() => {
     const flush = () => {
-      persisterRef.current?.flush();
+      void persisterRef.current?.flush();
     };
     // Closing a panel destroys its document without a React unmount. Flush the
     // latest committed snapshot so mode/roles/active id agree with Free targets.
@@ -565,6 +567,7 @@ export default function App() {
     const workflowScope = createWorkflowScope(activeConversationId, clientIdRef.current);
     activeWorkflowIdRef.current = workflowScope.workflowId;
     // The worker fans out one shared context and reports submission per provider.
+    // oxlint-disable-next-line react/immutability -- Send runs after render has computed readiness.
     const { includeAssistant, targets } = planReplay(replayProviders, readiness.ready, mode === 'free' ? freeTargets : undefined);
     replayWorkflowIdRef.current = includeAssistant ? workflowScope.workflowId : undefined;
     const context = buildConversationReplayContext(messages, { includeAssistant });
@@ -598,6 +601,7 @@ export default function App() {
       setMessages((current) => [...current, { id: `system-${crypto.randomUUID()}`, role: 'ai', provider: 'system' as AIProvider, content: `${ERROR_MARKER} ${String(error)}`, timestamp: Date.now() }]);
       setIsProcessing(false);
     });
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Track the inputs to readiness (including connections and standbyProvider) since ready is a new array every render.
   }, [interruptStreams, activeConversationId, autonomousRecovery, connections, freeTargets, isProcessing, messages, mode, replayProviders, roles, standbyProvider]);
 
   const stopWorkflow = useCallback(() => {
@@ -805,7 +809,7 @@ export default function App() {
       activeConversationId: id === persistInputsRef.current.activeConversationId ? '' : persistInputsRef.current.activeConversationId,
     };
     if (id !== activeConversationId) {
-      persistNow(remaining, activeConversationId);
+      void persistNow(remaining, activeConversationId);
       return;
     }
     if (remaining.length) selectConversation(remaining[0]);

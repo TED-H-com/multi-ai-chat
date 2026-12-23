@@ -220,7 +220,7 @@ export function createConversationPersister(options: {
     if (timer !== undefined) cancelTimer(timer);
     timer = schedule(() => {
       timer = undefined;
-      flush();
+      void flush();
     }, delayMs);
   }
 

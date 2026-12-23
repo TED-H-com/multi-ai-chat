@@ -31,7 +31,7 @@ export function startWorkerConnection(runtime: WorkerRuntime, timers: Connection
       port = candidate;
       candidate.onDisconnect.addListener(() => {
         // Reading lastError inside the callback consumes Chrome's port error.
-        void runtime.lastError;
+        const { lastError: _lastError } = runtime;
         if (port !== candidate) return;
         port = undefined;
         scheduleReconnect();
