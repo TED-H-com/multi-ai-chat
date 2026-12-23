@@ -146,3 +146,73 @@ test('provider delivery waits for durable dispatch risk and stops if that write 
   assert.equal(app.sent.length, 0);
   await running;
 });
+
+test('closing a resumed tab after acceptance preserves submitted evidence and disables Retry', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'first send');
+  const request = first.sent[0];
+  const stored = structuredClone(checkpoint(first));
+  stored.current!.state = 'prompt_inserted';
+  stored.current!.submission = 'not_submitted';
+
+  const app = worker({ multiAiWorkflowCheckpoint: stored }, false, {}, [], {
+    session: first.session,
+    resumeSnapshot: { state: 'prompt_inserted', submission: 'not_submitted' },
+  });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await waitUntil(() => app.pendingResponseCount() === 1 && checkpoint(app).current?.documentId === request.documentId, 'resumed request');
+  reportState(app, request, 'submission_accepted', 'submitted');
+  app.removeTab(request.tabId);
+  await waitUntil(() => recovery(app), 'tab closed recovery');
+  assert.equal(recovery(app).retryAllowed, false);
+  assert.equal(checkpoint(app).current?.submission, 'submitted');
+  assert.equal(checkpoint(app).failures.at(-1)?.submission, 'submitted');
+  assert.equal((await app.command({ action: 'RESOLVE_STEP_RECOVERY', payload: { ...recovery(app), action: 'retry' } })).ok, false);
+  assert.equal(app.sent.length, 0);
+});
+
+test('a failed document probe preserves accepted checkpoint evidence', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'first send');
+  const request = first.sent[0];
+  reportState(first, request, 'submission_accepted', 'submitted');
+  await waitUntil(() => checkpoint(first).current?.submission === 'submitted', 'accepted checkpoint');
+
+  const app = worker(first.local, false, {}, [], { session: first.session });
+  t.after(app.close);
+  await app.ready;
+  app.setDocumentId(request.tabId, undefined);
+  await app.command(reconnect);
+  await waitUntil(() => recovery(app), 'failed document probe recovery');
+  assert.equal(checkpoint(app).current?.submission, 'submitted');
+  assert.equal(checkpoint(app).failures.at(-1)?.submission, 'submitted');
+  assert.equal(recovery(app).retryAllowed, false);
+});
+
+test('a late failure cannot erase acceptance from the resumed provider snapshot', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'first send');
+
+  const app = worker(first.local, false, {}, [], {
+    session: first.session,
+    resumeSnapshot: { state: 'submission_accepted', submission: 'submitted' },
+  });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await waitUntil(() => checkpoint(app).current?.state === 'submission_accepted', 'accepted snapshot');
+  reportState(app, first.sent[0], 'recoverable_failure', 'not_submitted');
+  await waitUntil(() => checkpoint(app).current?.state === 'recoverable_failure', 'weaker failure state');
+  assert.equal(checkpoint(app).current?.submission, 'submitted');
+});

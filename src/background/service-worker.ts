@@ -968,7 +968,9 @@ function relayProviderRequestState(message: ExtensionMessage, sender: chrome.run
   const state = payload.state;
   if (!shouldAcceptProviderState(waiter.providerState, state)) return;
   waiter.providerState = state;
-  waiter.submission = preserveStrongestSubmissionEvidence(waiter.submission, payload.submission);
+  waiter.submission = preserveStrongestSubmissionEvidence(
+    waiter.submission, preserveStrongestSubmissionEvidence(payload.submission, submissionEvidenceForState(state)),
+  );
   void checkpointProviderState(message.requestId, state, waiter.submission, waiter.documentId).catch(() => {
     // The awaited attempt checkpoint still guards against replay on restart.
     console.warn('Could not persist provider request state', { provider: waiter.provider, state });
@@ -1450,21 +1452,34 @@ async function reconcileCheckpointRequest(): Promise<void> {
   const checkpoint = activeCheckpoint;
   const current = checkpoint?.current;
   if (!checkpoint || !current) return;
+  const recorded = isProviderRequestState(current.state)
+    ? preserveStrongestSubmissionEvidence(current.submission, submissionEvidenceForState(current.state))
+    : current.submission;
   const connection = connections[current.provider];
   if (connection.status !== 'connected' || !connection.tabId) {
-    await resolveCheckpointUncertainty(current, current.submission);
+    await resolveCheckpointUncertainty(current, recorded);
     return;
   }
   const documentId = await currentTopFrameDocumentId(connection.tabId);
   checkAborted(checkpoint.workflowId);
   if (!documentId) {
-    await resolveCheckpointUncertainty(current, 'uncertain');
+    await resolveCheckpointUncertainty(current, recorded);
     return;
   }
   const responsePromise = waitForResponse(current.provider, current.requestId, checkpoint.workflowId);
   void responsePromise.catch(() => {});
   const waiter = responseWaiters.get(current.requestId);
   if (!waiter) return;
+  // Insertion carries a provisional dispatch guard. A scoped failure can
+  // disprove it, but cannot undo a pending or accepted provider action.
+  if (recorded !== 'uncertain' || (current.state !== 'prompt_inserting' && current.state !== 'prompt_inserted')) {
+    waiter.submission = recorded;
+  }
+  // The waiter leaves the map before its promise settles. Read both sources
+  // again on failure, including events received while querying the document.
+  const submission = () => preserveStrongestSubmissionEvidence(
+    waiter.submission, submissionEvidenceForRequest(current.requestId),
+  );
   waiter.tabId = connection.tabId;
   waiter.documentId = documentId;
   waiter.deliveryAccepted = true;
@@ -1482,20 +1497,17 @@ async function reconcileCheckpointRequest(): Promise<void> {
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
     checkAborted(checkpoint.workflowId);
-    await resolveCheckpointUncertainty(current, 'uncertain');
+    await resolveCheckpointUncertainty(current, submission());
     return;
   }
   checkAborted(checkpoint.workflowId);
   const state = isProviderRequestState(snapshot?.state) ? snapshot.state : 'idle';
   const observedSubmission = snapshot?.submission === 'not_submitted' || snapshot?.submission === 'uncertain' || snapshot?.submission === 'submitted'
-    ? snapshot.submission : submissionEvidenceForState(state);
-  const confirmedUnsent = snapshot?.submission === 'not_submitted'
-    && (state === 'existing_draft' || state === 'recoverable_failure')
-    && (current.state === 'prompt_inserting' || current.state === 'prompt_inserted')
-    && current.submission !== 'submitted';
-  const submission = confirmedUnsent ? 'not_submitted'
-    : preserveStrongestSubmissionEvidence(current.submission, observedSubmission);
-  await checkpointProviderState(current.requestId, state, submission, documentId);
+    ? snapshot.submission : 'uncertain';
+  waiter.submission = preserveStrongestSubmissionEvidence(
+    waiter.submission, preserveStrongestSubmissionEvidence(observedSubmission, submissionEvidenceForState(state)),
+  );
+  await checkpointProviderState(current.requestId, state, waiter.submission, documentId);
   checkAborted(checkpoint.workflowId);
   if (state === 'response_complete' && typeof snapshot?.response === 'string') {
     resolveResumedResponse(current.requestId, snapshot.response);
@@ -1510,14 +1522,14 @@ async function reconcileCheckpointRequest(): Promise<void> {
     await responsePromise.catch(() => {});
     checkAborted(checkpoint.workflowId);
     await resolveCheckpointFailure(current, new ProviderRequestError(
-      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true, submission,
+      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true, submission(),
     ));
     return;
   } else if (state === 'idle') {
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
     checkAborted(checkpoint.workflowId);
-    await resolveCheckpointUncertainty(current, submission);
+    await resolveCheckpointUncertainty(current, submission());
     return;
   }
   try {
@@ -1531,7 +1543,7 @@ async function reconcileCheckpointRequest(): Promise<void> {
         current.requestId,
         new Error(providerError?.[1] ?? encodeError('error.no_response_text', { provider: current.provider })),
         true,
-        preserveStrongestSubmissionEvidence(submission, waiter.submission),
+        submission(),
       );
     }
     await checkpointContribution(current.turnKey, current.provider, response, 'complete', checkpointMetadata(current));
@@ -1539,7 +1551,7 @@ async function reconcileCheckpointRequest(): Promise<void> {
     checkAborted(checkpoint.workflowId);
     const providerError = error instanceof ProviderRequestError
       ? error
-      : new ProviderRequestError(current.provider, checkpoint.workflowId, current.requestId, error, true, submission);
+      : new ProviderRequestError(current.provider, checkpoint.workflowId, current.requestId, error, true, submission());
     await resolveCheckpointFailure(current, providerError);
   }
 }
