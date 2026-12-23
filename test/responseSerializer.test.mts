@@ -272,3 +272,15 @@ test('code stays inside its quote or list item through the closing fence', () =>
     'End',
   ].join('\n'));
 });
+
+test('decorative media in an aria-hidden subtree cannot become the generated answer', () => {
+  const turn = (...assets: Element[]) => element('div', [
+    element('div', [element('img', [], { alt: 'Loading' })], { 'aria-hidden': 'true' }),
+    element('div', [], { class: 'response-content-markdown' }),
+    ...assets,
+  ], { 'data-testid': 'assistant-message' });
+
+  assert.equal(extractResponseContent(turn(), grokResponseContentRoot), null);
+  assert.equal(extractResponseContent(turn(element('img', [], { alt: 'Map' })), grokResponseContentRoot),
+    '[Image generated: Map]');
+});

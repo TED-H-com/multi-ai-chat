@@ -56,9 +56,10 @@ export function extractResponseContent(
   // Generated media may live next to (rather than inside) the provider's Markdown root.
   // Search the stable outer turn so selecting a narrow text root never loses image output.
   const responseTag = typeof response.tagName === 'string' ? response.tagName.toUpperCase() : '';
-  const asset = ['IMG', 'CANVAS', 'VIDEO'].includes(responseTag)
-    ? response
-    : response.querySelector?.('img, canvas, video') ?? null;
+  const assets = ['IMG', 'CANVAS', 'VIDEO'].includes(responseTag)
+    ? [response]
+    : Array.from(response.querySelectorAll?.('img, canvas, video') ?? []);
+  const asset = assets.find((candidate) => !candidate.closest?.('[aria-hidden="true"]'));
   if (!asset) return null;
   const alt = asset.getAttribute?.('alt')?.trim() ?? '';
   return alt ? `[Image generated: ${alt}]` : '[Image generated]';
