@@ -114,7 +114,8 @@ try {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 server.unref();
 const port = server.address().port;
-const extension = resolve('dist');
+// EXTENSION_DIR runs the smoke against another unpacked build, such as the extracted release archive.
+const extension = resolve(process.env.EXTENSION_DIR || 'dist');
 const context = await chromium.launchPersistentContext('', {
   channel: 'chromium', headless: true, locale: 'en-US', viewport: { width: 375, height: 850 },
 
@@ -161,6 +162,8 @@ try {
       const pages = context.pages().filter(page => new URL(page.url()).hostname === host);
       const prompts = (await Promise.all(pages.map(page => page.evaluate(() => window.prompts)))).flat();
       assert.deepEqual(prompts.map(currentTask), [1, 2].slice(0, turn).map(question), `${name} must be asked each question once, as typed`);
+      // Every recipient answered the first turn, so no one needs the other answers again.
+      if (turn === 2) assert.doesNotMatch(prompts[1], /^--- Prior AI reference:/m, `${name} must not receive other providers' answers after a turn everyone answered`);
     }
     transcript.push(...frames.at(-1).slice(transcript.length));
   }

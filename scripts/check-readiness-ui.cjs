@@ -709,6 +709,14 @@ async function run(browser) {
         window.readinessFixture.emit({ ...response, payload: 'Duplicate overwrites the answer' });
         window.readinessFixture.emit({ ...response, action: 'RESPONSE_CHUNK', payload: 'Late streaming chunk' });
         window.readinessFixture.emit({ ...response, provider: 'chatgpt', requestId: 'fixture-chatgpt-response', payload: 'Independent ChatGPT answer' });
+        // Like the worker, confirm each extracted answer before the workflow ends.
+        // Both recipients then have this turn, so the follow-up needs no earlier answers.
+        for (const [provider, requestId] of [['meta', 'fixture-language-response'], ['chatgpt', 'fixture-chatgpt-response']]) {
+          window.readinessFixture.emit({ action: 'WORKFLOW_DIAGNOSTIC', provider, requestId, workflowId: scope.workflowId, payload: {
+            provider, requestId, workflowId: scope.workflowId, sessionId: scope.sessionId, clientId: scope.clientId,
+            turnId: `free:${provider}`, stage: 'response_extracted', submission: 'submitted',
+          } });
+        }
         window.readinessFixture.emit({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: '', done: true } });
       });
       await page.getByText('Verified English answer', { exact: true }).waitFor();
