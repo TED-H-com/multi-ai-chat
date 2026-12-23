@@ -1,20 +1,19 @@
-// Optional installed-extension fixture QA. All provider pages are intercepted.
-// Requires a fresh disposable browser/profile; never connect to a personal browser.
-//
-// Meta's content script is not injected when this unpacked extension loads. It is
-// registered only after the optional host permissions https://www.meta.ai/* and
-// https://meta.ai/* are granted. chrome.permissions.request() always prompts for
-// those optional origins and cannot grant them headlessly; do not stub the grant.
-// Before running, grant both origins by hand in this disposable browser (open the
-// extension, choose a standby provider other than Meta, and accept the meta.ai
-// prompt). Declining keeps Meta on standby, so content/meta.js is not registered.
-// See store/META-AI-SMOKE.md.
+// Installed-extension fixture QA. Never connect to a personal browser.
+// 1. Start Chromium with a disposable --user-data-dir and --remote-debugging-port=9222.
+//    Load this checkout's dist/ unpacked. Keep provider tabs closed.
+// 2. In Side Panel Settings choose English, put Grok on standby and grant both
+//    Meta origins. Then restore Meta AI to standby without revoking site access.
+// 3. In Free mode select ChatGPT, Claude, Gemini and Grok. Leave an empty chat
+//    and close the panel. Keep Chromium running. See store/META-AI-SMOKE.md.
+// EXTENSION_SMOKE_CDP_URL=http://127.0.0.1:9222 node scripts/check-extension-smoke.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const { META_ORIGINS } = require('../src/shared/metaOrigins.ts');
+// Chromium exposes the docked Side Panel as a CDP target of type "other".
+process.env.PW_CHROMIUM_ATTACH_TO_OTHER = '1';
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
@@ -23,6 +22,10 @@ const lexicalBundle = process.env.EXTENSION_SMOKE_LEXICAL_BUNDLE;
 const editorKind = lexicalBundle ? 'lexical' : process.env.EXTENSION_SMOKE_EDITOR === 'textarea' ? 'textarea' : 'contenteditable';
 const origins = new Set(['chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com', 'grok.com', 'www.meta.ai', 'meta.ai']);
 const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const prepareProfile = 'Load dist/ unpacked in a disposable Chromium profile with --remote-debugging-port=9222. '
+  + `In Side Panel Settings choose English, put Grok on standby and grant access to ${META_ORIGINS.join(' and ')}. `
+  + 'Restore Meta AI to standby without revoking access. Start an empty Free chat with ChatGPT, Claude, Gemini and Grok selected. '
+  + 'Close the panel and provider tabs, keep Chromium running and set EXTENSION_SMOKE_CDP_URL=http://127.0.0.1:9222.';
 
 function metaHtml(kind) {
   if (kind === 'login-wall') {
@@ -129,6 +132,8 @@ function unreadyHtml(name) {
 }
 
 async function run() {
+  const cdpUrl = process.env.EXTENSION_SMOKE_CDP_URL?.trim();
+  assert.ok(cdpUrl, `EXTENSION_SMOKE_CDP_URL is required. ${prepareProfile}`);
   fs.mkdirSync(output, { recursive: true });
   const report = {
     status: 'RUNNING', recordedAt: new Date().toISOString(),
@@ -142,23 +147,13 @@ async function run() {
   };
   const save = () => fs.writeFileSync(path.join(output, 'RESULTS.json'), JSON.stringify(report, null, 2) + '\n');
   save();
-  let browser, context, profile, panel, bootstrap;
+  let context, panel, bootstrap;
   const ownedPages = [];
-  const external = Boolean(process.env.EXTENSION_SMOKE_CDP_URL);
   try {
-    if (external) {
-      browser = await chromium.connectOverCDP(process.env.EXTENSION_SMOKE_CDP_URL);
-      context = browser.contexts()[0];
-      assert.ok(context, 'Disposable CDP browser must have a persistent context with dist loaded');
-    } else {
-      profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-qc-'));
-      context = await chromium.launchPersistentContext(profile, {
-        channel: 'chromium', executablePath: process.env.EXTENSION_SMOKE_BROWSER,
-        headless: true, args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
-      });
-      browser = context.browser();
-    }
-    report.browser = browser?.version();
+    const browser = await chromium.connectOverCDP(cdpUrl);
+    context = browser.contexts()[0];
+    assert.ok(context, `Missing persistent browser context. ${prepareProfile}`);
+    report.browser = browser.version();
     context.setDefaultTimeout(15000);
     // This browser belongs exclusively to the fixture. Never forward provider requests.
     await context.route('**/*', route => {
@@ -179,7 +174,7 @@ async function run() {
       { includeDisabled: true, includeTerminated: true }, items => resolve(items.map(({ id, name, state }) => ({ id, name, state }))),
     )));
     const extension = installed.find(item => item.name === 'Multi-AI Chat' && item.state === 'ENABLED');
-    assert.ok(extension, 'The rebuilt dist must be loaded and enabled in this disposable browser');
+    assert.ok(extension, `Multi-AI Chat must be enabled. ${prepareProfile}`);
     report.extensionId = extension.id;
     await manager.close();
     const panelUrl = `chrome-extension://${extension.id}/sidepanel.html`;
@@ -208,27 +203,24 @@ async function run() {
       assert.ok(actual, 'The docked Side Panel must be exposed as a page; no extension-tab fallback');
       ownedPages.push(actual);
       actual.on('pageerror', error => report.errors.push(error.message));
-      await actual.getByRole('textbox', { name: 'Message to selected AIs', exact: true }).waitFor();
+      // Mode buttons become enabled only after saved preferences have loaded.
+      await actual.locator('[role="group"] > button[aria-pressed]:enabled').first().waitFor();
+      assert.ok(await actual.getByRole('textbox', { name: 'Message to selected AIs', exact: true }).isVisible(),
+        `Expected the English Side Panel. ${prepareProfile}`);
       await bootstrap.close();
       return actual;
     };
     panel = await openPanel();
     const stored = () => panel.evaluate(() => chrome.storage.local.get(['standbyProvider', 'freeTargets', 'conversations', 'activeConversationId']));
+    const metaAccessGranted = await panel.evaluate(origins => chrome.permissions.contains({ origins }), META_ORIGINS);
+    assert.ok(metaAccessGranted, `Missing optional Meta host permission. ${prepareProfile}`);
     const initial = await stored();
-    assert.ok(!initial.standbyProvider || initial.standbyProvider === 'meta', 'Start from a fresh disposable profile, with Meta on standby');
+    assert.equal(initial.standbyProvider, 'meta', `Meta AI must be back on standby. ${prepareProfile}`);
+    assert.equal(await panel.getByRole('article').count(), 0, `The active chat must be empty. ${prepareProfile}`);
     const targets = () => panel.getByRole('group', { name: 'Send to', exact: true });
     const selected = () => targets().getByRole('button', { pressed: true }).allTextContents();
-    assert.deepEqual(await selected(), ['ChatGPT', 'Claude', 'Gemini', 'Grok']);
-    report.passed.push('Actual Side Panel loads with the original four selected and Meta on standby');
-    const optionalOrigins = JSON.parse(fs.readFileSync(path.join(dist, 'manifest.json'), 'utf8')).optional_host_permissions;
-    const metaAccessGranted = await panel.evaluate(async (origins) => chrome.permissions.contains({ origins }), optionalOrigins);
-    assert.equal(
-      metaAccessGranted,
-      true,
-      `Grant optional host access by hand before this run (${Array.isArray(optionalOrigins) ? optionalOrigins.join(', ') : 'https://www.meta.ai/* and https://meta.ai/*'}). `
-      + 'content/meta.js is registered only after that grant. This runner cannot accept the permission prompt headlessly. '
-      + 'Declining keeps Meta on standby.',
-    );
+    assert.deepEqual(await selected(), ['ChatGPT', 'Claude', 'Gemini', 'Grok'], `Expected all four Free targets. ${prepareProfile}`);
+    report.passed.push('Actual Side Panel loads with the original four selected, Meta on standby and Meta host access granted');
     const standby = async provider => {
       await panel.getByRole('button', { name: 'Settings', exact: true }).click();
       const dialog = panel.getByRole('dialog');
@@ -327,13 +319,8 @@ async function run() {
     report.status = 'FAIL'; report.errors.push(error.stack || String(error)); throw error;
   } finally {
     save();
-    if (external) {
-      for (const page of ownedPages.reverse()) if (!page.isClosed()) await page.close().catch(() => {});
-      await context?.unrouteAll({ behavior: 'ignoreErrors' });
-    } else {
-      await context?.close();
-      if (profile) fs.rmSync(profile, { recursive: true, force: true });
-    }
+    for (const page of ownedPages.reverse()) if (!page.isClosed()) await page.close().catch(() => {});
+    await context?.unrouteAll({ behavior: 'ignoreErrors' });
   }
   console.log(JSON.stringify(report, null, 2));
 }

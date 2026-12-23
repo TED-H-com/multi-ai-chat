@@ -48,21 +48,25 @@ four-provider fanout through the real worker with mocked Chrome APIs, standby ex
 session reset/restore, workflow-time change rejection, and Meta roundtable recovery. The build
 includes `content/meta.js` and the two exact Meta app host matches.
 
-The installed smoke in `scripts/check-extension-smoke.cjs` needs a **prepared
-disposable profile**. Its default headless launch creates an empty profile
-and cannot approve Chrome's permission prompt. Use only fixture data here.
+The installed smoke in `scripts/check-extension-smoke.cjs` requires a **prepared
+disposable profile** running with a local DevTools endpoint. Only use fixture
+data. The runner cannot approve Chrome's permission prompt.
 
-1. Start Chromium with a dedicated temporary user data directory and a local
-   DevTools endpoint. Load the verified `dist/` as described below. Never use
-   a personal browser or a profile with signed-in accounts.
+1. Start Chromium with a dedicated temporary `--user-data-dir` and
+   `--remote-debugging-port=9222`. Load the verified `dist/` unpacked. Never
+   use a personal browser or a profile with signed-in accounts.
 2. In the Side Panel, choose English and Free mode. In Settings, put Grok on
    standby and grant access to both `https://www.meta.ai/*` and
    `https://meta.ai/*`. The worker registers `content/meta.js` after the grant.
 3. **Return Meta AI to standby** without revoking site access. Select ChatGPT,
-   Claude, Gemini and Grok. Start an empty chat and close the panel. Leave the
-   browser running. Point `EXTENSION_SMOKE_CDP_URL` at this browser's loopback
-   endpoint and run `node scripts/check-extension-smoke.cjs`. The runner checks
-   the initial selection and permission before switching Grok to standby.
+   Claude, Gemini and Grok. Start an empty Free chat. Close the panel and any
+   provider tabs. Leave Chromium running and run the following from the checkout
+   with the port you chose. The runner checks the grant, standby provider,
+   empty chat and selection before switching Grok to standby.
+
+   ```sh
+   EXTENSION_SMOKE_CDP_URL=http://127.0.0.1:9222 node scripts/check-extension-smoke.cjs
+   ```
 
 For the first Free send, expect one provider message. Its exact value is
 `appendResponseLanguagePolicy(questionWithConversationContext(prompt))`.
