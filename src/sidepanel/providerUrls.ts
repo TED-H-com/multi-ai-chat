@@ -9,7 +9,20 @@ export function mergeProviderUrls(
 ): ProviderUrls {
   const next = { ...saved };
   for (const provider of Object.keys(snapshot ?? {}) as AIProvider[]) {
-    if (requested[provider] === latest[provider]) next[provider] = snapshot[provider];
+    const url = snapshot[provider];
+    if (!url || requested[provider] !== latest[provider]) continue;
+    // Keep the last thread available for Reopen while a fresh tab is still
+    // showing a provider entry point, login page or other non-thread page.
+    if (saved[provider] && !isThreadUrl(url)) continue;
+    next[provider] = url;
   }
   return next;
+}
+
+function isThreadUrl(url: string): boolean {
+  try {
+    return /\/(?:c|chat|app|prompt)\/[^/]+/.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
 }

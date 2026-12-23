@@ -842,11 +842,6 @@ export default function App() {
       const versions = providerTabVersionsRef.current;
       providerTabVersionsRef.current = { ...versions, [provider]: (versions[provider] ?? 0) + 1 };
       setReplayProviders(current => current.includes(provider) ? current : [...current, provider]);
-      setProviderUrls(current => {
-        const next = { ...current };
-        delete next[provider];
-        return next;
-      });
     }
   };
 
