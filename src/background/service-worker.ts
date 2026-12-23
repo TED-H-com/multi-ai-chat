@@ -165,6 +165,7 @@ interface SessionNavigation {
 }
 const sessionNavigationProviders = new Map<AIProvider, SessionNavigation>();
 const lastStatusDocuments = new Map<AIProvider, string>();
+const sendReadinessChecks = new Set<(provider: AIProvider) => void>();
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
 const workflowProviders = new Map<AIProvider, string>();
@@ -768,6 +769,7 @@ function updateConnection(provider: AIProvider, next: AIConnection): boolean {
     lastStatusDocuments.delete(provider);
   }
   connections[provider] = next;
+  for (const check of sendReadinessChecks) check(provider);
   if (previous.tabId !== next.tabId || next.status !== 'connected') {
     clearStatusProbeRetry(provider);
   }
@@ -971,6 +973,7 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
   const waiter = responseWaiters.get(requestId);
   if (!waiter) return;
   const tabId = connection.tabId;
+  const readyDocumentId = lastStatusDocuments.get(provider);
   waiter.tabId = tabId;
   // Gemini stalled until visible; Claude also left its verified prompt unsent
   // in the background. Activate their existing tab before the one dispatch.
@@ -984,19 +987,31 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
     checkAborted(workflowId);
   }
   const documentId = await currentTopFrameDocumentId(tabId);
-  if (responseWaiters.get(requestId) !== waiter
-    || waiter.provider !== provider
-    || waiter.workflowId !== workflowId
-    || waiter.tabId !== tabId
-    || connections[provider].tabId !== tabId) return;
+  if (responseWaiters.get(requestId) !== waiter) return;
   if (!documentId) {
     throw new Error(encodeError('error.send_unconfirmed', { provider }));
   }
-  const navigation = sessionNavigationProviders.get(provider);
-  if (connections[provider].status !== 'connected'
-    || navigation?.tabId === tabId) {
+  // A reload may already have reported Ready by the time this probe returns.
+  if (connections[provider] !== connection && readyDocumentId && readyDocumentId !== documentId) {
     throw new Error(encodeError('error.reloaded', { provider }));
   }
+  let confirmedId: string | undefined = documentId;
+  // A thread URL change can finish before its fresh status report arrives.
+  if (connections[provider].status === 'checking' && connections[provider].tabId === tabId
+    && !sessionNavigationProviders.has(provider)) {
+    confirmedId = await waitForReadyDocument(waiter, tabId);
+    checkAborted(workflowId);
+  }
+  if (responseWaiters.get(requestId) !== waiter
+    || waiter.provider !== provider
+    || waiter.workflowId !== workflowId
+    || waiter.tabId !== tabId) return;
+  if (connections[provider].tabId !== tabId || connections[provider].status !== 'connected'
+    || sessionNavigationProviders.get(provider)?.tabId === tabId
+    || (confirmedId && confirmedId !== documentId)) {
+    throw new Error(encodeError('error.reloaded', { provider }));
+  }
+  if (!confirmedId) throw new Error(encodeError('error.send_unconfirmed', { provider }));
   waiter.documentId = documentId;
   const isCurrentRequest = () => (
     responseWaiters.get(requestId) === waiter
@@ -1036,6 +1051,36 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
   if (!isCurrentRequest()) return;
   waiter.deliveryAccepted = true;
   waiter.releaseDelivery();
+}
+
+function waitForReadyDocument(waiter: ResponseWaiter, tabId: number): Promise<string | undefined> {
+  return new Promise(resolve => {
+    const finish = (documentId?: string) => {
+      if (!sendReadinessChecks.delete(check)) return;
+      clearTimeout(timer);
+      resolve(documentId);
+    };
+    const check = (provider: AIProvider) => {
+      if (provider !== waiter.provider) return;
+      const current = connections[provider];
+      if (current.tabId !== tabId || current.status !== 'connected' || sessionNavigationProviders.has(provider)) {
+        finish();
+        return;
+      }
+      // Share one cancellable deadline across the status wait and the second probe.
+      void chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        func: () => undefined,
+        injectImmediately: true,
+      }).then(results => {
+        finish(results?.length === 1 && results[0]?.frameId === 0 ? results[0].documentId : undefined);
+      }, () => finish());
+    };
+    const timer = setTimeout(finish, DOCUMENT_PROBE_TIMEOUT_MS);
+    sendReadinessChecks.add(check);
+    // Before dispatch, only rejection releases the waiter.
+    void waiter.deliveryReady.then(() => finish());
+  });
 }
 
 function isReportedContentFailure(result: unknown): boolean {
