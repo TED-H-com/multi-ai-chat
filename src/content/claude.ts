@@ -144,7 +144,6 @@ createContentScript({
   ],
 
   stopButtonSelectors: STOP_BUTTON_SELECTORS,
-  stopButtonFilter: isVisible,
 
   loginDetector: () => {
     // Missing markup can mean loading, navigation or usage gating, not logout.
