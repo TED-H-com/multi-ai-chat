@@ -144,6 +144,72 @@ test('preflight rejects malformed channel versions instead of treating them as a
   }
 });
 
+for (const [description, status] of Object.entries({
+  'no revisions': identity,
+  'no channels': { ...identity, publishedItemRevisionStatus: { state: 'PUBLISHED' } },
+  'an empty channel list': { ...identity, publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [] } },
+  'a channel without crxVersion': { ...identity, submittedItemRevisionStatus: { state: 'REJECTED', distributionChannels: [{}] } },
+})) {
+  for (const mode of ['automatic', 'staged']) {
+    test(`${mode} stops before upload with ${description}`, () => {
+      const result = run([status, uploaded, submitted], { mode });
+      assert.deepEqual(result.calls.map((call: any) => call.method), ['GET']);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /no published or submitted version/i);
+    });
+  }
+
+  test(`status-only, preflight and upload-only remain available with ${description}`, () => {
+    for (const options of [{ mode: 'status-only' }, { preflight: true }]) {
+      const result = run([status], options);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(result.calls.map((call: any) => call.method), ['GET']);
+      assert.equal(result.output.upload_state, 'not-run');
+      if (options.preflight) assert.match(result.stdout, /no published or submitted version/i);
+    }
+    const result = run([status, uploaded], { mode: 'upload-only' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST']);
+    assert.equal(result.output.publish_state, 'not-submitted');
+  });
+}
+
+test('a submitted version alone allows a newer release and blocks an equal one', () => {
+  const status = { ...identity, submittedItemRevisionStatus: { state: 'REJECTED', distributionChannels: [{ crxVersion: '0.3.0' }] } };
+  const newer = run([status, uploaded, submitted]);
+  assert.equal(newer.status, 0, newer.stderr);
+  assert.equal(newer.output.publish_state, 'PENDING_REVIEW');
+  const equal = run([status], { version: '0.3.0' });
+  assert.equal(equal.status, 1);
+  assert.match(equal.stderr, /must be newer than existing version 0\.3\.0/);
+  assert.equal(equal.calls.length, 1);
+});
+
+test('one known version cannot hide a channel missing its version', () => {
+  const revision = { state: 'PUBLISHED', distributionChannels: [{ crxVersion: '0.3.0' }, {}] };
+  const result = run([{ ...identity, publishedItemRevisionStatus: revision }, uploaded, submitted]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /invalid extension version/i);
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET']);
+});
+
+test('polling stops if the Store no longer reports a version', () => {
+  const success = { ...identity, lastAsyncUploadState: 'SUCCEEDED' };
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, success, submitted]);
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /no published or submitted version/i);
+});
+
+test('polling stops if the Store reports a newer version', () => {
+  const revision = { state: 'PUBLISHED', distributionChannels: [{ crxVersion: '0.5.0' }] };
+  const success = { ...identity, publishedItemRevisionStatus: revision, lastAsyncUploadState: 'SUCCEEDED' };
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, success, submitted], { mode: 'staged' });
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /must be newer than existing version 0\.5\.0/);
+});
+
 test('missing jq stops the Store client before the first HTTP request', () => {
   const result = run([published], { noJq: true });
   assert.notEqual(result.status, 0);

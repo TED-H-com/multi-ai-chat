@@ -103,16 +103,30 @@ if [[ "$(jq -r '.lastAsyncUploadState // empty' <<<"$status_response")" == 'IN_P
   exit 1
 fi
 
-current_versions="$(jq -r '
-  [
-    .publishedItemRevisionStatus.distributionChannels[]?.crxVersion,
-    .submittedItemRevisionStatus.distributionChannels[]?.crxVersion
-  ] | unique[] |
-  if . == "" or contains("\n") then error("Invalid extension version") else . end
-' <<<"$status_response")"
-while IFS= read -r current_version; do
-  [[ -n "$current_version" ]] || continue
-  if ! node - "$EXPECTED_VERSION" "$current_version" <<'NODE'
+check_versions() {
+  local current_versions current_version
+  # A draft can have no versions. A partially versioned channel list is malformed.
+  current_versions="$(jq -r '
+    [
+      .publishedItemRevisionStatus.distributionChannels[]?.crxVersion,
+      .submittedItemRevisionStatus.distributionChannels[]?.crxVersion
+    ] | if all(.[]; . == null) then empty else unique[] end |
+    if type != "string" or . == "" or contains("\n") then error("Invalid extension version") else . end
+  ' <<<"$1")"
+  if [[ -z "$current_versions" ]]; then
+    if [[ "${2:-}" == '--preflight' ]]; then
+      echo 'upload_state=not-run' >> "$GITHUB_OUTPUT"
+      echo 'Publisher access verified. No published or submitted version found. Staged and automatic publishing are blocked.'
+      exit 0
+    fi
+    if [[ "$PUBLISH_MODE" == "upload-only" ]]; then
+      return 0
+    fi
+    echo "Chrome Web Store returned no published or submitted version. Cannot verify that $EXPECTED_VERSION is newer." >&2
+    exit 1
+  fi
+  while IFS= read -r current_version; do
+    if ! node - "$EXPECTED_VERSION" "$current_version" <<'NODE'
 const [nextVersion, currentVersion] = process.argv.slice(2);
 const normalize = (version) => {
   if (!/^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3}$/.test(version)) throw new Error('Invalid extension version');
@@ -125,12 +139,14 @@ const current = normalize(currentVersion);
 const comparison = next.findIndex((part, index) => part !== current[index]);
 process.exit(comparison >= 0 && next[comparison] > current[comparison] ? 0 : 1);
 NODE
-  then
-    echo "Version $EXPECTED_VERSION must be newer than existing version $current_version." >&2
-    exit 1
-  fi
-done <<<"$current_versions"
+    then
+      echo "Version $EXPECTED_VERSION must be newer than existing version $current_version." >&2
+      exit 1
+    fi
+  done <<<"$current_versions"
+}
 
+check_versions "$status_response" "${1:-}"
 if [[ "${1:-}" == '--preflight' ]]; then
   echo 'upload_state=not-run' >> "$GITHUB_OUTPUT"
   echo 'Publisher access and upload eligibility verified.'
@@ -173,6 +189,9 @@ for attempt in {1..30}; do
         validate_revision_states "$status_response"
       fi
       check_eligibility "$status_response"
+      if [[ "$PUBLISH_MODE" != "upload-only" ]]; then
+        check_versions "$status_response"
+      fi
       upload_state="$(jq -r '.lastAsyncUploadState // empty' <<<"$status_response")"
       echo "Upload status ($attempt/30): ${upload_state:-not-reported}"
       ;;
