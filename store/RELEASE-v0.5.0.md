@@ -1,6 +1,6 @@
 # Multi-AI Chat v0.5.0
 
-__RELEASE_DATE__
+2026-12-23
 
 This release adds a way to reconnect through a fresh tab, retry a failed
 conversation switch and recover from a local save failure.
@@ -90,7 +90,7 @@ conversation switch and recover from a local save failure.
 ## Validation
 
 - `npm run verify` covers type checking, type-aware Oxlint, the production
-  build, **__TEST_COUNT__ tests** and version consistency across the package,
+  build, **953 tests** and version consistency across the package,
   lockfile and manifests.
 - `npm run test:browser` checks the retained draft, the exact question and
   streamed answer for each of the four default providers on both turns, and
@@ -98,7 +98,7 @@ conversation switch and recover from a local save failure.
 - `npm run benchmark` checks local performance. See the
   [measurement notes](../UPSTREAMS.md#measurement-notes) for the comparison.
 - `python3 scripts/package-extension.py` produces the ZIP and checksum.
-  The release archive contains **__ZIP_FILE_COUNT__ files** (__ZIP_BYTES__ bytes)
+  The release archive contains **15 files** (199675 bytes)
   with `manifest.json` at the root.
 
 ## Downloads
@@ -107,7 +107,7 @@ conversation switch and recover from a local save failure.
 - [Extension ZIP](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip)
 - [SHA-256 file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)
 
-SHA-256: `__SHA256_V050__`
+SHA-256: `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012`
 
 For a first install, verify the ZIP, extract it to a permanent folder and use
 **chrome://extensions → Developer mode → Load unpacked**. For an update,

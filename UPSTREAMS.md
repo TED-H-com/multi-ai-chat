@@ -61,5 +61,5 @@ is the median for a whole batch. The timings exclude network and model time.
 
 `npm run benchmark` checks three regression budgets in the current checkout.
 The side panel loads React separately so Chrome can cache it independently.
-The production scripts total 335,106 bytes (116,920 for the application and
-218,186 for React). The earlier combined script was 331,530 bytes.
+The production scripts total 338,849 bytes (120,663 for the application and
+218,186 for React). The combined script at `8a3da45` was 331,551 bytes.

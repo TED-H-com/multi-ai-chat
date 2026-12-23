@@ -118,7 +118,7 @@ GitHub Release ZIP 是手動安裝的備援方案，可以直接當作 unpacked 
 > 手動安裝請從 [GitHub 發布頁面](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0)下載 v0.5.0。
 
 1. 下載 [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) 與它的 [checksum 檔](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)。
-2. 驗證壓縮檔；正確的 SHA-256 是 `__SHA256_V050__`。
+2. 驗證壓縮檔；正確的 SHA-256 是 `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012`。
 
    ```powershell
    (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()

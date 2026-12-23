@@ -118,7 +118,7 @@ GitHub Release ZIP은 수동 설치용 대안이며 unpacked extension으로 바
 > 수동 설치용 v0.5.0은 [GitHub 릴리스 페이지](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0)에서 다운로드하세요.
 
 1. [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip)과 [checksum 파일](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)을 다운로드합니다.
-2. 압축 파일을 검증합니다. 올바른 SHA-256은 `__SHA256_V050__`입니다.
+2. 압축 파일을 검증합니다. 올바른 SHA-256은 `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012`입니다.
 
    ```powershell
    (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()

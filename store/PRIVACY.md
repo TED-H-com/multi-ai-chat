@@ -1,6 +1,6 @@
 # Privacy Policy: Multi-AI Chat (Chrome extension)
 
-**Effective date:** __RELEASE_DATE__ · **Last updated:** __RELEASE_DATE__
+**Effective date:** 2026-12-23 · **Last updated:** 2026-12-23
 
 Multi-AI Chat is a Chrome Side Panel extension that lets you send one prompt to the
 ChatGPT, Claude, Gemini, and Grok tabs you are already signed into. The extension also
