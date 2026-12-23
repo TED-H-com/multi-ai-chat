@@ -158,12 +158,13 @@ export function createContentScript(config: ContentScriptConfig): void {
     isThinking = () => false,
     streamWhileThinking = false,
     // Only a configuration that keeps drafts refuses text restored on focus.
-    injectInput = (input: Element, text: string) => defaultInjectInput(
-      input, text, preserveExistingDraft || sendConfirmation !== 'heuristic',
-    ),
+    injectInput = (input: Element, text: string) => defaultInjectInput(input, text, keepsDrafts),
     doneDelay = 3000,
     chunkDebounce = 500,
   } = config;
+  // Every configuration except heuristic confirmation without
+  // preserveExistingDraft keeps a draft rather than replacing it.
+  const keepsDrafts = preserveExistingDraft || sendConfirmation !== 'heuristic';
 
   let statusInterval: ReturnType<typeof setInterval> | undefined;
   let responseTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -388,9 +389,9 @@ export function createContentScript(config: ContentScriptConfig): void {
       // from the first attempt, rather than triggering another automatic edit.
       // An injector also refuses a draft that appears when the editor gains focus,
       // including one that matches the prompt only after whitespace is collapsed.
-      const hasUnverifiedDraft = (preserveExistingDraft || sendConfirmation === 'matching-user-message')
-        && hasDraftText(readInputText(input))
-        && (!inputTextMatches(input, text) || errorMessage(error) === 'live editor contains different text');
+      const refusedDraft = keepsDrafts && errorMessage(error) === 'live editor contains different text';
+      const hasUnverifiedDraft = hasDraftText(readInputText(input)) && (refusedDraft
+        || ((preserveExistingDraft || sendConfirmation === 'matching-user-message') && !inputTextMatches(input, text)));
       if (hasUnverifiedDraft) {
         reportRequestState('existing_draft', 'not_submitted');
         finishWithError(encodeError('error.existing_draft', { provider }), requestId, workflowId, generation);
@@ -496,7 +497,7 @@ export function createContentScript(config: ContentScriptConfig): void {
     } catch (error) {
       const detail = errorMessage(error);
       return { ok: false, path: 'enter-key', detail,
-        errorKey: (preserveExistingDraft || sendConfirmation !== 'heuristic') && detail === 'live editor contains different text'
+        errorKey: keepsDrafts && detail === 'live editor contains different text'
           ? 'error.existing_draft'
           : sendConfirmation === 'single-activation' && detail === 'verified editor no longer contains the requested prompt'
             ? 'error.input_injection_failed' : undefined };

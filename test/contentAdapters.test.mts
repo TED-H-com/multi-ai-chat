@@ -839,3 +839,20 @@ for (const restoredOnFocus of [false, true]) {
     assert.equal(send.clicks, 1);
   });
 }
+
+test('the engine default injector reports a draft it keeps as an existing draft, not a failed insertion', async t => {
+  // Single activation keeps drafts even when preserveExistingDraft is left out.
+  // A failed insertion would be retried; an existing draft waits for the user.
+  const app = page(t, 'grok', fileURLToPath(new URL('./fixtures/engineSingleActivation.ts', import.meta.url)));
+  const editor = app.body.append(new app.Textarea());
+  const send = app.body.add('button');
+  app.change();
+  const focus = editor.focus.bind(editor);
+  editor.focus = () => { focus(); if (!editor.value) editor.value = 'old draft'; };
+  await app.send('prompt');
+  await app.advance(2000);
+  assert.equal(editor.value, 'old draft');
+  assert.equal(send.clicks, 0);
+  assert.match(app.done()[0], /error\.existing_draft/);
+  assert.equal(app.states().at(-1)?.payload.state, 'existing_draft');
+});
