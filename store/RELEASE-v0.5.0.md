@@ -19,9 +19,17 @@ conversation switch and recover from a local save failure.
 - Protect existing drafts and check native input on Grok and Gemini. Check
   for confirmation after a single Send activation. If the result is unclear,
   Retry is disabled. Check the provider page before asking again.
+- Recognize Claude's Send button in more interface languages. If it still
+  cannot be identified and no control in Claude's composer is disabled, press
+  Enter once in Claude's editor instead. The other providers never use Enter.
 - Keep partial answers visible after Stop or a worker interruption and exclude
   them from replay. A recovered final answer can replace its partial once.
-  Opening step recovery removes the failed request's partial.
+  Opening step recovery removes the failed request's partial. A reply that
+  was still streaming when the panel closed reopens as partial and continues
+  if its workflow is still running.
+- Send the earlier conversation to a provider that missed a turn or moved to
+  another tab, the next time it takes part. Save links for Gemini Gem chats
+  and Grok project chats.
 - Offer retry and export when a local save fails. Refuse to save an older
   selection if that would displace newer conversations. Limit history scans
   and replay, and look for the newest streaming reply first.
@@ -58,6 +66,20 @@ conversation switch and recover from a local save failure.
   An idle panel refreshed changed history on focus or return to visibility
   and cleared the previous workflow log when the active chat changed.
   HackMD publishing also gained stricter checks for note links.
+- **Sending, Retry and Stop.** A refusal before Send kept Retry available,
+  also after a restart. An inconclusive reply after Send disabled it. Stop
+  released a stalled provider, also while a saved workflow was still resuming,
+  and a stopped workflow did not resume when the worker restarted. A URL change
+  inside the provider page no longer failed a healthy send or dropped its reply.
+- **Opening a chat.** The worker held prompts back until Chrome reported the
+  opened chat as loaded. It then accepted whichever page was shown: the saved
+  chat, a sign-in page, or the earlier page after Back or Stay. Tabs of the
+  same provider that were already open stayed out until the provider was Ready
+  again. A page showing "Leave site?" could not hang the next switch.
+- **After a restart.** A resumed workflow waited for provider pages that were
+  still loading. It stayed deferred while its chat was switching and continued
+  once the switch succeeded. Restored answers kept the link of the page that
+  produced them.
 - **Release tooling and CI.** Development builds switched from eval to external
   source maps. CI built the release ZIP and checked it against the committed
   checksum when present. Packaging required `--overwrite-checksum` to change
@@ -107,7 +129,16 @@ remain unverified. Meta AI remains experimental and off by default.
 The panel starts any pending history write immediately on close. Use one
 panel at a time. If two panels edit concurrently, the last write wins.
 
-When you change recipients, reopen a chat or use a fresh tab, all recipients
-of a prompt can receive earlier messages and other AIs' answers if one needs
-that context. Workflows can also pass answers between providers. For sensitive
-topics, start **New chat** before changing recipients. See the [privacy policy](PRIVACY.md).
+Keep one tab per AI service. If the tab in use is closed or leaves the
+service's site, the extension moves to another open tab of that service, which
+may show a different chat. If you go Back or choose Stay while a chat is
+opening, the provider stays on the page it shows. In both cases check the
+thread before sending. If a provider page changes in a way the extension does
+not recognize, a send can end as unconfirmed with Retry disabled. Check the
+provider page before asking again.
+
+When you change recipients, reopen a chat or use a fresh tab, or when a
+provider moved to another tab or missed a turn, all recipients of a prompt can
+receive earlier messages and other AIs' answers if one needs that context.
+Workflows can also pass answers between providers. For sensitive topics, start
+**New chat** before changing recipients. See the [privacy policy](PRIVACY.md).
