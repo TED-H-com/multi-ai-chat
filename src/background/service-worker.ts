@@ -1703,9 +1703,11 @@ async function restoreCheckpointedWorkflow(
     });
   } catch (error) {
     if (activeWorkflowId !== checkpoint.workflowId) return;
+    const turn = activeTurn;
     if (!(error instanceof DOMException && error.name === 'AbortError')) {
       await sendSystemError(errorMessage(error), checkpoint.workflowId);
     }
+    if (activeTurn === turn) activeTurn = undefined;
     // executeWorkflow performs normal finalization. A failure before it begins
     // is terminal only after reporting the actual failure to the same panel.
     if (activeWorkflowId === checkpoint.workflowId) {
