@@ -59,10 +59,20 @@ export function extractResponseContent(
   const assets = ['IMG', 'CANVAS', 'VIDEO'].includes(responseTag)
     ? [response]
     : Array.from(response.querySelectorAll?.('img, canvas, video') ?? []);
-  const asset = assets.find((candidate) => !candidate.closest?.('[aria-hidden="true"]'));
-  if (!asset) return null;
-  const alt = asset.getAttribute?.('alt')?.trim() ?? '';
-  return alt ? `[Image generated: ${alt}]` : '[Image generated]';
+  for (const asset of assets) {
+    const label = generatedMediaLabel(asset);
+    if (label !== null) return label ? `[Image generated: ${label}]` : '[Image generated]';
+  }
+  return null;
+}
+
+// A loading placeholder can sit in an aria-hidden subtree. A picture there
+// still counts when a visible role="img" wrapper labels it for screen readers.
+function generatedMediaLabel(asset: Element): string | null {
+  if (!asset.closest?.('[aria-hidden="true"]')) return asset.getAttribute?.('alt')?.trim() ?? '';
+  const wrapper = asset.closest?.('[role="img"]');
+  const label = wrapper?.getAttribute('aria-label')?.trim();
+  return wrapper && label && !wrapper.closest('[aria-hidden="true"]') ? label : null;
 }
 
 export function serializeResponseText(root: Element, options: SerializationOptions = {}): string {

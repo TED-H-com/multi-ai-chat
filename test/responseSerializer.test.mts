@@ -300,3 +300,16 @@ test('a link or inline code whose visible text is aria-hidden keeps its explicit
   const icon = element('a', [element('span', ['↗'], { 'aria-hidden': 'true' })], { href: 'https://example.org/' });
   assert.equal(serializeResponseText(element('p', [icon])), 'https://example.org/');
 });
+
+test('a labelled image wrapper is generated media even when its picture is aria-hidden', () => {
+  const turn = (media: Element) => element('div', [
+    element('div', [], { class: 'response-content-markdown' }),
+    media,
+  ], { 'data-testid': 'assistant-message' });
+  const picture = () => element('img', [], { 'aria-hidden': 'true' });
+  assert.equal(extractResponseContent(turn(element('div', [picture()], { role: 'img', 'aria-label': 'Generated map' })), grokResponseContentRoot),
+    '[Image generated: Generated map]');
+  // A labelled wrapper inside a hidden loading placeholder is still decoration.
+  const loading = element('div', [element('div', [picture()], { role: 'img', 'aria-label': 'Loading' })], { 'aria-hidden': 'true' });
+  assert.equal(extractResponseContent(turn(loading), grokResponseContentRoot), null);
+});
