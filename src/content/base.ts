@@ -39,9 +39,9 @@ export interface ContentScriptConfig {
   sendButtonFilter?: (element: Element, input: Element) => boolean;
   // Single activation only. Lets one Enter press in the verified editor stand
   // in for a send control this adapter cannot identify, such as one labelled
-  // in an unknown interface language. Asked just before the dispatch. Return
-  // false while the page itself shows that sending is unavailable.
-  enterSendsWithoutControl?: () => boolean;
+  // in an unknown interface language. Asked just before the dispatch, with the
+  // verified editor. Return false while the page shows sending is unavailable.
+  enterSendsWithoutControl?: (input: Element) => boolean;
   userMessageSelectors?: string[];
   userMessageTracking?: 'element-identity' | 'semantic-count';
   userMessageText?: (element: Element) => string;
@@ -507,7 +507,7 @@ export function createContentScript(config: ContentScriptConfig): void {
       if (queryInput() !== input || !inputTextMatches(input, text)) {
         return { ok: false, path: 'button-click', errorKey: 'error.send_unconfirmed' };
       }
-      if (!sendButton && !(sendConfirmation === 'single-activation' && config.enterSendsWithoutControl?.())) {
+      if (!sendButton && !(sendConfirmation === 'single-activation' && config.enterSendsWithoutControl?.(input))) {
         return { ok: false, path: 'button-click', errorKey: 'error.send_action_unavailable' };
       }
       if (sendButton && isDisabled(sendButton)) return { ok: false, path: 'button-click', errorKey: 'error.send_action_disabled' };

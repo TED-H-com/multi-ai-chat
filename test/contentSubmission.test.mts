@@ -31,6 +31,10 @@ function content(t: TestContext, options: {
   otherClaudeForm?: boolean;
   // Label the Claude send control instead of giving it the known test id.
   claudeSendLabel?: string;
+  // Put the Claude editor and its buttons in one fieldset.
+  claudeFieldset?: boolean;
+  // Add a disabled menu button to that fieldset.
+  claudeDisabledMenu?: boolean;
   sendLayout?: 'other' | 'shared' | 'nested' | 'own' | 'single' | 'inactive' | 'helper';
   formatInjectedText?: (text: string) => string;
   grokPromptMarkdown?: boolean;
@@ -111,6 +115,7 @@ function content(t: TestContext, options: {
     click() { clicks++; if (options.clearOnClick) input.value = ''; },
   });
   const claudeSendSelector = 'button[data-testid="send-button"]';
+  const claudeLabelled = options.claudeSendLabel !== undefined;
   const claudeButtons = [send];
   if (options.useClaudeAdapter) {
     const form = {
@@ -118,18 +123,28 @@ function content(t: TestContext, options: {
       querySelectorAll: (selector: string) => selector === claudeSendSelector ? [send]
         : selector.includes('ProseMirror') ? [input] : [],
     };
-    input.closest = selector => selector.includes('form') ? form : null;
+    const owns = (owner: object) => (selector: string) =>
+      selector.includes('form') || (options.claudeFieldset && selector === 'fieldset') ? owner : null;
+    input.closest = owns(form);
     const button = (owner: object) => ({
       form: owner,
-      closest: (selector: string) => selector.includes('form') ? owner : null,
+      closest: owns(owner),
       matches: (selector: string) => selector === 'button',
-      getAttribute: (name: string) => options.claudeSendLabel
+      getAttribute: (name: string) => claudeLabelled
         ? (name === 'aria-label' ? options.claudeSendLabel : null)
         : (name === 'data-testid' ? 'send-button' : null),
     });
     Object.assign(send, button(form));
     if (options.otherClaudeForm) {
       claudeButtons.push(Object.assign(new Element(), button({ contains: () => false }), { click() { clicks++; } }));
+    }
+    if (options.claudeDisabledMenu) {
+      const menu = Object.assign(new Element(), button(form), {
+        disabled: true,
+        getAttribute: (name: string) => name === 'aria-haspopup' ? 'menu' : name === 'aria-label' ? 'Modèle' : null,
+      });
+      form.contains = (candidate: Element) => candidate === input || candidate === send || candidate === menu;
+      claudeButtons.push(menu);
     }
   }
   const stop = Object.assign(new Element(), { click() { stopClicks++; stopAvailable = false; } });
@@ -145,8 +160,9 @@ function content(t: TestContext, options: {
       if (options.sendLayout && selector === sendSelector) return [send];
       if (selector === '#input') return inputAvailable ? [input] : [];
       if (selector === '#send') return sendAvailable ? [send] : [];
-      if (selector === claudeSendSelector) return options.claudeSendLabel ? [] : claudeButtons;
-      if (options.claudeSendLabel && selector === `button[aria-label="${options.claudeSendLabel}"]`) return claudeButtons;
+      if (selector === claudeSendSelector) return claudeLabelled ? [] : claudeButtons;
+      if (claudeLabelled && selector === `button[aria-label="${options.claudeSendLabel}"]`) return claudeButtons;
+      if (claudeLabelled && options.claudeFieldset && selector === 'fieldset button[aria-label]') return claudeButtons;
       if (selector === 'button') return options.useClaudeAdapter ? claudeButtons : [];
       if (selector === '#stop') return stopAvailable ? [stop] : [];
       if (selector === '#user') return users;
@@ -465,6 +481,33 @@ test('Claude refuses without pressing Enter while its recognized send control is
     assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
     assert.equal((await app.queryRequest()).submission, 'not_submitted');
   }
+});
+
+test('Claude refuses without pressing Enter while a control it cannot name is disabled in its composer', async t => {
+  const app = content(t, {
+    useClaudeAdapter: true, claudeFieldset: true, disabled: true, claudeSendLabel: 'Envoyer un message à Claude',
+  });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+  assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+  assert.equal((await app.queryRequest()).submission, 'not_submitted');
+});
+
+test('a disabled menu in the composer does not stop Claude from pressing Enter once', async t => {
+  const app = content(t, {
+    useClaudeAdapter: true, claudeFieldset: true, claudeDisabledMenu: true, claudeSendLabel: 'Envoyer un message à Claude',
+  });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(5000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+});
+
+test('Claude does not click a composer button with an empty label', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeFieldset: true, claudeSendLabel: '' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(5000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
 });
 
 test('Claude does not press Enter for a prompt while it is still answering', async t => {

@@ -33,6 +33,11 @@ function isUnavailable(element: Element): boolean {
   return (element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true';
 }
 
+function opensMenu(element: Element): boolean {
+  const popup = element.getAttribute('aria-haspopup');
+  return Boolean(popup) && popup !== 'false';
+}
+
 function isClaudeSendControl(element: Element, input: Element): boolean {
   if (!element.matches('button') || !isVisible(element)) return false;
   if (isUnavailable(element)) return false;
@@ -43,7 +48,11 @@ function isClaudeSendControl(element: Element, input: Element): boolean {
   const fieldset = element.closest('fieldset');
   const form = (element as HTMLButtonElement).form ?? element.closest('form');
   if ((fieldset && !fieldset.contains(input)) || (form && !form.contains(input))) return false;
-  return hasSendIdentity(element) || (!element.getAttribute('aria-label') && Boolean(fieldset));
+  // An unlabelled button in the fieldset is its submit button. The catch-all
+  // selector also finds buttons whose label is empty; those must be submit buttons.
+  const label = element.getAttribute('aria-label');
+  return hasSendIdentity(element)
+    || (Boolean(fieldset) && (label === null || (!label && element.getAttribute('type') === 'submit')));
 }
 
 createContentScript({
@@ -82,11 +91,17 @@ createContentScript({
     'fieldset button[aria-label]',
   ],
   sendButtonFilter: isClaudeSendControl,
-  // A recognized control that Claude has disabled means sending is unavailable
-  // (a usage limit, an upload in progress). Otherwise the control was merely
-  // not identified, and Enter in the verified editor sends the same prompt.
-  enterSendsWithoutControl: () => !Array.from(document.querySelectorAll('button'))
-    .some(button => hasSendIdentity(button) && isUnavailable(button)),
+  // A disabled Send control means sending is unavailable (a usage limit, an
+  // upload in progress). So does a disabled button in this editor's fieldset
+  // that is not a menu, because it may be Send under a label we do not know.
+  // Otherwise the control was merely not identified, and Enter in the
+  // verified editor sends the same prompt.
+  enterSendsWithoutControl: (input) => {
+    const fieldset = input.closest('fieldset');
+    return !Array.from(document.querySelectorAll('button')).some(button => isUnavailable(button)
+      && (hasSendIdentity(button)
+        || (Boolean(fieldset?.contains(button)) && isVisible(button) && !opensMenu(button))));
+  },
 
   responseSelectors: [
     // Current transcript engine. Select the answer body, excluding the outer
