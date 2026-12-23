@@ -52,13 +52,27 @@ when it can identify it, until another document reports. It allows same-page
 fragment navigation. Ready indicates page usability. Check the thread before
 sending because the destination can differ from the saved chat.
 
+A provider uses one tab. During a switch, other tabs of that provider that
+were already open stay out of ownership until the provider reports Ready
+again, so a closed or redirected owner cannot hand the next prompt to an older
+chat. A tab opened afterwards can take over. The exclusion is kept in memory
+and a worker restart during a switch loses it.
+
+Before dispatch the worker binds the request to the page's current document.
+If the page changes its thread URL in the same document during that check,
+the worker waits up to three seconds for Ready and sends once. A document
+that was replaced in the meantime refuses the send, and Retry stays available.
+
 The adapters check drafts before insertion. Gemini verifies multiline text
 in the native editor and Grok checks for the submitted user message. All five
 reject a Send control if its nearest container with recognized editors
 excludes the chosen editor. Shared or unfamiliar layouts alone do not rule
 out a match. Claude also checks the button's form and fieldset. Each adapter
 requires an enabled Send control, activates it once and checks for confirmation.
-A missing button never triggers Enter.
+A missing button never triggers Enter, with one exception. When Claude's Send
+button is not recognized and no control in its composer is disabled, the
+adapter presses Enter once in the verified editor. That is still the single
+activation, and its confirmation deadline follows as usual.
 
 Ready reflects provider-specific page signals. Grok can report Ready from
 generation controls alone. Meta can accept a usable guest composer. Free
@@ -76,6 +90,13 @@ best-effort skip the contribution. An uncertain or
 accepted send disables Retry and is never resent automatically. If a required
 checkpoint write fails during startup or restore, the worker ends the run.
 It releases the workflow even if it cannot clear one of the saved records.
+
+A refusal that the page settled before dispatch keeps its reason and Retry
+across a worker restart. A restore waits up to 30 seconds for provider pages
+that are still loading or switching, and Stop ends that wait. Stop also
+records the workflow in session storage, so a stopped workflow whose saved
+progress could not be cleared is not restored by the next worker. A restored
+answer takes its chat link from the page that produced it.
 
 ## Panel state and local history
 

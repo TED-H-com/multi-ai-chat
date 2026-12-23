@@ -95,7 +95,7 @@ Roundtable lets you skip a contribution or cancel. Retry uses a new request ID a
 
 Automatic recovery allows at most two attempts per turn, including the first, even across service-worker restarts. If saving progress at startup or restore fails, or cleanup fails, the run ends and you can change connections again.
 
-All five providers need an enabled Send button. The extension skips buttons clearly tied to another editor, allows shared layouts, clicks once and checks for confirmation. It never falls back to Enter.
+All five providers need an enabled Send button. The extension skips buttons clearly tied to another editor, allows shared layouts, clicks once and checks for confirmation. Only in Claude, if the Send button is not recognized, it presses Enter once instead. Nothing is sent twice.
 
 The interface language is separate from the answer language. Instructions prioritize explicit language or translation requests, then applicable preferences from this conversation, then the language of your task. Quotes and earlier AI replies are reference material. Replay may omit older messages and shorten long ones.
 

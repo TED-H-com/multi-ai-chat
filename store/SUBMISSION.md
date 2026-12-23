@@ -44,7 +44,7 @@ WORKFLOWS
 • Roundtable: five rounds of structured debate that converge on an answer.
 
 WHY IT'S RELIABLE
-• All five providers need an enabled Send button. The extension skips buttons clearly tied to another editor, allows shared layouts, clicks once and checks for confirmation. It never falls back to Enter.
+• All five providers need an enabled Send button. The extension skips buttons clearly tied to another editor, allows shared layouts, clicks once and checks for confirmation. Only in Claude, if the Send button is not recognized, it presses Enter once instead. Nothing is sent twice.
 • Each request has an ID to match late replies to the correct step.
 • Stop cancels pending requests and asks provider pages to stop generating.
 • Roundtable lets you skip a contribution or cancel. Retry uses a new request ID and is disabled if the send succeeded or is uncertain. Automatic recovery allows at most two attempts per turn, including the first, even across service-worker restarts.
@@ -224,7 +224,7 @@ Multi-AI Chat 可從 Chrome 側邊面板直接操作你已登入的 ChatGPT、Cl
 • 道理辯證：四家 AI 五輪辯證，逐步收斂。
 
 為什麼可靠
-• 五家 AI 都需要可用的傳送按鈕。擴充功能會略過明確屬於其他輸入框的按鈕，但允許多個輸入框共用同一區塊。只按一次按鈕，再確認是否送出，不會改按 Enter。
+• 五家 AI 都需要可用的傳送按鈕。擴充功能會略過明確屬於其他輸入框的按鈕，但允許多個輸入框共用同一區塊。只按一次按鈕，再確認是否送出。只有 Claude 在認不出傳送按鈕時，會改按一次 Enter；任何情況都不會重複送出。
 • 每筆請求都有專屬 ID，方便將晚到的回答對應到正確的步驟。
 • 按「停止」會取消等待中的請求，並要求各 AI 網頁停止生成。
 • 道理辯證可略過這一棒或取消流程。重試會使用新的請求 ID。已送出或無法確認是否送出時，重試按鈕會停用。自動復原每個步驟最多嘗試兩次，包含第一次。即使背景服務程式重新啟動，次數也不會歸零。
@@ -262,7 +262,7 @@ Multi-AI Chat は Chrome のサイドパネルから、ログイン済みの Cha
 • 円卓討論：4つの AI が5ラウンドで議論し収束。
 
 信頼性
-• どの AI でも有効な送信ボタンが必要です。別の入力欄専用のボタンは除外しますが、複数の入力欄が同じ枠内にあっても送信できます。ボタンを1回押して送信を確認し、代わりに Enter を押すことはありません。
+• どの AI でも有効な送信ボタンが必要です。別の入力欄専用のボタンは除外しますが、複数の入力欄が同じ枠内にあっても送信できます。ボタンを1回押して送信を確認します。Claude だけは、送信ボタンを特定できないときに代わりに Enter を1回押します。二重に送信することはありません。
 • リクエストごとに ID を付け、遅れて届いた回答を元の手順に対応付けます。
 • 「停止」で応答待ちを解除し、各 AI のページに生成の停止を求めます。
 • 円卓討論では発言をスキップするか、処理を中止できます。再試行には新しいリクエスト ID を使います。送信済みの場合や送信結果が不明な場合、再試行は無効です。自動復旧の試行は、各ステップで初回を含めて最大2回です。サービスワーカーが再起動しても回数は引き継がれます。
@@ -300,7 +300,7 @@ Modi
 • Rundtisch: vier KIs debattieren in fünf Runden bis zur Konvergenz.
 
 Warum zuverlässig
-• Alle fünf Dienste brauchen eine aktive Sendetaste. Auch in einem gemeinsamen Bereich überspringt die Erweiterung Tasten, die eindeutig zu einem anderen Eingabefeld gehören. Sie klickt einmal, prüft den Versand und drückt nie Enter.
+• Alle fünf Dienste brauchen eine aktive Sendetaste. Auch in einem gemeinsamen Bereich überspringt die Erweiterung Tasten, die eindeutig zu einem anderen Eingabefeld gehören. Sie klickt einmal und prüft den Versand. Nur bei Claude drückt sie stattdessen einmal Enter, wenn sie die Sendetaste nicht erkennt. Doppelt gesendet wird nie.
 • Eine eigene ID pro Anfrage ordnet verspätete Antworten dem richtigen Schritt zu.
 • „Stopp“ beendet das Warten auf Antworten und fordert die Anbieter auf, die Ausgabe zu stoppen.
 • Am Rundtisch kannst du Beiträge überspringen oder abbrechen. „Erneut versuchen“ nutzt eine neue ID und ist bei bestätigtem oder unklarem Versand gesperrt. Die automatische Wiederherstellung erlaubt höchstens zwei Versuche pro Beitrag. Der erste zählt mit, auch nach einem Neustart des Service Workers.
@@ -338,7 +338,7 @@ Multi-AI Chat는 Chrome 측면 패널에서 로그인한 ChatGPT, Claude, Gemini
 • 원탁 토론: 4개 AI가 5라운드로 토론하며 수렴.
 
 안정성
-• 다섯 AI 모두 활성화된 전송 버튼이 필요합니다. 다른 입력란 전용 버튼은 건너뛰지만 여러 입력란이 한 영역에 있어도 전송할 수 있습니다. 버튼을 한 번 누른 뒤 전송 여부를 확인하며 대신 Enter 키를 누르지 않습니다.
+• 다섯 AI 모두 활성화된 전송 버튼이 필요합니다. 다른 입력란 전용 버튼은 건너뛰지만 여러 입력란이 한 영역에 있어도 전송할 수 있습니다. 버튼을 한 번 누른 뒤 전송 여부를 확인합니다. Claude에서만 전송 버튼을 찾지 못하면 대신 Enter 키를 한 번 누릅니다. 두 번 전송하는 일은 없습니다.
 • 요청마다 ID를 부여해 늦게 도착한 답변도 해당 단계에 연결합니다.
 • 중지를 누르면 응답 대기를 취소하고 각 AI 페이지에 생성을 멈추도록 요청합니다.
 • 원탁 토론에서 이번 발언을 건너뛰거나 취소할 수 있습니다. 다시 시도할 때는 새 요청 ID를 사용합니다. 이미 전송했거나 전송 여부가 불확실하면 다시 시도 버튼이 비활성화됩니다. 자동 복구 시 단계별 시도 횟수는 첫 시도를 포함해 최대 두 번입니다. 서비스 워커가 다시 시작돼도 횟수는 유지됩니다.

@@ -95,7 +95,7 @@ Am Rundtisch kannst du einen Beitrag überspringen oder abbrechen. Jeder neue Ve
 
 Die automatische Wiederherstellung erlaubt pro Beitrag höchstens zwei Versuche einschließlich des ersten. Der Zähler bleibt bei einem Neustart des Service Workers erhalten. Scheitert das Speichern beim Start oder Fortsetzen oder das Löschen am Ende, endet der Lauf und du kannst die Verbindungen wieder ändern.
 
-Alle fünf Dienste brauchen eine aktive Sendetaste. Die Erweiterung überspringt Tasten, die eindeutig zu einem anderen Eingabefeld gehören. Ein gemeinsamer Bereich ist kein Hindernis. Sie klickt einmal, prüft die Bestätigung und weicht nie auf Enter aus.
+Alle fünf Dienste brauchen eine aktive Sendetaste. Die Erweiterung überspringt Tasten, die eindeutig zu einem anderen Eingabefeld gehören. Ein gemeinsamer Bereich ist kein Hindernis. Sie klickt einmal und prüft die Bestätigung. Nur bei Claude drückt sie stattdessen einmal Enter, wenn sie die Sendetaste nicht erkennt. Doppelt gesendet wird nie.
 
 Die Sprache der Oberfläche bestimmt die Antwortsprache nicht. Vorrang haben ausdrückliche Sprach- oder Übersetzungswünsche, dann noch gültige Vorgaben aus diesem Chat und zuletzt die Sprache deiner Aufgabe. Zitate und frühere KI-Antworten dienen als Quellen. Im Auszug können ältere Nachrichten fehlen und lange Texte gekürzt sein.
 
