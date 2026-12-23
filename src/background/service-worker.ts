@@ -1231,12 +1231,17 @@ async function executeWorkflow(params: SendParams): Promise<void> {
     // cleanup so a reconnect cannot restore the still-persisted checkpoint.
     workflowLifecycle.finish(workflowId);
     await sendWorkflowStatus({ key: '', done: true, cancelled }, workflowId, params.sessionId, completionClientId);
-    await clearPersistedWorkflow(workflowId);
-    if (activeWorkflowId === workflowId) {
-      activeWorkflowId = undefined;
-      activeSessionId = undefined;
-      activeClientId = undefined;
-      if (standbyProvider !== 'meta') trackMetaHostAccess();
+    try {
+      await clearPersistedWorkflow(workflowId);
+    } finally {
+      // The panel has been told that the workflow ended. Release it even when
+      // its saved records could not be cleared.
+      if (activeWorkflowId === workflowId) {
+        activeWorkflowId = undefined;
+        activeSessionId = undefined;
+        activeClientId = undefined;
+        if (standbyProvider !== 'meta') trackMetaHostAccess();
+      }
     }
   }
 }
@@ -1520,6 +1525,18 @@ async function restoreCheckpointedWorkflow(
 }
 
 async function reconcileCheckpointRequest(): Promise<void> {
+  const requestId = activeCheckpoint?.current?.requestId;
+  try {
+    await reconcileSavedRequest();
+  } catch (error) {
+    // The restore ends here. Do not leave the resumed request and its
+    // ten-minute timeout waiting for a reply that nothing will consume.
+    if (requestId) rejectResponseWaiter(requestId, error instanceof Error ? error : new Error(String(error)));
+    throw error;
+  }
+}
+
+async function reconcileSavedRequest(): Promise<void> {
   const checkpoint = activeCheckpoint;
   const current = checkpoint?.current;
   if (!checkpoint || !current) return;
@@ -1748,13 +1765,26 @@ function checkpointMetadata(current: NonNullable<WorkflowCheckpoint['current']>)
 
 async function clearPersistedWorkflow(workflowId: string): Promise<void> {
   await workflowMarkerGate.run(async () => {
-    const stored = await chrome.storage.session.get(ACTIVE_WORKFLOW_STORAGE_KEY);
-    const active = stored[ACTIVE_WORKFLOW_STORAGE_KEY] as { workflowId?: string } | undefined;
-    if (active?.workflowId === workflowId) await chrome.storage.session.remove(ACTIVE_WORKFLOW_STORAGE_KEY);
-    const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
-    const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
-    if (checkpoint?.workflowId === workflowId) await chrome.storage.local.remove(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+    // The two records live in different storage areas. A failure in one must
+    // not keep the other, or a finished workflow could be restored or reported
+    // as interrupted.
+    const failures: unknown[] = [];
+    try {
+      const stored = await chrome.storage.session.get(ACTIVE_WORKFLOW_STORAGE_KEY);
+      const active = stored[ACTIVE_WORKFLOW_STORAGE_KEY] as { workflowId?: string } | undefined;
+      if (active?.workflowId === workflowId) await chrome.storage.session.remove(ACTIVE_WORKFLOW_STORAGE_KEY);
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+      const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
+      if (checkpoint?.workflowId === workflowId) await chrome.storage.local.remove(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+    } catch (error) {
+      failures.push(error);
+    }
     if (activeCheckpoint?.workflowId === workflowId) activeCheckpoint = undefined;
+    if (failures.length > 0) throw failures[0];
   });
 }
 

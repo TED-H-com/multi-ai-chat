@@ -209,3 +209,58 @@ test('a panel handoff paused until completion cannot replay its saved running st
   releaseCleanup!();
   await running;
 });
+
+test('a failed save while resuming a reply leaves no waiting request or timer', async (t) => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'dispatch');
+
+  let rejected = false;
+  const app = worker(first.local, false, {}, [], {
+    session: first.session,
+    metaHostPermitted: true,
+    resumeSnapshot: { state: 'generating', submission: 'submitted' },
+    beforeLocalSet(updates) {
+      const checkpoint = updates.multiAiWorkflowCheckpoint as { current?: { state?: string } } | undefined;
+      if (checkpoint?.current?.state === 'generating') {
+        rejected = true;
+        throw new Error('QUOTA_BYTES exceeded');
+      }
+    },
+  });
+  t.after(app.close);
+  await app.ready;
+  await app.command({ action: 'GET_CONNECTIONS', payload: { sessionId: 'session', clientId: 'reopened' } });
+  await waitUntil(() => rejected && !app.local.multiAiWorkflowCheckpoint, 'restore failure');
+  assert.ok(app.broadcasts.some(m => m.provider === 'system' && /QUOTA_BYTES/.test(m.payload)));
+  assert.ok(app.broadcasts.some(m => m.action === 'WORKFLOW_STATUS' && m.payload.done && m.payload.clientId === 'reopened'));
+  assert.equal(app.pendingResponseCount(), 0);
+  assert.equal(app.pendingTimerCount(), 0);
+  assert.equal(app.session.multiAiActiveWorkflow, undefined);
+  assert.equal((await app.command({ action: 'SET_STANDBY_PROVIDER', payload: { standbyProvider: 'grok' } })).ok, true);
+});
+
+test('a finished workflow is released when its saved records cannot be read', async (t) => {
+  const app = worker({}, false, {}, [], { metaHostPermitted: true });
+  t.after(app.close);
+  await app.ready;
+  const running = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 1, 'Free request');
+  app.holdSessionGets(async () => { throw new Error('session storage unavailable'); });
+  app.complete(app.sent[0]);
+  const result = await running;
+  assert.equal(result.ok, false);
+  assert.match(result.error, /session storage unavailable/);
+  assert.ok(app.broadcasts.some(m => m.action === 'WORKFLOW_STATUS' && m.payload.done && !m.payload.cancelled));
+  // The saved progress is in the other storage area and is still cleared.
+  assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+  app.holdSessionGets();
+  assert.equal((await app.command({ action: 'SET_STANDBY_PROVIDER', payload: { standbyProvider: 'grok' } })).ok, true);
+  const next = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 2, 'next Free request');
+  app.complete(app.sent[1]);
+  assert.equal((await next).ok, true);
+  assert.equal(app.session.multiAiActiveWorkflow, undefined);
+});
