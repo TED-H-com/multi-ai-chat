@@ -47,6 +47,21 @@ function opensMenu(element: Element): boolean {
   return Boolean(popup) && popup !== 'false';
 }
 
+function belongsToAnotherFormOrFieldset(element: Element, input: Element): boolean {
+  const fieldset = element.closest('fieldset');
+  const form = (element as HTMLButtonElement).form ?? element.closest('form');
+  return Boolean((fieldset && !fieldset.contains(input)) || (form && !form.contains(input)));
+}
+
+function belongsToAnotherEditor(element: Element, input: Element, editors: readonly Element[]): boolean {
+  if (belongsToAnotherFormOrFieldset(element, input)) return true;
+  if (editors.length <= 1) return false;
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (editors.some(editor => parent.contains(editor))) return !parent.contains(input);
+  }
+  return false;
+}
+
 function isClaudeSendControl(element: Element, input: Element): boolean {
   if (!element.matches('button') || !isVisible(element)) return false;
   if (isUnavailable(element)) return false;
@@ -54,9 +69,8 @@ function isClaudeSendControl(element: Element, input: Element): boolean {
   // something else. The form property also follows an explicit form attribute.
   // A button outside any such wrapper is left to the shared ownership check,
   // which rejects only a control that provably belongs to another editor.
+  if (belongsToAnotherFormOrFieldset(element, input)) return false;
   const fieldset = element.closest('fieldset');
-  const form = (element as HTMLButtonElement).form ?? element.closest('form');
-  if ((fieldset && !fieldset.contains(input)) || (form && !form.contains(input))) return false;
   // An unlabelled button in the fieldset is its submit button. The catch-all
   // selector also finds buttons whose label is empty; those must be submit buttons.
   const label = element.getAttribute('aria-label');
@@ -107,9 +121,11 @@ createContentScript({
   // verified editor sends the same prompt.
   enterSendsWithoutControl: (input) => {
     const fieldset = input.closest('fieldset');
+    const editors = Array.from(document.querySelectorAll('.ProseMirror, fieldset div[contenteditable="true"]'))
+      .filter(isUsableClaudeComposer);
     return !Array.from(document.querySelectorAll('button')).some(button => isUnavailable(button)
-      && (hasSendIdentity(button)
-        || (Boolean(fieldset?.contains(button)) && isVisible(button) && !opensMenu(button))));
+      && isVisible(button) && !belongsToAnotherEditor(button, input, editors)
+      && (hasSendIdentity(button) || (Boolean(fieldset?.contains(button)) && !opensMenu(button))));
   },
 
   responseSelectors: [

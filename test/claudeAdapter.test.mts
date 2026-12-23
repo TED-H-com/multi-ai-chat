@@ -1440,3 +1440,60 @@ test('Claude ignores hidden Stop buttons when checking generation status, comple
   assert.equal(transparentStop.clicks, 0);
   assert.equal(visibleStop.clicks, 1);
 });
+
+test('Claude Enter fallback ignores disabled Send controls that are hidden or belong to another form, fieldset, or editor', async (t) => {
+  const cases = [
+    'hidden-display-none',
+    'hidden-opacity-zero',
+    'foreign-form',
+    'foreign-fieldset',
+    'explicit-foreign-form-attr',
+    'other-editor-container',
+  ] as const;
+
+  for (const kind of cases) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const ownSend = app.el('button', { 'aria-label': 'Wyślij wiadomość' });
+
+    if (kind === 'other-editor-container') {
+      const ownBox = app.el('div', {}, [editor, ownSend]);
+      const otherEditor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+      const otherDisabledSend = app.el('button', { 'data-testid': 'send-button' });
+      otherDisabledSend.disabled = true;
+      const otherBox = app.el('div', {}, [otherEditor, otherDisabledSend]);
+      app.body.replaceChildren(ownBox, otherBox);
+    } else {
+      const ownFieldset = app.el('fieldset', {}, [editor, ownSend]);
+      const ownForm = app.el('form', {}, [ownFieldset]);
+      const unrelatedDisabled = app.el('button', {
+        'aria-label': kind === 'explicit-foreign-form-attr' ? 'Other action' : 'Send',
+      });
+      unrelatedDisabled.disabled = true;
+
+      if (kind === 'hidden-display-none') {
+        unrelatedDisabled.style.display = 'none';
+        ownFieldset.appendChild(unrelatedDisabled);
+        app.body.replaceChildren(ownForm);
+      } else if (kind === 'hidden-opacity-zero') {
+        unrelatedDisabled.style.opacity = '0';
+        app.body.replaceChildren(ownForm, unrelatedDisabled);
+      } else if (kind === 'foreign-form') {
+        app.body.replaceChildren(ownForm, app.el('form', {}, [unrelatedDisabled]));
+      } else if (kind === 'foreign-fieldset') {
+        app.body.replaceChildren(ownForm, app.el('fieldset', {}, [unrelatedDisabled]));
+      } else {
+        const otherForm = app.el('form');
+        unrelatedDisabled.form = otherForm;
+        ownFieldset.appendChild(unrelatedDisabled);
+        app.body.replaceChildren(ownForm, otherForm);
+      }
+    }
+
+    app.start();
+    assert.equal((await app.send(`Prompt (${kind})`)).ok, true);
+    await app.advance(2000);
+    assert.equal(ownSend.clicks, 0);
+    assert.equal(enterCount(editor), 1, `Disabled control (${kind}) falsely blocked Enter fallback`);
+  }
+});
