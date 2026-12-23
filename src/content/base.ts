@@ -5,7 +5,7 @@ import {
   type ProviderRequestState,
 } from '../shared/providerRequestState';
 import type { SubmissionEvidence } from '../shared/autonomousRecovery';
-import { decodeError, encodeError } from '../shared/errors';
+import { encodeError, failureCode } from '../shared/errors';
 import {
   extractResponseContent,
   longerResponseText,
@@ -761,7 +761,7 @@ export function createContentScript(config: ContentScriptConfig): void {
         : undefined,
       currentResponseLength: currentText?.length ?? 0,
       generationObserved: sawGenerationActivity,
-      failureCode: decodeError(reason)?.key ?? 'unstructured_provider_error',
+      failureCode: failureCode(reason),
     };
   }
 

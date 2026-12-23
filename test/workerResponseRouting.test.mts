@@ -211,18 +211,22 @@ test('Free reports a plain page error as failed and prose quoting an i18n exampl
   const app = worker({}, false);
   t.after(app.close);
   await app.ready;
-  const running = app.send('free', ['chatgpt', 'grok']);
+  const running = app.send('free', ['chatgpt', 'grok', 'claude']);
   await setImmediate();
   const answer = 'For this translation, use i18n:{"key":"Example from the answer"}.';
   app.fail(app.sent.find(message => message.provider === 'chatgpt'), '[Error: quota]');
   app.complete(app.sent.find(message => message.provider === 'grok'), answer);
+  // An answer that is nothing but an envelope must not lend its words to the code.
+  app.complete(app.sent.find(message => message.provider === 'claude'), '[Error: i18n:{"key":"private answer text"}]');
   await running;
 
   // The panel clears a provider's replay flag on response_extracted.
   const events = diagnostics(app);
   const stages = Object.fromEntries(events.map(event => [event.provider, event.stage]));
-  assert.deepEqual(stages, { chatgpt: 'response_error', grok: 'response_extracted' });
+  assert.deepEqual(stages, { chatgpt: 'response_error', grok: 'response_extracted', claude: 'response_error' });
   assert.equal(events.find(event => event.provider === 'chatgpt').failureKind, 'quota_or_rate_limit');
+  assert.equal(events.find(event => event.provider === 'chatgpt').failureCode, 'unstructured_provider_error');
+  assert.equal(events.find(event => event.provider === 'claude').failureCode, 'unstructured_provider_error');
   assert.equal(events.find(event => event.provider === 'grok').responseLength, answer.length);
-  assert.doesNotMatch(JSON.stringify(events), /Example from the answer/);
+  assert.doesNotMatch(JSON.stringify(events), /Example from the answer|private answer text/);
 });

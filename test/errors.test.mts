@@ -2,7 +2,7 @@
 // 需要 Node 22.18+ 的原生型別剝離。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeError, decodeError, ERROR_MARKER } from '../src/shared/errors.ts';
+import { encodeError, decodeError, ERROR_MARKER, failureCode } from '../src/shared/errors.ts';
 
 // 錯誤訊息必須活著穿過三層：content script 的 [Error: …] 信封、
 // 背景 sendSystemError 的 Error: … 信封，中途還被包成 Error 物件再丟出。
@@ -43,4 +43,17 @@ test('沒有參數的鍵也要能還原', () => {
 
 test('ERROR_MARKER 與對話回放的過濾條件是同一個字元', () => {
   assert.equal(ERROR_MARKER, '⚠️');
+});
+
+test('診斷用的 failureCode 只保留擴充功能自己的錯誤鍵，不帶回答內容', () => {
+  assert.equal(failureCode(`[Error: ${encodeError('error.timeout', { provider: 'grok', seconds: 5 })}]`), 'error.timeout');
+  assert.equal(failureCode(`Error: ${encodeError('recovery.failure.prompt_insertion')}`), 'recovery.failure.prompt_insertion');
+  for (const reason of [
+    '[Error: i18n:{"key":"private answer text"}]',
+    '[Error: i18n:{"key":"Example"}]',
+    `[Error: i18n:{"key":"error.${'x'.repeat(96)}"}]`,
+    '[Error: quota]',
+  ]) {
+    assert.equal(failureCode(reason), 'unstructured_provider_error', reason);
+  }
 });

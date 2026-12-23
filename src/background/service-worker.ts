@@ -22,7 +22,7 @@ import {
 } from '../shared/constants';
 import { questionWithConversationContext } from '../shared/conversationContinuity';
 import { appendResponseLanguagePolicy } from '../shared/promptLanguage';
-import { decodeError, encodeError } from '../shared/errors';
+import { decodeError, encodeError, failureCode } from '../shared/errors';
 import {
   chooseAutonomousRecoveryAction,
   DEFAULT_AUTONOMOUS_RECOVERY,
@@ -1342,7 +1342,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
       stage: responseError ? 'response_error' : 'response_extracted',
       submission: waiter.submission,
       ...(responseError
-        ? { failureKind: classifyProviderFailure(response), failureCode: decodeError(response)?.key ?? 'unstructured_provider_error' }
+        ? { failureKind: classifyProviderFailure(response), failureCode: failureCode(response) }
         : { responseLength: response.length }),
     });
     waiter.resolve(response);
@@ -2487,7 +2487,6 @@ async function requestStepRecovery(
   const recorded = options.failureAlreadyRecorded && checkpoint?.current?.requestId === failedRequestId
     ? checkpoint.failures[checkpoint.failures.length - 1] : undefined;
   const failureKind = recorded?.kind ?? classifyProviderFailure(errorMessage(error));
-  const failureCode = decodeError(errorMessage(error))?.key ?? 'unstructured_provider_error';
   const submission = requestError?.submission ?? 'uncertain';
   await sendWorkflowDiagnostic({
     provider,
@@ -2495,7 +2494,7 @@ async function requestStepRecovery(
     stage: 'recovery_required',
     submission,
     failureKind,
-    failureCode,
+    failureCode: failureCode(errorMessage(error)),
   });
   checkAborted(workflowId);
   const automatic = options.manualOnly ? 'manual' : chooseAutonomousRecoveryAction({
