@@ -74,6 +74,11 @@ function recordTranscript() {
   record();
 }
 
+// A stored message as its panel card: the panel keeps showing a reply as still
+// responding for as long as its stored id ends in -streaming.
+const card = ({ id, role, provider, content }) => role === 'user' ? `You ${content}`
+  : `${providers[provider]?.name ?? provider}${id.endsWith('-streaming') ? ' responding…' : ''} ${content}`;
+
 // Retries a check until it passes; when time runs out its last failure is the report.
 async function eventually(check, timeout = 20000) {
   const deadline = Date.now() + timeout;
@@ -161,9 +166,16 @@ try {
   }
   assert.equal(await old.locator('textarea').inputValue(), 'keep my draft');
   assert.deepEqual(await old.evaluate(() => window.prompts), []);
+  // Autosave runs behind the screen and also stores replies that are still streaming,
+  // so reload only once storage itself holds both questions and all eight finished replies.
+  await eventually(async () => {
+    const { conversations = [], activeConversationId } = await panel.evaluate(() => chrome.storage.local.get(['conversations', 'activeConversationId']));
+    const stored = conversations.find(conversation => conversation.id === activeConversationId)?.messages ?? [];
+    assert.deepEqual(stored.map(card), transcript, 'The finished transcript must be stored');
+  });
   await panel.reload();
-  await panel.getByText('Answer grok.com 2', { exact: true }).waitFor();
-  assert.equal(await panel.locator('article').count(), 10);
+  await panel.evaluate(recordTranscript);
+  await eventually(async () => assert.deepEqual((await panel.evaluate(() => window.transcriptFrames)).at(-1), transcript, 'A reload must show the finished transcript again'));
   assert.deepEqual(errors, []);
   console.log('Chromium passed: tab replacement, retained draft, two streamed four-provider turns and persisted reload.');
 } catch (error) {
