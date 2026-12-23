@@ -232,7 +232,7 @@ function tableCellText(cell: Element): string {
 
 // Read literal text without reintroducing omitted descendants via textContent.
 // Table cells separate fragments, while inline tokens can span adjacent nodes.
-function plainText(element: Element, padding = ''): string {
+function plainText(element: Element, padding = '', lineBreak = ' '): string {
   let output = '';
   for (const child of Array.from(element.childNodes ?? [])) {
     if (child.nodeType === TEXT_NODE) {
@@ -242,8 +242,8 @@ function plainText(element: Element, padding = ''): string {
     const childElement = child as Element;
     if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
     if (isOmitted(childElement)) continue;
-    if (tagName(childElement) === 'BR') output += ' ';
-    else output += padding + plainText(childElement, padding) + padding;
+    if (tagName(childElement) === 'BR') output += lineBreak;
+    else output += padding + plainText(childElement, padding, lineBreak) + padding;
   }
   return output;
 }
@@ -252,8 +252,12 @@ function protectCodeBlock(element: Element, context: SerializationContext): stri
   const codeElement = firstDescendantByTag(element, 'CODE');
   const codeRoot = codeElement ?? element;
   // Syntax highlighters can put each line in a block span without newline text
-  // nodes. innerText retains those line boundaries and indentation.
-  const code = ((codeRoot as HTMLElement).innerText || codeRoot.textContent || '').replace(/\r\n?/g, '\n');
+  // nodes. innerText retains those line boundaries and indentation. It would
+  // also read a hidden code preview, so a block with one is read node by node.
+  const text = !codeElement && element.querySelector?.('code')
+    ? plainText(element, '', '\n')
+    : (codeRoot as HTMLElement).innerText || codeRoot.textContent || '';
+  const code = text.replace(/\r\n?/g, '\n');
   const language = (codeElement ? codeLanguage(codeElement) : '') || codeLanguage(element);
   const longestFence = Math.max(0, ...Array.from(code.matchAll(/`+/g), (match) => match[0].length));
   const fence = '`'.repeat(Math.max(3, longestFence + 1));

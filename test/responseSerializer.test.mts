@@ -313,3 +313,13 @@ test('a labelled image wrapper is generated media even when its picture is aria-
   const loading = element('div', [element('div', [picture()], { role: 'img', 'aria-label': 'Loading' })], { 'aria-hidden': 'true' });
   assert.equal(extractResponseContent(turn(loading), grokResponseContentRoot), null);
 });
+
+test('a code block reads its visible source, not an aria-hidden code preview beside it', () => {
+  const root = element('div', [element('pre', [
+    element('code', ['preview'], { 'aria-hidden': 'true' }),
+    'first',
+    element('br'),
+    'second\n  third',
+  ])]);
+  assert.equal(serializeResponseText(root), '```\nfirst\nsecond\n  third\n```');
+});
