@@ -216,6 +216,72 @@ test('a silent provider goes through normal Safe recovery after 30 seconds', asy
   assert.equal(app.pendingTimerCount(), 0);
 });
 
+test('a page that cannot tell its sign-in state holds the restore for five more seconds, not thirty', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() }, true, { claude: null });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  t.mock.timers.tick(4900);
+  await setImmediate();
+  assertWaiting(app);
+  t.mock.timers.tick(200);
+  await setImmediate();
+  assert.deepEqual(app.sent.map(message => message.provider), ['chatgpt', 'grok', 'gemini']);
+  assert.equal(app.broadcasts.filter(message => message.payload?.key === 'workflow.provider_unavailable').length, 1);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
+test('a page that becomes Ready while its editor is still mounting takes part in the restore', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() }, true, { claude: null });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  t.mock.timers.tick(2000);
+  await setImmediate();
+  assertWaiting(app);
+  app.receive({ action: 'STATUS_REPORT', provider: 'claude', payload: { loggedIn: true } },
+    { tab: { id: 2, url: 'https://claude.ai/new', status: 'complete' } });
+  await setImmediate();
+  t.mock.timers.tick(100);
+  await setImmediate();
+  assert.deepEqual(app.sent.map(message => message.provider), debateOrder);
+  assert.equal(app.broadcasts.some(message => message.payload?.key === 'workflow.provider_unavailable'), false);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
+test('a page that starts loading again after an unknown report is waited for like any loading page', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() }, true, { claude: null });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  // The sign-in page redirects to the chat, which has not reported yet.
+  app.failStatusProbe('claude', 'The message port closed before a response was received.');
+  commitPage(app, 2, urls.claude);
+  await setImmediate();
+  t.mock.timers.tick(9000);
+  await setImmediate();
+  assertWaiting(app);
+  app.failStatusProbe('claude');
+  app.updateTab(2, { status: 'complete' });
+  await setImmediate();
+  app.receive({ action: 'STATUS_REPORT', provider: 'claude', payload: { loggedIn: true } },
+    { tab: { id: 2, url: urls.claude, status: 'complete' } });
+  await setImmediate();
+  t.mock.timers.tick(100);
+  await setImmediate();
+  assert.deepEqual(app.sent.map(message => message.provider), debateOrder);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
 test('Stop releases the extended readiness wait immediately and stops the saved request', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { local, session, request } = await interruptedDebate(t);

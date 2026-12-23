@@ -93,10 +93,12 @@ It releases the workflow even if it cannot clear one of the saved records.
 
 A refusal that the page settled before dispatch keeps its reason and Retry
 across a worker restart. A restore waits up to 30 seconds for provider pages
-that are still loading or switching, and Stop ends that wait. Stop also
-records the workflow in session storage, so a stopped workflow whose saved
-progress could not be cleared is not restored by the next worker. A restored
-answer takes its chat link from the page that produced it.
+that are still loading or switching, and Stop ends that wait. A loaded page
+that cannot tell its sign-in state holds the restore for at most five more
+seconds. Stop also records the workflow in session storage, so a stopped
+workflow whose saved progress could not be cleared is not restored by the
+next worker. A restored answer takes its chat link from the page that
+produced it.
 
 ## Panel state and local history
 

@@ -166,6 +166,8 @@ const sessionNavigationProviders = new Map<AIProvider, SessionNavigation>();
 // A completed sign-in page can still redirect before the switched chat is ready.
 const excludedSessionTabs = new Map<AIProvider, Set<number>>();
 const lastStatusDocuments = new Map<AIProvider, string>();
+// Providers whose current page has reported that it cannot tell its sign-in state.
+const unknownStatusProviders = new Set<AIProvider>();
 const sendReadinessChecks = new Set<(provider: AIProvider) => void>();
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
@@ -303,6 +305,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     void verifyBoundWaiterDocuments(provider, tabId, navigationError);
   }
 
+  if (isOwner && changeInfo.status === 'loading') unknownStatusProviders.delete(provider);
   const becameAvailable = changeInfo.discarded === false || changeInfo.frozen === false;
   const urlOnly = changeInfo.url !== undefined && changeInfo.status === undefined && !becameAvailable;
   const markChecking = !isOwner || changeInfo.status === 'loading' || becameAvailable;
@@ -443,6 +446,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         clearStatusProbeRetry(provider, next.tabId);
         const changed = updateConnection(provider, next);
         if (sender.documentId) lastStatusDocuments.set(provider, sender.documentId);
+        if (next.status === 'checking') unknownStatusProviders.add(provider);
         if (changed) broadcastConnections();
       };
       // A late report from the previous page can race the fresh status request.
@@ -776,6 +780,7 @@ function updateConnection(provider: AIProvider, next: AIConnection): boolean {
     lastStatusDocuments.delete(provider);
   }
   connections[provider] = next;
+  unknownStatusProviders.delete(provider);
   if (next.status === 'connected') excludedSessionTabs.delete(provider);
   for (const check of sendReadinessChecks) check(provider);
   if (previous.tabId !== next.tabId || next.status !== 'connected') {
@@ -906,6 +911,7 @@ async function navigateProviderSessions(
     clearSessionNavigation(provider);
     const navigation: SessionNavigation = { tabId, accepted: false };
     sessionNavigationProviders.set(provider, navigation);
+    unknownStatusProviders.delete(provider);
     updateConnection(provider, { provider, status: 'checking', tabId });
     const tabs = await openTabs;
     if (tabs instanceof Error) {
@@ -1813,13 +1819,19 @@ async function restoreCheckpointedWorkflow(
 }
 
 let finishRestoreReadiness: (() => void) | undefined;
+const RESTORE_READINESS_POLL_MS = 100;
+// How long a restore waits for a loaded page that cannot tell its sign-in state.
+const UNKNOWN_STATUS_GRACE_MS = 5_000;
 
 function waitForRestoreReadiness(): Promise<void> {
   return new Promise(resolve => {
     let poll: ReturnType<typeof setTimeout> | undefined;
+    const graces = new Map<AIProvider, ReturnType<typeof setTimeout>>();
+    const expired = new Set<AIProvider>();
     const finish = () => {
       clearTimeout(poll);
       clearTimeout(deadline);
+      for (const grace of graces.values()) clearTimeout(grace);
       finishRestoreReadiness = undefined;
       resolve();
     };
@@ -1828,9 +1840,31 @@ function waitForRestoreReadiness(): Promise<void> {
     // A switch can start after initial discovery, or outlast its short deadline.
     const check = () => {
       if (finishRestoreReadiness !== finish) return;
-      const loading = activeProviders(standbyProvider).some(provider =>
-        sessionNavigationProviders.has(provider) || connections[provider].status === 'checking');
-      if (loading) poll = setTimeout(check, 100);
+      clearTimeout(poll);
+      let loading = false;
+      for (const provider of activeProviders(standbyProvider)) {
+        const switching = sessionNavigationProviders.has(provider);
+        const checking = connections[provider].status === 'checking';
+        if (switching || !checking || !unknownStatusProviders.has(provider)) {
+          // A page that starts loading again gets a new grace period later.
+          clearTimeout(graces.get(provider));
+          graces.delete(provider);
+          expired.delete(provider);
+          if (switching || checking) loading = true;
+        } else if (!expired.has(provider)) {
+          // Its editor may still be mounting. A page that stays unknown, such
+          // as a sign-in page, must not hold the restore for the full deadline.
+          loading = true;
+          if (!graces.has(provider)) {
+            graces.set(provider, setTimeout(() => {
+              graces.delete(provider);
+              expired.add(provider);
+              check();
+            }, UNKNOWN_STATUS_GRACE_MS));
+          }
+        }
+      }
+      if (loading) poll = setTimeout(check, RESTORE_READINESS_POLL_MS);
       else finish();
     };
     void initialReadiness.then(check);
