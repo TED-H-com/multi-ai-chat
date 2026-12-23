@@ -54,6 +54,7 @@ export function worker(
     rejectSend?: AIProvider[];
     metaHostPermitted?: boolean;
     panelBehaviorError?: boolean;
+    beforeCreate?: (tab: { id: number; url: string; pendingUrl?: string; status: string }) => void | Promise<void>;
     fetch?: typeof fetch;
     resumeSnapshot?: { state: string; submission: 'not_submitted' | 'uncertain' | 'submitted'; response?: string };
     beforeLocalSet?: (updates: Record<string, unknown>) => void | Promise<void>;
@@ -134,6 +135,7 @@ export function worker(
       create: async (options: { url: string }) => {
         created.push(options);
         const tab = { id: 100 + created.length, ...options, status: 'loading' };
+        if (extras.beforeCreate) await extras.beforeCreate(tab);
         tabs.push(tab);
         documentIds.set(tab.id, `document-${tab.id}`);
         return tab;

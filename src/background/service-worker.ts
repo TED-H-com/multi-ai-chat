@@ -483,9 +483,11 @@ async function refreshConnections(): Promise<void> {
     PROVIDERS.map((provider) => [provider, new Set<number>()]),
   ) as Record<AIProvider, Set<number>>;
   for (const tab of tabs) {
-    if (!tab.id || !tab.url) continue;
-    const provider = getProviderFromUrl(tab.url);
+    if (!tab.id) continue;
+    const provider = getProviderFromUrl(tab.url || tab.pendingUrl || '');
     if (!provider) continue;
+    // A pending destination can preserve an owner, but cannot claim a new one.
+    if (!tab.url && (tab.status === 'complete' || connectionsAtStart[provider].tabId !== tab.id)) continue;
     candidates[provider].push(tab);
     if (isProviderTabUnavailable(tab)) unavailableCandidateIds[provider].add(tab.id);
   }
@@ -508,7 +510,8 @@ async function refreshConnections(): Promise<void> {
   await Promise.all(
     PROVIDERS.map(async (provider) => {
       const tabId = connections[provider].tabId;
-      if (tabId && !unavailableCandidateIds[provider].has(tabId)) {
+      if (tabId && !unavailableCandidateIds[provider].has(tabId)
+        && candidates[provider].some(tab => tab.id === tabId && tab.url)) {
         await requestTabStatus(provider, tabId);
       }
     }),
