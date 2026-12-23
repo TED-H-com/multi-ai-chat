@@ -6,6 +6,8 @@ import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript-legacy';
 import { ERROR_MARKER } from '../src/shared/errors.ts';
+import { getProviderReadiness } from '../src/shared/providerReadiness.ts';
+import { planReplay, replayAfterDiagnostic } from '../src/sidepanel/replay.ts';
 import { interruptResponses, shouldInterruptResponses, updateResponse } from '../src/sidepanel/responseMessages.ts';
 import type { AIProvider, ChatMessage } from '../src/shared/types.ts';
 
@@ -161,4 +163,28 @@ test('non-cancelled completion stops typing and excludes an unmatched partial fr
   assert.equal(restored[2].content, 'Error: tab closed');
   assert.equal(buildConversationReplayContext(restored), buildConversationReplayContext([question]));
   assert.equal(updateResponse(restored, 'chatgpt', 'r', 'final', true)[1].content, 'final');
+});
+
+test('a partial Free turn preserves assistant replay for the provider still checking', () => {
+  const messages = [msg('q', 'user', 'question'), msg('a', 'ai', 'prior answer', { provider: 'claude' })];
+  const selected: AIProvider[] = ['chatgpt', 'claude'];
+  const first = getProviderReadiness('free', selected, { claude: { status: 'connected' }, chatgpt: { status: 'checking' } });
+  const second = getProviderReadiness('free', selected, { claude: { status: 'connected' }, chatgpt: { status: 'connected' } });
+  let pending: AIProvider[] = ['chatgpt'];
+  const context = (ready: AIProvider[]) => buildConversationReplayContext(messages, {
+    includeAssistant: planReplay(pending, ready, selected).includeAssistant,
+  })!;
+  const submitted = { stage: 'provider_submission_accepted', submission: 'submitted' } as const;
+  const firstContext = context(first.ready);
+  assert.deepEqual(planReplay(pending, first.ready, selected).targets, ['claude']);
+  assert.deepEqual(planReplay(pending, second.ready, selected).targets, selected);
+  assert.equal(planReplay(pending, second.ready).targets, undefined);
+  pending = replayAfterDiagnostic(pending, { ...submitted, provider: 'claude' });
+  assert.match(context(second.ready), /prior answer/);
+  assert.doesNotMatch(firstContext, /prior answer/);
+  pending = replayAfterDiagnostic(pending, { provider: 'chatgpt', stage: 'response_error', submission: 'not_submitted' });
+  assert.match(context(second.ready), /prior answer/);
+  pending = replayAfterDiagnostic(pending, { ...submitted, provider: 'chatgpt' });
+  assert.doesNotMatch(context(second.ready), /prior answer/);
+  assert.match(context(second.ready), /question/);
 });

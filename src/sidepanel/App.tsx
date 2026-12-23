@@ -61,6 +61,7 @@ import {
 } from './stepRecoveryMessages';
 import { interruptResponses, shouldInterruptResponses, updateResponse } from './responseMessages';
 import { mergeProviderUrls, type ProviderTabVersions } from './providerUrls';
+import { planReplay, replayAfterDiagnostic } from './replay';
 import ConnectionBar from './components/ConnectionBar';
 import ModeSelector from './components/ModeSelector';
 import RoleConfig from './components/RoleConfig';
@@ -182,7 +183,8 @@ export default function App() {
   const [activeConversationId, setActiveConversationId] = useState('');
   const [providerUrls, setProviderUrls] = useState<Partial<Record<AIProvider, string>>>({});
   const providerTabVersionsRef = useRef<ProviderTabVersions>({});
-  const [contextNeedsReplay, setContextNeedsReplay] = useState(false);
+  const [replayProviders, setReplayProviders] = useState<AIProvider[]>([]);
+  const replayWorkflowIdRef = useRef<string | undefined>(undefined);
   const [conversationDrawerOpen, setConversationDrawerOpen] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(true);
   const [isOpeningUnready, setIsOpeningUnready] = useState(false);
@@ -247,7 +249,7 @@ export default function App() {
     const nextRoles = repairRoles(persistInputsRef.current.roles, next, previous);
     setRoles(nextRoles);
     persistInputsRef.current = { ...persistInputsRef.current, roles: nextRoles };
-    if (next !== previous) setContextNeedsReplay(true);
+    if (next !== previous) setReplayProviders(PROVIDERS);
   }, []);
 
   useEffect(() => {
@@ -318,7 +320,7 @@ export default function App() {
         setRoles(nextRoles);
         setMessages(nextMessages);
         setProviderUrls(nextUrls);
-        setContextNeedsReplay(Boolean(nextMessages.length));
+        setReplayProviders(nextMessages.length ? PROVIDERS : []);
         persistInputsRef.current = {
           conversations: initial,
           activeConversationId: selected.id,
@@ -460,6 +462,9 @@ export default function App() {
           if (!diagnostic || diagnostic.clientId !== clientIdRef.current || diagnostic.sessionId !== activeConversationIdRef.current
             || diagnostic.workflowId !== activeWorkflowIdRef.current || diagnostic.provider !== message.provider) break;
           const providerName = AI_PROVIDERS[diagnostic.provider].name;
+          if (diagnostic.workflowId === replayWorkflowIdRef.current && !completedWorkflowIdsRef.current.has(diagnostic.workflowId)) {
+            setReplayProviders(current => replayAfterDiagnostic(current, diagnostic));
+          }
           const role = diagnostic.role ? ` · ${t(`role.${diagnostic.role}`)}` : '';
           const attempt = diagnostic.attempt ? ` · attempt ${diagnostic.attempt}` : '';
           const length = diagnostic.responseLength === undefined ? '' : ` · ${diagnostic.responseLength} chars`;
@@ -540,7 +545,7 @@ export default function App() {
 
   const changeMode = (nextMode: ChatMode) => {
     if (!hydrated || isProcessing) return;
-    setContextNeedsReplay(Boolean(messages.length));
+    setReplayProviders(messages.length ? PROVIDERS : []);
     setMode(nextMode);
     setShowRoleConfig(false);
     const nextRoles = nextMode !== 'free'
@@ -560,7 +565,10 @@ export default function App() {
     if (activeWorkflowIdRef.current) ignoreWorkflow(activeWorkflowIdRef.current, ignoredWorkflowIdsRef);
     const workflowScope = createWorkflowScope(activeConversationId, clientIdRef.current);
     activeWorkflowIdRef.current = workflowScope.workflowId;
-    const context = buildConversationReplayContext(messages, { includeAssistant: contextNeedsReplay });
+    // The worker fans out one shared context and reports submission per provider.
+    const { includeAssistant, targets } = planReplay(replayProviders, readiness.ready, mode === 'free' ? freeTargets : undefined);
+    replayWorkflowIdRef.current = includeAssistant ? workflowScope.workflowId : undefined;
+    const context = buildConversationReplayContext(messages, { includeAssistant });
     setMessages((current) => [...current, { id: `user-${crypto.randomUUID()}`, role: 'user', content: text, timestamp: Date.now() }]);
     setIsProcessing(true);
     setWorkflowStatus(null);
@@ -569,7 +577,6 @@ export default function App() {
     resolvingRecoveryRef.current = false;
     setIsResolvingRecovery(false);
     pendingRolesRef.current = {};
-    setContextNeedsReplay(false);
     chrome.runtime.sendMessage({
       action: 'SEND_MESSAGE',
       payload: {
@@ -578,7 +585,7 @@ export default function App() {
         context,
         mode,
         roles: mode === 'free' ? undefined : roles,
-        targets: mode === 'free' ? freeTargets : undefined,
+        targets,
         recovery: autonomousRecovery,
       },
     }).then((response: { ok?: boolean; error?: string } | undefined) => {
@@ -587,12 +594,12 @@ export default function App() {
       if (conversationRevisionRef.current !== revision || activeWorkflowIdRef.current !== workflowScope.workflowId
         || activeConversationIdRef.current !== workflowScope.sessionId) return;
       activeWorkflowIdRef.current = undefined;
-      setContextNeedsReplay(true);
+      setReplayProviders(PROVIDERS);
       interruptStreams();
       setMessages((current) => [...current, { id: `system-${crypto.randomUUID()}`, role: 'ai', provider: 'system' as AIProvider, content: `${ERROR_MARKER} ${String(error)}`, timestamp: Date.now() }]);
       setIsProcessing(false);
     });
-  }, [interruptStreams, activeConversationId, autonomousRecovery, contextNeedsReplay, freeTargets, isProcessing, messages, mode, roles]);
+  }, [interruptStreams, activeConversationId, autonomousRecovery, connections, freeTargets, isProcessing, messages, mode, replayProviders, roles, standbyProvider]);
 
   const stopWorkflow = useCallback(() => {
     interruptStreams();
@@ -666,7 +673,7 @@ export default function App() {
     const revision = conversationRevisionRef.current;
     const current = persistInputsRef.current;
     const id = current.activeConversationId;
-    setContextNeedsReplay(true);
+    setReplayProviders(PROVIDERS);
     setFailedOpenProviders([]);
     setSessionState('switching');
     try {
@@ -715,7 +722,7 @@ export default function App() {
     activeConversationIdRef.current = conversation.id;
     setMessages([]);
     setProviderUrls({});
-    setContextNeedsReplay(false);
+    setReplayProviders([]);
     setMode(nextMode);
     setRoles(nextRoles);
     setTrace([]);
@@ -753,7 +760,7 @@ export default function App() {
     activeConversationIdRef.current = conversation.id;
     setMessages(conversation.messages ?? []);
     setProviderUrls(conversation.providerUrls ?? {});
-    setContextNeedsReplay(Boolean(conversation.messages?.length));
+    setReplayProviders(conversation.messages?.length ? PROVIDERS : []);
     setMode(conversation.mode);
     setRoles(nextRoles);
     setTrace([]);
@@ -805,7 +812,7 @@ export default function App() {
 
   const toggleTarget = (provider: AIProvider) => {
     if (isProcessing) return;
-    setContextNeedsReplay(Boolean(messages.length));
+    setReplayProviders(messages.length ? PROVIDERS : []);
     const next = freeTargets.includes(provider) ? freeTargets.filter(candidate => candidate !== provider) : [...freeTargets, provider];
     if (!next.length) return;
     setFreeTargets(next);
@@ -816,7 +823,7 @@ export default function App() {
     if (!hydrated || isProcessing || mode !== 'free') return;
     const targets = readyActiveTargets(connections, standbyProviderRef.current);
     if (!targets.length) return;
-    setContextNeedsReplay(Boolean(messages.length));
+    setReplayProviders(messages.length ? PROVIDERS : []);
     setFreeTargets(targets);
     void savePreference({ freeTargets: targets });
   };
@@ -824,7 +831,7 @@ export default function App() {
   const changeRoles = (nextRoles: ModeRoles) => {
     if (isProcessing) return;
     setRoles(nextRoles);
-    setContextNeedsReplay(Boolean(messages.length));
+    setReplayProviders(messages.length ? PROVIDERS : []);
   };
 
   const openLogin = async (provider: AIProvider, fresh = false): Promise<void> => {
@@ -834,7 +841,7 @@ export default function App() {
     if (fresh && revision === conversationRevisionRef.current) {
       const versions = providerTabVersionsRef.current;
       providerTabVersionsRef.current = { ...versions, [provider]: (versions[provider] ?? 0) + 1 };
-      setContextNeedsReplay(true);
+      setReplayProviders(current => current.includes(provider) ? current : [...current, provider]);
       setProviderUrls(current => {
         const next = { ...current };
         delete next[provider];
