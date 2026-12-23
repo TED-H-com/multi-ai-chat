@@ -15,6 +15,7 @@ import { isActiveContentRequest, shouldStopContentRequest } from '../shared/requ
 import { decideLoginStatus, type LoginStatusState } from './loginStatusStability';
 import { focusWithoutScroll } from './focusWithoutScroll';
 import { firstAcceptedCandidate } from './elementSelection';
+import { hasDraftText } from './composerText';
 import {
   clearedComposerConfirmsSend,
   contentMatchesPrompt,
@@ -382,8 +383,11 @@ export function createContentScript(config: ContentScriptConfig): void {
       // fails (notably ProseMirror). Retrying that request into the nonempty
       // editor would collide with its draft. Classify it as an existing draft
       // from the first attempt, rather than triggering another automatic edit.
+      // An injector also refuses a draft that appears when the editor gains focus,
+      // including one that matches the prompt only after whitespace is collapsed.
       const hasUnverifiedDraft = (preserveExistingDraft || sendConfirmation === 'matching-user-message')
-        && readInputText(input).trim() !== '' && !inputTextMatches(input, text);
+        && hasDraftText(readInputText(input))
+        && (!inputTextMatches(input, text) || errorMessage(error) === 'live editor contains different text');
       if (hasUnverifiedDraft) {
         reportRequestState('existing_draft', 'not_submitted');
         finishWithError(encodeError('error.existing_draft', { provider }), requestId, workflowId, generation);
@@ -1200,7 +1204,7 @@ function defaultInjectInput(input: Element, text: string): void {
   const element = input as HTMLElement;
   focusWithoutScroll(element);
   // Let the shared prompt verification check any draft restored on focus.
-  if (getExactInputText(input).trim()) return;
+  if (hasDraftText(getExactInputText(input))) return;
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     const prototype = input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, text);

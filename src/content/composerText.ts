@@ -5,6 +5,14 @@ export function readComposerText(input: Element): string {
   return editor.innerText || editor.textContent || '';
 }
 
+/**
+ * Whether an editor holds text a person could have typed. Some editors keep a
+ * zero-width character in an empty paragraph, which trim() leaves in place.
+ */
+export function hasDraftText(value: string): boolean {
+  return /[^\s\u200B-\u200D\u2060\uFEFF]/.test(value);
+}
+
 export function composerMatchesPrompt(input: Element, expected: string): boolean {
   return normalizeComposerText(readComposerText(input)) === normalizeComposerText(expected);
 }

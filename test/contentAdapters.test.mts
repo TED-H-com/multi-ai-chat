@@ -750,3 +750,48 @@ test('Grok waits for its own Send instead of clicking one next to a transparent 
   assert.equal(editor.value, 'prompt');
   assert.equal(otherEditor.value, 'other draft');
 });
+
+for (const provider of ['grok', 'chatgpt'] as const) {
+  for (const [name, filler] of [['a zero-width space', '​'], ['a byte order mark', '﻿'], ['a line break', '\n']] as const) {
+    test(`${provider} fills an empty editor that adds ${name} on focus`, async t => {
+      const app = page(t, provider);
+      const form = composer(app, provider);
+      const editor = form.querySelector('textarea') as InstanceType<typeof app.Textarea>;
+      const focus = editor.focus.bind(editor);
+      editor.focus = () => { focus(); if (!editor.value) editor.value = filler; };
+      await app.start();
+      assert.equal(editor.value, 'prompt');
+      assert.equal(form.querySelector('button')?.clicks, 1);
+    });
+  }
+}
+
+function grokRichComposer(app: Page, restored: string) {
+  const form = app.body.add('form');
+  const editor = form.add('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const send = form.add('button', { 'data-testid': 'chat-submit' });
+  app.change();
+  const focus = editor.focus.bind(editor);
+  editor.focus = () => { focus(); if (!editor.textContent) editor.textContent = restored; };
+  return { editor, send };
+}
+
+test('Grok refuses a rich editor draft restored on focus that differs from the prompt in indentation', async t => {
+  const app = page(t, 'grok');
+  const { editor, send } = grokRichComposer(app, 'def f():\n  return 1');
+  await app.send('def f():\n    return 1');
+  await app.advance(2000);
+  assert.equal(editor.textContent, 'def f():\n  return 1');
+  assert.deepEqual(editor.edits, []);
+  assert.equal(send.clicks, 0);
+  assert.match(app.done()[0], /error.existing_draft/);
+});
+
+test('Grok sends its own prompt restored on focus in a rich editor without typing it again', async t => {
+  const app = page(t, 'grok');
+  // Rich-text paragraphs can read back with an extra line break between them.
+  const { editor, send } = grokRichComposer(app, 'def f():\n\n    return 1');
+  await app.start('def f():\n    return 1');
+  assert.deepEqual(editor.edits, []);
+  assert.equal(send.clicks, 1);
+});
