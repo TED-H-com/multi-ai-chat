@@ -461,3 +461,42 @@ test('a provider that answered earlier but failed one turn is caught up on the n
   panel.render();
   assert.equal(panel.sent[2].context.includeAssistant, true);
 });
+
+test('a provider that moved to another tab is caught up on the next turn, once', () => {
+  const panel = mountPanel({ ...chat('empty'), messages: [], title: t('session.untitled') });
+  const everyone = ['chatgpt', 'claude', 'gemini', 'grok'];
+  const tabs = (gemini?: number) => {
+    panel.receive({
+      action: 'CONNECTIONS_UPDATE',
+      payload: Object.fromEntries(ALL_PROVIDERS.map((provider, index) => [provider, provider === 'gemini'
+        ? { provider, status: gemini ? 'connected' : 'disconnected', tabId: gemini }
+        : { provider, status: 'connected', tabId: index + 1 }])),
+    });
+    panel.render();
+  };
+  const sendIncludesEarlierAnswers = (text: string, recipients = everyone) => {
+    panel.ui.InputBar.onSend(text);
+    panel.render();
+    const { includeAssistant } = panel.sent.at(-1).context;
+    finishTurn(panel, recipients);
+    return includeAssistant;
+  };
+  tabs(50);
+  assert.equal(sendIncludesEarlierAnswers('first'), false);
+  // The same tabs reported again change nothing.
+  tabs(50);
+  assert.equal(sendIncludesEarlierAnswers('second'), false);
+
+  // Gemini's tab was closed and the extension picked up another one.
+  tabs(51);
+  assert.equal(sendIncludesEarlierAnswers('third'), true);
+  assert.equal(sendIncludesEarlierAnswers('fourth'), false);
+
+  // Losing the tab and getting the same one back is not a move.
+  tabs();
+  tabs(51);
+  assert.equal(sendIncludesEarlierAnswers('fifth'), false);
+  tabs();
+  tabs(52);
+  assert.equal(sendIncludesEarlierAnswers('sixth'), true);
+});

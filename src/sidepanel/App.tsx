@@ -187,6 +187,20 @@ export default function App() {
   const [providerUrls, setProviderUrls] = useState<Partial<Record<AIProvider, string>>>({});
   const providerTabVersionsRef = useRef<ProviderTabVersions>({});
   const [replayProviders, setReplayProviders] = useState<AIProvider[]>([]);
+  const providerTabIdsRef = useRef<Partial<Record<AIProvider, number>>>({});
+  const applyConnections = useCallback((next: Record<AIProvider, AIConnection>) => {
+    // A provider that moved to another tab has not seen this chat there.
+    const seen = providerTabIdsRef.current;
+    const moved = PROVIDERS.filter((provider) => {
+      const tabId = next[provider]?.tabId;
+      if (tabId === undefined) return false;
+      const changed = seen[provider] !== undefined && seen[provider] !== tabId;
+      seen[provider] = tabId;
+      return changed;
+    });
+    if (moved.length) setReplayProviders(current => [...new Set([...current, ...moved])]);
+    setConnections(next);
+  }, []);
   const replayWorkflowIdRef = useRef<string | undefined>(undefined);
   const [conversationDrawerOpen, setConversationDrawerOpen] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(true);
@@ -368,7 +382,7 @@ export default function App() {
           break;
         }
         case 'CONNECTIONS_UPDATE':
-          setConnections(message.payload as Record<AIProvider, AIConnection>);
+          applyConnections(message.payload as Record<AIProvider, AIConnection>);
           break;
         case 'ROLE_ASSIGNMENT': {
           const { labelKey, sessionId, clientId } = message.payload as { labelKey: string; sessionId?: string; clientId?: string };
@@ -494,7 +508,7 @@ export default function App() {
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
-  }, [applyProviderSelection, interruptStreams]);
+  }, [applyConnections, applyProviderSelection, interruptStreams]);
 
   useEffect(() => {
     if (!hydrated || !activeConversationId) return;
@@ -503,10 +517,10 @@ export default function App() {
     // can be dropped during a side-panel remount.
     chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS', payload: { clientId: clientIdRef.current, sessionId: activeConversationId } }, (response) => {
       if (!chrome.runtime.lastError && response && PROVIDERS.every(provider => response[provider]?.provider === provider)) {
-        setConnections(response);
+        applyConnections(response);
       }
     });
-  }, [activeConversationId, hydrated]);
+  }, [activeConversationId, applyConnections, hydrated]);
 
   // Persist the expanded trace after a run finishes. A controlled `open`
   // attribute tied only to isProcessing made completed failure details close on
