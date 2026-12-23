@@ -21,6 +21,7 @@ export interface ConversationPersistInputs {
 export interface ConversationPersister {
   track(payload: ConversationPersistPayload | null): void;
   enable(storedRevision?: unknown): void;
+  cleanRevision(): number | undefined;
   debounce(): void;
   flush(): Promise<boolean>;
   peek(): ConversationPersistPayload | null;
@@ -174,13 +175,14 @@ export function fitConversationsForStorage(conversations: Conversation[]): Conve
   return conversations.slice();
 }
 
+function sameSnapshot(snapshot: ConversationPersistPayload, saved: ConversationPersistPayload | null): boolean {
+  return snapshot.conversations === saved?.conversations
+    && snapshot.activeConversationId === saved.activeConversationId
+    && (snapshot.pendingConversationSwitch ?? null) === (saved.pendingConversationSwitch ?? null);
+}
+
 export function createConversationPersister(options: {
-  write: (payload: ConversationPersistPayload, nextRevision?: number) => void | Promise<void>;
-  history?: {
-    lock: (commit: () => Promise<void>) => Promise<void>;
-    readRevision: () => Promise<unknown>;
-    onStale: () => void;
-  };
+  write: (payload: ConversationPersistPayload, nextRevision: number) => void | Promise<void>;
   onFailureChange?: (failed: boolean) => void;
   delayMs?: number;
   schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
@@ -191,6 +193,7 @@ export function createConversationPersister(options: {
   const cancelTimer = options.cancel ?? ((id) => clearTimeout(id));
   let revision = 0;
   let base: { revision: number; saved: ConversationPersistPayload | null } | undefined;
+  let inFlight: { revision: number; snapshot: ConversationPersistPayload; result: Promise<boolean> }[] = [];
   let latest: ConversationPersistPayload | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -204,6 +207,12 @@ export function createConversationPersister(options: {
 
   function enable(storedRevision: unknown = 0): void {
     base = { revision: typeof storedRevision === 'number' ? storedRevision : 0, saved: latest };
+    inFlight = [];
+  }
+
+  function cleanRevision(): number | undefined {
+    if (!base || !latest || inFlight.length || !sameSnapshot(latest, base.saved)) return undefined;
+    return base.revision;
   }
 
   function debounce(): void {
@@ -215,50 +224,44 @@ export function createConversationPersister(options: {
     }, delayMs);
   }
 
-  async function flush(): Promise<boolean> {
+  function flush(): Promise<boolean> {
     if (timer !== undefined) {
       cancelTimer(timer);
       timer = undefined;
     }
-    if (!base || !latest) return false;
+    if (!base || !latest || cleanRevision() !== undefined) return Promise.resolve(true);
+    const previous = inFlight[inFlight.length - 1];
+    if (previous && sameSnapshot(latest, previous.snapshot)) return previous.result;
+
+    const snapshot = latest;
+    const hydrated = base;
+    const nextRevision = (previous?.revision ?? base.revision) + 1;
     const current = ++revision;
-    const report = (failed: boolean) => {
-      if (current === revision) options.onFailureChange?.(failed);
+    const finish = (success: boolean) => {
+      if (base !== hydrated) return success;
+      // A newer successful write supersedes all earlier snapshots. A failure
+      // leaves the last saved revision available for retry.
+      inFlight = inFlight.filter(write => success ? write.revision > nextRevision : write.revision !== nextRevision);
+      if (success && nextRevision > hydrated.revision) {
+        hydrated.revision = nextRevision;
+        hydrated.saved = snapshot;
+      }
+      if (current === revision) options.onFailureChange?.(!success);
+      return success;
     };
     try {
-      const { history } = options;
-      const snapshot = latest;
-      const hydrated = base;
-      const result = history ? history.lock(async () => {
-        // Queued writes belong to the hydration that scheduled them. Never
-        // apply them on top of a newer snapshot loaded after a conflict.
-        if (base !== hydrated) return;
-        const stored = await history.readRevision();
-        if ((stored ?? 0) !== hydrated.revision) {
-          base = undefined;
-          latest = null;
-          if (timer !== undefined) cancelTimer(timer);
-          timer = undefined;
-          history.onStale();
-          return;
-        }
-        if (snapshot.conversations === hydrated.saved?.conversations
-          && snapshot.activeConversationId === hydrated.saved.activeConversationId
-          && (snapshot.pendingConversationSwitch ?? null) === (hydrated.saved.pendingConversationSwitch ?? null)) return;
-        await options.write(snapshot, hydrated.revision + 1);
-        hydrated.revision++;
-        hydrated.saved = snapshot;
-      }) : options.write(snapshot);
-      if (result) await result;
-      report(false);
-      return base === hydrated;
+      // pagehide can destroy the panel before any asynchronous work runs.
+      const write = options.write(snapshot, nextRevision);
+      if (!write) return Promise.resolve(finish(true));
+      const result = write.then(() => finish(true), () => finish(false));
+      inFlight.push({ revision: nextRevision, snapshot, result });
+      return result;
     } catch {
-      report(true);
-      return false;
+      return Promise.resolve(finish(false));
     }
   }
 
-  return { track, enable, debounce, flush, peek: () => latest };
+  return { track, enable, cleanRevision, debounce, flush, peek: () => latest };
 }
 
 function sameConversationContent(existing: Conversation, next: Conversation): boolean {

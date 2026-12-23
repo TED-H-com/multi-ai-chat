@@ -123,17 +123,27 @@ test('switch then immediate flush stores the new active id and the leaving conve
   assert.equal(writes[0].conversations.find((conversation) => conversation.id === 'A')?.messages.at(-1)?.content, 'answer');
 });
 
-test('pagehide flush issues the latest write even if an older write is still pending', () => {
-  const writes: string[] = [];
+test('pagehide flush issues the latest write even if an older write is still pending', async () => {
+  const writes: [string, number][] = [];
+  const old = Promise.withResolvers<void>();
   const persister = createConversationPersister({
-    write: (payload) => { writes.push(payload.activeConversationId); },
+    write: (payload, revision) => {
+      writes.push([payload.activeConversationId, revision]);
+      return writes.length === 1 ? old.promise : Promise.resolve();
+    },
   });
-  persister.enable();
+  persister.enable(5);
   persister.track(toPersistPayload([conv('A')], 'A'));
-  persister.flush();
+  const first = persister.flush();
+  assert.deepEqual(writes, [['A', 6]]);
   persister.track(toPersistPayload([conv('A'), conv('B')], 'B'));
-  persister.flush();
-  assert.deepEqual(writes, ['A', 'B']);
+  const last = persister.flush();
+  assert.deepEqual(writes, [['A', 6], ['B', 7]]);
+  assert.equal(await last, true);
+  old.resolve();
+  assert.equal(await first, true);
+  assert.equal(await persister.flush(), true);
+  assert.equal(writes.length, 2);
 });
 
 test('a failed initial get does not write, so empty hydrate cannot overwrite storage', () => {
@@ -239,6 +249,7 @@ test('a write failure is visible until retry succeeds and stale failures cannot 
   saver.enable();
   saver.track(toPersistPayload([conv('a')], 'a'));
   saver.flush();
+  saver.track(toPersistPayload([conv('b')], 'b'));
   saver.flush();
   assert.deepEqual(states, [true]);
   saver.flush();
@@ -326,25 +337,14 @@ test('standby role repair on selection cannot evict newer chats on autosave', ()
 });
 
 test('a stale panel closing cannot overwrite a chat creation and deletion', async () => {
-  const initial = { conversations: [conv('keep'), conv('deleted')], activeConversationId: 'keep' };
+  const keep = conv('keep', { messages: [msg('q', 'user', 'keep')] });
+  const initial = { conversations: [keep, conv('deleted')], activeConversationId: 'keep' };
   let stored = initial;
   let storedRevision: number | undefined;
-  let queue = Promise.resolve();
   const writes: string[] = [];
-  const reloads: string[] = [];
   const panel = (name: string) => {
     const saver = createConversationPersister({
-      history: {
-        lock: commit => queue = queue.then(commit),
-        readRevision: async () => storedRevision,
-        onStale: () => {
-          reloads.push(name);
-          saver.track(stored);
-          saver.enable(storedRevision);
-        },
-      },
       write: async (payload, revision) => {
-        await Promise.resolve();
         stored = payload;
         storedRevision = revision;
         writes.push(name);
@@ -357,55 +357,75 @@ test('a stale panel closing cannot overwrite a chat creation and deletion', asyn
   const a = panel('A');
   const b = panel('B');
   a.track({ conversations: [conv('new'), ...initial.conversations], activeConversationId: 'new' });
-  a.flush();
-  a.track({ conversations: [conv('new'), conv('keep')], activeConversationId: 'new' });
-  a.flush();
-  b.flush();
-  b.flush(); // another write already queued before the stale read finishes
-  await queue;
+  await a.flush();
+  a.track({ conversations: [conv('new'), keep], activeConversationId: 'new' });
+  await a.flush();
+  const closing = payloadFromInputs({
+    ...initial, messages: keep.messages, mode: keep.mode, roles: DEFAULT_DEBATE_ROLES, providerUrls: {},
+  }, 'untitled')!;
+  assert.equal(closing.conversations, initial.conversations);
+  b.track(closing);
+  assert.equal(await b.flush(), true);
+  assert.equal(await b.flush(), true);
   assert.deepEqual(stored.conversations.map(item => item.id), ['new', 'keep']);
   assert.equal(stored.activeConversationId, 'new');
   assert.deepEqual(writes, ['A', 'A']);
   assert.equal(storedRevision, 2);
-  assert.deepEqual(reloads, ['B']);
+  assert.equal(b.peek(), closing);
+
+  b.track(stored);
+  b.enable(storedRevision);
   assert.equal(b.peek(), stored);
 
   b.track({ conversations: [conv('next'), ...stored.conversations], activeConversationId: 'next' });
-  b.flush();
-  await queue;
+  await b.flush();
   assert.equal(storedRevision, 3);
   assert.equal(stored.activeConversationId, 'next');
 });
 
 test('a failed save keeps its revision for retry and an unchanged close does not advance it', async () => {
   let revision = 7;
-  let queue = Promise.resolve();
   const attempts: number[] = [];
   const saver = createConversationPersister({
-    history: {
-      lock: commit => queue = queue.catch(() => {}).then(commit),
-      readRevision: async () => revision,
-      onStale: () => assert.fail('failed writes must not advance the panel revision'),
-    },
     write: async (_, nextRevision) => {
-      attempts.push(nextRevision!);
+      attempts.push(nextRevision);
       if (attempts.length === 1) throw new Error('quota');
-      revision = nextRevision!;
+      revision = nextRevision;
     },
   });
   saver.track({ conversations: [conv('A')], activeConversationId: 'A' });
   saver.enable(revision);
-  saver.flush();
-  await queue;
+  assert.equal(await saver.flush(), true);
   assert.deepEqual(attempts, []);
   saver.track({ conversations: [conv('B')], activeConversationId: 'B' });
-  saver.flush();
-  await assert.rejects(queue, /quota/);
-  saver.flush();
-  await queue;
-  saver.flush();
-  await queue;
+  assert.equal(await saver.flush(), false);
+  assert.equal(await saver.flush(), true);
+  assert.equal(await saver.flush(), true);
   assert.deepEqual(attempts, [8, 8]);
+  assert.equal(revision, 8);
+});
+
+test('an active ID or pending switch change saves once, even with another flush before completion', async () => {
+  const conversations = [conv('A'), conv('B')];
+  const writes: [string, string | null, number][] = [];
+  const panel = createConversationPersister({
+    write: async (payload, revision) => {
+      writes.push([payload.activeConversationId, payload.pendingConversationSwitch ?? null, revision]);
+    },
+  });
+  panel.track({ conversations, activeConversationId: 'A', pendingConversationSwitch: null });
+  panel.enable();
+  panel.track({ conversations, activeConversationId: 'B' });
+  const saving = panel.flush();
+  assert.deepEqual(writes, [['B', null, 1]]);
+  await Promise.all([saving, panel.flush()]);
+  panel.track({ conversations, activeConversationId: 'B', pendingConversationSwitch: 'B' });
+  await panel.flush();
+  panel.track({ conversations, activeConversationId: 'B' });
+  await panel.flush();
+  panel.track({ conversations, activeConversationId: 'B', pendingConversationSwitch: null });
+  await panel.flush();
+  assert.deepEqual(writes, [['B', null, 1], ['B', 'B', 2], ['B', null, 3]]);
 });
 
 test('a failed switch stays locked through autosave and reopen until navigation succeeds', async () => {
@@ -414,14 +434,9 @@ test('a failed switch stays locked through autosave and reopen until navigation 
   let revision = 0;
   const reopen = () => {
     const saver = createConversationPersister({
-      history: {
-        lock: commit => commit(),
-        readRevision: async () => revision,
-        onStale: () => assert.fail('unexpected conflict'),
-      },
       write: (payload, nextRevision) => {
         stored = toPersistPayload(payload.conversations, payload.activeConversationId, payload.pendingConversationSwitch);
-        revision = nextRevision!;
+        revision = nextRevision;
       },
     });
     saver.track(stored);

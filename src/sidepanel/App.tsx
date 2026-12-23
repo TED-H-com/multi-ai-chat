@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   AIProvider,
   AIConnection,
@@ -215,22 +215,13 @@ export default function App() {
   const persisterRef = useRef<ConversationPersister | null>(null);
   if (!persisterRef.current) {
     persisterRef.current = createConversationPersister({
-      history: {
-        lock: commit => navigator.locks.request('conversation-history', commit),
-        readRevision: async () => (await chrome.storage.local.get('conversationRevision')).conversationRevision,
-        onStale: () => {
-          persistEnabledRef.current = false;
-          setHydrated(false);
-        },
-      },
       write: ({ conversations, activeConversationId, pendingConversationSwitch }, conversationRevision) => chrome.storage.local.set({
         ...toPersistPayload(conversations, activeConversationId, pendingConversationSwitch), conversationRevision,
       }),
       onFailureChange: setSaveFailed,
     });
   }
-  const persistEnabledRef = useRef(false);
-  const skipHydratePersistRef = useRef(true);
+  const hydrationRef = useRef<{ revision: unknown; pendingConversationSwitch: string | null } | null>(null);
 
   persistInputsRef.current = {
     conversations,
@@ -273,7 +264,14 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (hydrated || isProcessing) return;
+    if (hydrated) return;
+    // A send or edit can land after the revision read but before the render
+    // that disables input for a reload. Keep saving that local work.
+    if (activeConversationId && (isProcessing || persisterRef.current?.cleanRevision() === undefined)) {
+      setHydrated(true);
+      return;
+    }
+    if (isProcessing) return;
     let cancelled = false;
     let retryTimer: number | undefined;
     let attempt = 0;
@@ -311,6 +309,7 @@ export default function App() {
         standbyProviderRef.current = standby;
         setStandbyProvider(standby);
         setFreeTargets(savedTargets.length ? savedTargets : activeProviders(standby));
+        const refreshing = Boolean(activeConversationIdRef.current);
         conversationRevisionRef.current += 1;
         activeWorkflowIdRef.current = undefined;
         setConversations(initial);
@@ -320,7 +319,7 @@ export default function App() {
         setRoles(nextRoles);
         setMessages(nextMessages);
         setProviderUrls(nextUrls);
-        setReplayProviders(nextMessages.length ? PROVIDERS : []);
+        setReplayProviders(refreshing || nextMessages.length ? PROVIDERS : []);
         persistInputsRef.current = {
           conversations: initial,
           activeConversationId: selected.id,
@@ -331,10 +330,7 @@ export default function App() {
         };
         const pendingConversationSwitch = stored.pendingConversationSwitch === selected.id ? selected.id : null;
         setSessionState(pendingConversationSwitch ? 'failed' : 'idle');
-        persisterRef.current?.track({ conversations: initial, activeConversationId: selected.id, pendingConversationSwitch });
-        persisterRef.current?.enable(stored.conversationRevision);
-        persistEnabledRef.current = true;
-        skipHydratePersistRef.current = true;
+        hydrationRef.current = { revision: stored.conversationRevision, pendingConversationSwitch };
         setHydrated(true);
       });
     };
@@ -343,7 +339,7 @@ export default function App() {
       cancelled = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [hydrated, isProcessing]);
+  }, [activeConversationId, hydrated, isProcessing]);
 
   useEffect(() => startWorkerConnection(chrome.runtime), []);
 
@@ -503,7 +499,8 @@ export default function App() {
     if (isProcessing) setTraceOpen(true);
   }, [isProcessing]);
 
-  useEffect(() => {
+  // Track each committed render before focus or pagehide can observe it.
+  useLayoutEffect(() => {
     if (!hydrated || !activeConversationId) return;
     const next = commitActiveConversation(conversations, {
       id: activeConversationId,
@@ -521,9 +518,12 @@ export default function App() {
       roles,
       providerUrls,
     };
-    persisterRef.current?.track({ conversations: next, activeConversationId });
-    if (skipHydratePersistRef.current) {
-      skipHydratePersistRef.current = false;
+    const hydration = hydrationRef.current;
+    persisterRef.current?.track({ conversations: next, activeConversationId, pendingConversationSwitch: hydration?.pendingConversationSwitch });
+    if (hydration) {
+      // Title and role repairs made while loading belong to the clean snapshot.
+      persisterRef.current?.enable(hydration.revision);
+      hydrationRef.current = null;
       return;
     }
     persisterRef.current?.debounce();
@@ -531,10 +531,6 @@ export default function App() {
 
   useEffect(() => {
     const flush = () => {
-      if (!persistEnabledRef.current) return;
-      const payload = payloadFromInputs(persistInputsRef.current, t('session.untitled'));
-      if (!payload) return;
-      persisterRef.current?.track(payload);
       persisterRef.current?.flush();
     };
     // Closing a panel destroys its document without a React unmount. Flush the
@@ -669,6 +665,34 @@ export default function App() {
   };
 
   const [sessionState, setSessionState] = useState<'idle' | 'switching' | 'failed'>('idle');
+  useLayoutEffect(() => {
+    if (!hydrated || isProcessing || sessionState === 'switching') return;
+    let cancelled = false;
+    const refresh = async () => {
+      const revision = persisterRef.current?.cleanRevision();
+      if (revision === undefined) return;
+      const turn = conversationRevisionRef.current;
+      try {
+        const stored = await chrome.storage.local.get('conversationRevision');
+        // A turn, switch or edit may have started while the read was pending.
+        if (cancelled || conversationRevisionRef.current !== turn || persisterRef.current?.cleanRevision() !== revision) return;
+        if ((stored.conversationRevision ?? 0) !== revision) setHydrated(false);
+      } catch {
+        // Keep the current history and try again on the next focus.
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [hydrated, isProcessing, sessionState]);
+
   const switchProviderSessions = async (urls: Partial<Record<AIProvider, string>>) => {
     const revision = conversationRevisionRef.current;
     const current = persistInputsRef.current;
@@ -925,7 +949,7 @@ export default function App() {
           <button type="button" onClick={() => setIsSettingsOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-300 text-xl leading-none text-slate-700 hover:bg-slate-100" title={t('app.settings')} aria-label={t('app.settings')}>⚙</button>
         </div>
         {sessionState === 'failed' && <p role="alert" className="mt-2 text-xs text-red-700">
-          {t('connection.restore_failed')} <button type="button" className="underline" onClick={() => void switchProviderSessions(providerUrls)}>{t('recovery.retry')}</button>
+          {t('connection.restore_failed')} <button type="button" disabled={!hydrated} className="underline" onClick={() => void switchProviderSessions(providerUrls)}>{t('recovery.retry')}</button>
         </p>}
         {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
           {t('session.save_failed')} <button type="button" className="underline" onClick={() => persisterRef.current?.flush()}>{t('recovery.retry')}</button>
@@ -1072,11 +1096,11 @@ export default function App() {
               {conversations.length === 0 && <p className="p-3 text-xs text-slate-500">{t('session.empty')}</p>}
               {conversations.map((conversation) => (
                 <div key={conversation.id} className="flex items-center gap-1">
-                  <button type="button" disabled={isProcessing} onClick={() => { selectConversation(conversation); setDeleteTargetId(conversation.id); }} className={`min-w-0 flex-1 rounded-lg px-3 py-2 text-left ${conversation.id === activeConversationId ? 'bg-sky-50 text-sky-900' : 'text-slate-700 hover:bg-slate-50'}`}>
+                  <button type="button" disabled={!hydrated || isProcessing} onClick={() => { selectConversation(conversation); setDeleteTargetId(conversation.id); }} className={`min-w-0 flex-1 rounded-lg px-3 py-2 text-left ${conversation.id === activeConversationId ? 'bg-sky-50 text-sky-900' : 'text-slate-700 hover:bg-slate-50'}`}>
                     <span className="block truncate text-xs font-medium">{conversation.title || t('session.untitled')}</span>
                     <span className="mt-0.5 block text-[11px] text-slate-400">{new Date(conversation.updatedAt || conversation.createdAt).toLocaleString()}</span>
                   </button>
-                  {deleteTargetId === conversation.id && <button type="button" disabled={isProcessing} onClick={() => deleteConversation(conversation.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-300 bg-red-50 text-sm font-bold text-red-700 hover:bg-red-100 disabled:opacity-40" title={t('session.delete')} aria-label={t('session.delete')}>✕</button>}
+                  {deleteTargetId === conversation.id && <button type="button" disabled={!hydrated || isProcessing} onClick={() => deleteConversation(conversation.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-300 bg-red-50 text-sm font-bold text-red-700 hover:bg-red-100 disabled:opacity-40" title={t('session.delete')} aria-label={t('session.delete')}>✕</button>}
                 </div>
               ))}
             </div>

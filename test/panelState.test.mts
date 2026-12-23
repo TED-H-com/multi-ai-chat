@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import vm from 'node:vm';
+import ts from 'typescript-legacy';
+import type { Conversation } from '../src/shared/types.ts';
+import { t } from '../src/shared/i18n.ts';
+import { ALL_PROVIDERS } from '../src/shared/providerSelection.ts';
 import { mergeProviderUrls } from '../src/sidepanel/providerUrls.ts';
 
 test('a delayed URL snapshot skips just the provider replaced since the request', () => {
@@ -48,4 +56,248 @@ test('captured provider threads replace the old URLs even with account or projec
   };
   const saved = Object.fromEntries(Object.entries(next).map(([key, value]) => [key, value.replace('next', 'old')]));
   assert.deepEqual(mergeProviderUrls(saved, next, {}, {}), next);
+});
+
+const appFile = new URL('../src/sidepanel/App.tsx', import.meta.url);
+const appCode = ts.transpileModule(readFileSync(appFile, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+}).outputText;
+
+function chat(id: string): Conversation {
+  return {
+    id, title: id, mode: 'free', createdAt: 1, updatedAt: 1,
+    messages: [{ id: 'q', role: 'user', content: id, timestamp: 1 }],
+  };
+}
+
+// Drive App's real event handlers and effects without mounting the child components.
+function mountPanel(selected = chat('local')) {
+  const window = new EventTarget();
+  const document = Object.assign(new EventTarget(), { documentElement: {}, visibilityState: 'visible' });
+  const stored = {
+    conversations: [selected, chat('deleted')], activeConversationId: selected.id,
+    conversationRevision: 4, pendingConversationSwitch: null as string | null,
+  };
+  const reads: string[] = [];
+  const writes: (typeof stored)[] = [];
+  const local = {
+    get(keys: string | string[], callback: (value: typeof stored) => void) {
+      reads.push(Array.isArray(keys) ? 'history' : keys);
+      if (Array.isArray(keys)) return callback(structuredClone(stored));
+      return Promise.resolve({ conversationRevision: stored.conversationRevision });
+    },
+    async set(payload: typeof stored) {
+      writes.push(payload);
+      Object.assign(stored, payload);
+    },
+  };
+  let receive!: (message: object) => void;
+  const sent: any[] = [];
+  const runtime = {
+    onMessage: { addListener(fn: typeof receive) { receive = fn; }, removeListener() {} },
+    async sendMessage(message: any) {
+      if (message.action === 'SEND_MESSAGE') sent.push(message.payload);
+      if (message.action === 'RESET_PROVIDER_SESSIONS') return new Promise(() => {});
+      return { ok: true };
+    },
+  };
+
+  const slots: any[] = [];
+  let cursor = 0;
+  const effects: (() => void)[] = [];
+  function effect(run: () => unknown, deps: unknown[]) {
+    const i = cursor++;
+    if (slots[i] && deps.every((dep, index) => Object.is(dep, slots[i].deps[index]))) return;
+    effects.push(() => {
+      slots[i]?.cleanup?.();
+      slots[i] = { deps, cleanup: run() };
+    });
+  }
+  const ui: Record<string, any> = {};
+  const react = {
+    useRef(initial: unknown) { return slots[cursor++] ??= { current: initial }; },
+    useState(initial: unknown) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
+      return [slots[i], (value: unknown) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
+    },
+    useEffect: effect, useLayoutEffect: effect, useCallback: (fn: unknown) => fn,
+    createElement(type: string, props: { title?: string } | null, label: unknown) {
+      if (type === 'span') return label;
+      if (type === 'button' && typeof label === 'string') ui[label] = props;
+      if (type === 'button' && props?.title) ui[props.title] = props;
+      if (type === 'InputBar' || type === 'ModeSelector' || type === 'ChatArea') ui[type] = props;
+    },
+  };
+  const require = createRequire(appFile);
+  const load = (id: string) => {
+    if (id === 'react') return react;
+    if (id.startsWith('./components/')) return id.split('/').at(-1);
+    if (id === '../shared/theme') return { applyTheme() {}, watchSystemTheme() {} };
+    if (id === '../shared/hackmd') return {};
+    if (id === './workerConnection') return { startWorkerConnection() {} };
+    if (id === '../shared/conversationContinuity') return { buildConversationReplayContext: (_: unknown, options: unknown) => options };
+    return require(id + '.ts');
+  };
+  const exports: any = {};
+  vm.runInNewContext(`(function(require, exports) {${appCode}\n})`, {
+    window, document, crypto, chrome: { storage: { local }, runtime },
+  })(load, exports);
+  const render = () => {
+    cursor = 0;
+    exports.default();
+    for (const run of effects.splice(0)) run();
+  };
+  render();
+  window.dispatchEvent(new Event('focus')); // storage loaded, waiting for the hydrated render
+  render();
+  receive({ action: 'CONNECTIONS_UPDATE', payload: Object.fromEntries(ALL_PROVIDERS.map(provider => [provider, { provider, status: 'connected' }])) });
+  render();
+  assert.deepEqual(reads, ['history']);
+  reads.length = 0;
+  return {
+    stored, reads, writes, ui, sent, receive, render,
+    focus: () => window.dispatchEvent(new Event('focus')),
+    visibility(state: string) {
+      document.visibilityState = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    close: () => window.dispatchEvent(new Event('pagehide')),
+  };
+}
+
+test('pagehide sends the streaming turn to storage synchronously without reading history', () => {
+  const panel = mountPanel();
+  panel.ui.InputBar.onSend('next question');
+  panel.render();
+  panel.receive({ action: 'RESPONSE_CHUNK', workflowId: panel.sent[0].workflowId, provider: 'claude', requestId: 'r', payload: 'partial' });
+  panel.render();
+  panel.close();
+  assert.equal(panel.writes.length, 1);
+  assert.equal(panel.writes[0].conversationRevision, 5);
+  assert.equal(panel.writes[0].conversations[0].messages.at(-1)?.content, 'partial');
+  assert.deepEqual(panel.reads, []);
+});
+
+test('pagehide leaves an untouched panel clean even when hydration repaired roles and title', async () => {
+  const panel = mountPanel({ ...chat('old'), mode: 'debate', title: 'Old title' });
+  panel.stored.conversations = [chat('new'), chat('old')];
+  panel.stored.activeConversationId = 'new';
+  panel.stored.conversationRevision++;
+  panel.close();
+  await setImmediate();
+  assert.deepEqual(panel.reads, []);
+  assert.deepEqual(panel.writes, []);
+  assert.equal(panel.stored.activeConversationId, 'new');
+});
+
+test('focus and visible refresh only changed history and require provider replay', async () => {
+  const panel = mountPanel({ ...chat('empty'), messages: [], title: t('session.untitled') });
+  panel.ui.ModeSelector.onModeChange('free');
+  panel.render();
+  panel.visibility('hidden');
+  panel.focus();
+  await setImmediate();
+  panel.render();
+  assert.deepEqual(panel.reads, ['conversationRevision']);
+  panel.stored.conversations = [chat('foreign')];
+  panel.stored.activeConversationId = 'foreign';
+  panel.stored.pendingConversationSwitch = 'foreign';
+  panel.stored.conversationRevision++;
+  panel.visibility('visible');
+  await setImmediate();
+  panel.render();
+  panel.render();
+  assert.deepEqual(panel.reads, ['conversationRevision', 'conversationRevision', 'history']);
+  assert.equal(panel.ui.ChatArea.messages[0].content, 'foreign');
+  assert.equal(panel.ui.InputBar.disabled, true);
+  panel.ui[t('app.menu')].onClick();
+  panel.render();
+  panel.ui.foreign.onClick();
+  panel.render();
+  assert.equal(panel.ui[t('session.delete')].disabled, false);
+  panel.stored.pendingConversationSwitch = null;
+  panel.stored.conversationRevision++;
+  panel.focus();
+  await setImmediate();
+  panel.render();
+  // The old drawer and failed-switch retry are still visible during reload.
+  assert.equal(panel.ui.foreign.disabled, true);
+  assert.equal(panel.ui[t('session.delete')].disabled, true);
+  assert.equal(panel.ui[t('recovery.retry')].disabled, true);
+  panel.render();
+  assert.deepEqual(panel.reads.slice(3), ['conversationRevision', 'history']);
+  assert.equal(panel.ui.InputBar.disabled, false);
+  assert.equal(panel.ui.foreign.disabled, false);
+  assert.equal(panel.writes.length, 0);
+  panel.ui.InputBar.onSend('follow up');
+  assert.equal(panel.sent[0].sessionId, 'foreign');
+  assert.equal(panel.sent[0].context.includeAssistant, true);
+});
+
+test('focus skips dirty history and a session switch in flight', async () => {
+  const dirty = mountPanel();
+  dirty.stored.conversationRevision++;
+  dirty.focus();
+  dirty.ui.ModeSelector.onModeChange('debate');
+  await setImmediate();
+  dirty.render();
+  dirty.focus();
+  assert.deepEqual(dirty.reads, ['conversationRevision']);
+  dirty.close();
+  assert.equal(dirty.writes.length, 1);
+  assert.equal(dirty.writes[0].conversations[0].mode, 'debate');
+
+  const switching = mountPanel();
+  switching.ui[t('app.new')].onClick();
+  switching.render();
+  await setImmediate();
+  switching.focus();
+  assert.deepEqual(switching.reads, []);
+});
+
+test('a send accepted before the refresh render cancels the reload', async () => {
+  const panel = mountPanel();
+  panel.stored.conversationRevision++;
+  panel.focus();
+  await setImmediate();
+  assert.equal(panel.ui.InputBar.disabled, false);
+  panel.ui.InputBar.onSend('last moment');
+  panel.render();
+  panel.render();
+  panel.close();
+  assert.deepEqual(panel.reads, ['conversationRevision']);
+  assert.equal(panel.stored.conversations[0].messages.at(-1)?.content, 'last moment');
+});
+
+test('a turn started during a focus read survives a foreign revision and saves on close', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const panel = mountPanel();
+  panel.stored.conversationRevision = 9;
+  panel.focus();
+  panel.ui.InputBar.onSend('keep this turn');
+  panel.render();
+  await setImmediate();
+  panel.render();
+  context.mock.timers.tick(350);
+  await setImmediate();
+  assert.deepEqual(panel.reads, ['conversationRevision']);
+  assert.equal(panel.writes.length, 1);
+  assert.equal(panel.stored.conversations[0].messages.at(-1)?.content, 'keep this turn');
+  assert.equal(panel.stored.conversationRevision, 5);
+
+  // Clean after autosave but still processing. A second foreign write must
+  // not replace the local turn before the provider's final response arrives.
+  panel.stored.conversationRevision++;
+  panel.focus();
+  await setImmediate();
+  panel.render();
+  assert.deepEqual(panel.reads, ['conversationRevision']);
+  panel.receive({ action: 'RESPONSE_DONE', workflowId: panel.sent[0].workflowId, provider: 'claude', requestId: 'r', payload: 'answer' });
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...panel.sent[0], done: true } });
+  panel.render();
+  panel.close();
+  assert.equal(panel.writes.length, 2);
+  assert.equal(panel.stored.conversations[0].messages.at(-1)?.content, 'answer');
+  assert.equal(panel.stored.conversationRevision, 6);
 });
