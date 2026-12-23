@@ -60,6 +60,7 @@ import {
   shouldClearStepRecovery,
 } from './stepRecoveryMessages';
 import { interruptResponses, shouldInterruptResponses, updateResponse } from './responseMessages';
+import { mergeProviderUrls, type ProviderTabVersions } from './providerUrls';
 import ConnectionBar from './components/ConnectionBar';
 import ModeSelector from './components/ModeSelector';
 import RoleConfig from './components/RoleConfig';
@@ -180,6 +181,7 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState('');
   const [providerUrls, setProviderUrls] = useState<Partial<Record<AIProvider, string>>>({});
+  const providerTabVersionsRef = useRef<ProviderTabVersions>({});
   const [contextNeedsReplay, setContextNeedsReplay] = useState(false);
   const [conversationDrawerOpen, setConversationDrawerOpen] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(true);
@@ -434,11 +436,13 @@ export default function App() {
             setIsProcessing(false);
             if (!status.cancelled) {
               const revision = conversationRevisionRef.current;
+              const requested = providerTabVersionsRef.current;
               chrome.runtime.sendMessage({ action: 'GET_PROVIDER_URLS' })
                 // 背景只回這輪用過的 provider，要疊加而不是覆蓋，否則同一個對話先前記過的網址會掉
                 .then((urls) => {
                   if (conversationRevisionRef.current !== revision || activeConversationIdRef.current !== status.sessionId) return;
-                  setProviderUrls((current) => ({ ...current, ...(urls as Partial<Record<AIProvider, string>>) }));
+                  const latest = providerTabVersionsRef.current;
+                  setProviderUrls(current => mergeProviderUrls(current, urls, requested, latest));
                 })
                 .catch(() => {});
             }
@@ -828,6 +832,8 @@ export default function App() {
     const response = await chrome.runtime.sendMessage({ action: 'OPEN_LOGIN', provider, payload: { fresh } }) as { ok?: boolean; error?: string } | undefined;
     if (!response?.ok) throw new Error(response?.error ?? provider);
     if (fresh && revision === conversationRevisionRef.current) {
+      const versions = providerTabVersionsRef.current;
+      providerTabVersionsRef.current = { ...versions, [provider]: (versions[provider] ?? 0) + 1 };
       setContextNeedsReplay(true);
       setProviderUrls(current => {
         const next = { ...current };
