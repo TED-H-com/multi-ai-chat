@@ -1158,3 +1158,45 @@ test('a partially applied native edit becomes an existing draft without a second
   await app.advance(20000);
   assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
 });
+
+function contentAt(t: TestContext, href: string) {
+  const contexts = t.mock.method(vm, 'createContext');
+  const app = content(t, { single: true });
+  const page = contexts.mock.calls[0].result!;
+  contexts.mock.restore();
+  const location = { href };
+  page.location = page.window.location = location;
+  return { app, location };
+}
+
+test('the completed request keeps its own URL after switching chats in the same page', async t => {
+  const { app, location } = contentAt(t, 'https://grok.com/');
+  await app.send();
+  await app.advance(800);
+  app.accepted();
+  const thread = 'https://grok.com/c/original';
+  location.href = thread;
+  app.answer('original answer');
+  await app.advance(15000);
+  assert.equal(app.done()[0]?.payload, 'original answer');
+
+  location.href = 'https://grok.com/c/unrelated';
+  const snapshot = await app.queryRequest();
+  assert.equal(snapshot.state, 'response_complete');
+  assert.equal(snapshot.response, 'original answer');
+  assert.equal(snapshot.url, thread);
+  assert.equal((await app.queryRequest('other')).url, undefined);
+});
+
+test('a live request reports its current URL and a failed request supplies no link', async t => {
+  const { app, location } = contentAt(t, 'https://grok.com/c/active');
+  await app.send();
+  await app.advance(800);
+  const live = await app.queryRequest();
+  assert.equal(live.state, 'submission_pending');
+  assert.equal(live.url, location.href);
+  await app.advance(15000);
+  const failed = await app.queryRequest();
+  assert.equal(failed.state, 'uncertain_submission');
+  assert.equal(failed.url, undefined);
+});

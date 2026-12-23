@@ -108,6 +108,7 @@ interface CompletedContentRequest {
   requestId: string;
   workflowId: string;
   text: string;
+  url?: string;
   completedAt: number;
 }
 
@@ -882,7 +883,7 @@ export function createContentScript(config: ContentScriptConfig): void {
     const requestId = activeRequestId;
     const workflowId = activeWorkflowId;
     if (requestId && workflowId) {
-      recentCompletedRequest = { requestId, workflowId, text, completedAt: Date.now() };
+      recentCompletedRequest = { requestId, workflowId, text, url: window.location?.href, completedAt: Date.now() };
       reportRequestState('response_complete', 'submitted');
     }
     resetResponseState();
@@ -1098,13 +1099,13 @@ export function createContentScript(config: ContentScriptConfig): void {
       if (waitingForResponse && requestId === activeRequestId && workflowId === activeWorkflowId) {
         const state: ProviderRequestState = lastReportedRequestState ?? (lastResponseText ? 'generating'
           : sendDispatched ? 'submission_pending' : 'prompt_inserting');
-        sendResponse({ state, submission: submissionEvidenceForState(state) });
+        sendResponse({ state, submission: submissionEvidenceForState(state), url: window.location?.href });
         return true;
       }
       if (recentCompletedRequest
         && recentCompletedRequest.requestId === requestId
         && recentCompletedRequest.workflowId === workflowId) {
-        sendResponse({ state: 'response_complete', submission: 'submitted', response: recentCompletedRequest.text });
+        sendResponse({ state: 'response_complete', submission: 'submitted', response: recentCompletedRequest.text, url: recentCompletedRequest.url });
         return true;
       }
       if (failedRequestTombstone

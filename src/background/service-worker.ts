@@ -1796,12 +1796,10 @@ async function reconcileSavedRequest(): Promise<void> {
   waiter.documentId = documentId;
   waiter.deliveryAccepted = true;
   waiter.releaseDelivery();
-  // Read between binding and querying the document. It may have changed threads since completing.
+  // The same document can show another thread by the time we query it.
   const saved = checkpoint.providerUrls?.[current.provider];
   const hasThread = saved?.requestId === current.requestId && /\/(?:c|chat|app|prompt)\/[^/]+/.test(new URL(saved.url).pathname);
-  const tabUrl = hasThread ? undefined : await chrome.tabs.get(connection.tabId).then(tab => tab?.url, () => undefined);
-  checkAborted(checkpoint.workflowId);
-  let snapshot: { state?: unknown; submission?: unknown; response?: unknown } | undefined;
+  let snapshot: { state?: unknown; submission?: unknown; response?: unknown; url?: unknown } | undefined;
   try {
     snapshot = await deliverToTab(current.provider, connection.tabId, {
       action: 'QUERY_PROVIDER_REQUEST_STATE',
@@ -1826,9 +1824,10 @@ async function reconcileSavedRequest(): Promise<void> {
   waiter.submission = preserveStrongestSubmissionEvidence(
     waiter.submission, preserveStrongestSubmissionEvidence(observedSubmission, submissionEvidenceForState(state)),
   );
-  if (tabUrl && getProviderFromUrl(tabUrl) === current.provider && submissionEvidenceForState(state) === 'submitted'
+  if (!hasThread && typeof snapshot?.url === 'string' && getProviderFromUrl(snapshot.url) === current.provider
+    && submissionEvidenceForState(state) === 'submitted'
     && activeCheckpoint?.providerUrls?.[current.provider] === saved) {
-    recordProviderUrl(current.provider, current.requestId, tabUrl);
+    recordProviderUrl(current.provider, current.requestId, snapshot.url);
   }
   if (!idleRefusal) await checkpointProviderState(current.requestId, state, waiter.submission, documentId);
   checkAborted(checkpoint.workflowId);

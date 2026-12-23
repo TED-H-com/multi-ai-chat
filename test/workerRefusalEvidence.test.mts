@@ -261,3 +261,48 @@ test('a Strict draft decision cannot become an automatic insertion retry on rest
   assert.equal(decision.retryAllowed, true);
   assert.equal(checkpoint(app).failures.length, 1);
 });
+
+const entry = 'https://chatgpt.com/';
+const original = 'https://chatgpt.com/c/original';
+const unrelated = 'https://chatgpt.com/c/unrelated';
+
+for (const { name, saved, url, expected } of [
+  { name: 'an entry URL and an older script cannot identify another thread', saved: entry },
+  { name: 'the completion URL identifies the original thread after a chat switch', saved: entry, url: original, expected: original },
+  { name: 'a missing completion URL leaves a missing link', saved: undefined },
+  { name: 'an already recorded thread wins over a different snapshot URL', saved: original, url: unrelated, expected: original },
+  { name: 'a foreign snapshot host cannot supply a thread', url: 'https://chatgpt.com.example.org/c/wrong' },
+]) {
+  test(`restored answer links: ${name}`, async t => {
+    const first = await startDebate(t);
+    const request = first.sent[0];
+    if (saved) {
+      if (saved !== entry) {
+        first.updateTab(request.tabId, { status: 'loading', url: saved });
+        first.updateTab(request.tabId, { status: 'complete' });
+      }
+      first.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
+        state: 'submission_accepted', submission: 'submitted',
+      } }, { tab: { id: request.tabId, url: saved } });
+      await waitUntil(() => checkpoint(first).providerUrls?.chatgpt?.url === saved, 'saved acceptance');
+    }
+
+    first.close();
+    const resumeSnapshot = {
+      state: 'response_complete', submission: 'submitted', response: 'original answer', ...(url ? { url } : {}),
+    } as const;
+    const app = worker(first.local, true, {}, [], { session: first.session, resumeSnapshot });
+    t.after(app.close);
+    await app.ready;
+    app.updateTab(request.tabId, { status: 'loading', url: unrelated });
+    app.updateTab(request.tabId, { status: 'complete' });
+    assert.equal(app.documentId(request.tabId), request.documentId);
+    await app.command(reconnect);
+    await waitUntil(() => !checkpoint(app), 'debate completion');
+    assert.ok(app.broadcasts.some(message => message.requestId === request.requestId && message.payload === 'original answer'));
+    assert.equal(app.sent.some(message => message.provider === 'chatgpt'), false);
+    const link = (await app.command({ action: 'GET_PROVIDER_URLS' })).chatgpt;
+    assert.notEqual(link, unrelated);
+    if (expected || !saved) assert.equal(link, expected);
+  });
+}

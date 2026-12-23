@@ -72,10 +72,11 @@ test('a completed contribution retains its link when the next provider resumes a
   first.updateTab(request.tabId, { url: thread });
   first.complete(request);
   await waitUntil(() => first.sent.length === 2, 'second Debate turn');
-  const app = worker(first.local, true, {}, ['chatgpt'], { session: first.session, resumeSnapshot: completed });
+  const resumeSnapshot = { ...completed, url: 'https://claude.ai/chat/opposition' };
+  const app = worker(first.local, true, {}, ['chatgpt'], { session: first.session, resumeSnapshot });
   t.after(app.close);
   await app.ready;
-  const secondUrl = 'https://claude.ai/chat/opposition';
+  const secondUrl = resumeSnapshot.url;
   app.updateTab(first.sent[1].tabId, { url: secondUrl });
   await app.command(reconnect);
   await waitUntil(() => !checkpoint(app), 'Debate completion');
@@ -90,7 +91,8 @@ for (const snapshot of [completed, { state: 'generating', submission: 'submitted
     const first = worker({}, false);
     t.after(first.close);
     const request = await startDebate(first);
-    const app = worker(first.local, false, {}, [], { session: first.session, resumeSnapshot: snapshot });
+    const resumeSnapshot = { ...snapshot, url: thread };
+    const app = worker(first.local, false, {}, [], { session: first.session, resumeSnapshot });
     t.after(app.close);
     await app.ready;
     app.updateTab(request.tabId, { url: thread });
@@ -145,7 +147,8 @@ test('a document that moved from the entry page to a new thread supplies its lin
   t.after(first.close);
   const request = await startDebate(first);
   await accept(first, 'https://chatgpt.com/');
-  const app = worker(first.local, true, {}, [], { session: first.session, resumeSnapshot: completed });
+  const resumeSnapshot = { ...completed, url: thread };
+  const app = worker(first.local, true, {}, [], { session: first.session, resumeSnapshot });
   t.after(app.close);
   await app.ready;
   app.updateTab(request.tabId, { url: thread });
