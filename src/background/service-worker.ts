@@ -1092,14 +1092,16 @@ async function sendAndWait(
     checkAborted(workflowId);
     const providerError = response.match(/^\[Error:\s*(.+)]$/s);
     if (providerError) {
-      // Only errors exclusive to the steps before Send disprove dispatch.
+      // Some errors can occur on either side of Send. Only a scoped failure
+      // can rule out dispatch for those, and stronger evidence still wins.
       const key = decodeError(providerError[1])?.key;
       const beforeSend = key === 'error.input_not_found' || key === 'error.input_injection_failed'
         || key === 'error.existing_draft' || key === 'error.response_in_progress'
         || key === 'error.send_action_unavailable' || key === 'error.send_action_disabled';
+      const refused = pendingResponse?.providerState === 'recoverable_failure' && pendingResponse.submission === 'not_submitted';
       const evidence = beforeSend && pendingResponse
         ? pendingResponse.submission
-        : preserveStrongestSubmissionEvidence(submission(), 'uncertain');
+        : preserveStrongestSubmissionEvidence(submission(), refused ? 'not_submitted' : 'uncertain');
       throw new ProviderRequestError(provider, workflowId, requestId, new Error(providerError[1]), true, evidence);
     }
     if (!response.trim()) {
