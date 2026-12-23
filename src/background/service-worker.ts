@@ -1389,12 +1389,13 @@ async function notifyInterruptedWorkflow(target?: { clientId?: string; sessionId
   await clearPersistedWorkflow(interruptedWorkflowId);
 }
 
-async function restoreCheckpointedWorkflow(
+async function initializeCheckpointRestore(
   checkpoint: WorkflowCheckpoint,
   target: { clientId: string; sessionId: string },
-): Promise<void> {
-  if (activeWorkflowId || checkpoint.sessionId !== target.sessionId) return;
-  if (!workflowLifecycle.register({ workflowId: checkpoint.workflowId, sessionId: checkpoint.sessionId, clientId: target.clientId })) return;
+): Promise<WorkflowCheckpoint | undefined> {
+  await providerSelectionReady;
+  if (activeWorkflowId || checkpoint.sessionId !== target.sessionId) return undefined;
+  if (!workflowLifecycle.register({ workflowId: checkpoint.workflowId, sessionId: checkpoint.sessionId, clientId: target.clientId })) return undefined;
   activeWorkflowId = checkpoint.workflowId;
   activeSessionId = checkpoint.sessionId;
   activeClientId = target.clientId;
@@ -1407,8 +1408,19 @@ async function restoreCheckpointedWorkflow(
     activeCheckpoint.contributions = activeCheckpoint.contributions.map(item => isMissingWorkflowText(item.text)
       ? { ...item, text: SKIP_RESPONSE, status: 'unavailable' } : item);
   }
+  return activeCheckpoint;
+}
+
+async function restoreCheckpointedWorkflow(
+  checkpoint: WorkflowCheckpoint,
+  target: { clientId: string; sessionId: string },
+): Promise<void> {
+  const restored = await workflowStartGate.run(() => initializeCheckpointRestore(checkpoint, target));
+  if (!restored) return;
   try {
-    await persistCheckpoint(activeCheckpoint);
+    // The saved state is written outside the start gate. A write that fails
+    // here is reported below and releases the workflow like any other failure.
+    await persistCheckpoint(restored);
     checkAborted(checkpoint.workflowId);
     await workflowMarkerGate.run(() => chrome.storage.session.set({
       [ACTIVE_WORKFLOW_STORAGE_KEY]: {
