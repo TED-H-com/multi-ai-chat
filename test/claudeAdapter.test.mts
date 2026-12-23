@@ -1522,15 +1522,21 @@ test('Claude Enter fallback ignores disabled Send controls that are hidden or be
 });
 
 test('Claude keeps the Enter fallback blocked by its disabled Send in an actions-only fieldset of the same form', async (t) => {
-  for (const other of ['none', 'opaque', 'transparent'] as const) {
+  for (const other of ['none', 'opaque', 'transparent', 'aria-hidden', 'inert', 'read-only', 'not editable'] as const) {
     const actionsHoldAnotherEditor = other !== 'none';
     const app = mountClaude(t);
     const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
     const disabledSend = app.el('button', { 'aria-label': 'Send message' });
     disabledSend.disabled = true;
     const otherEditor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
-    // A composer fading out is still laid out, so it still owns its controls.
+    // A composer fading out, hidden from assistive technology or not taking
+    // text is still laid out, so it still owns its controls.
     if (other === 'transparent') otherEditor.style.opacity = '0';
+    if (other === 'aria-hidden') otherEditor.setAttribute('aria-hidden', 'true');
+    if (other === 'inert') otherEditor.setAttribute('inert', '');
+    if (other === 'read-only') otherEditor.setAttribute('aria-readonly', 'true');
+    // ProseMirror marks an editor that stops taking text contenteditable="false".
+    if (other === 'not editable') otherEditor.setAttribute('contenteditable', 'false');
     const actions = actionsHoldAnotherEditor ? [otherEditor, disabledSend] : [disabledSend];
     app.body.replaceChildren(app.el('form', {}, [editor, app.el('fieldset', {}, actions)]));
     app.start();
@@ -1540,7 +1546,7 @@ test('Claude keeps the Enter fallback blocked by its disabled Send in an actions
     assert.equal(disabledSend.clicks, 0);
     if (actionsHoldAnotherEditor) {
       // That fieldset is another editor's composer, so its Send says nothing about this one.
-      assert.equal(enterCount(editor), 1);
+      assert.equal(enterCount(editor), 1, `Send beside a ${other} editor blocked the Enter fallback`);
     } else {
       assert.equal(enterCount(editor), 0);
       assert.match(app.done()[0]?.payload as string, /error\.send_action_unavailable/);

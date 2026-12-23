@@ -14,18 +14,25 @@ function isVisible(element: Element): boolean {
   return opacity === '' || Number(opacity) !== 0;
 }
 
+// The prompt needs a visible composer that accepts text.
 function isUsableClaudeComposer(element: Element): boolean {
-  return isClaudeComposer(element, isVisible);
+  if (!isClaudeComposer(element) || !isVisible(element)) return false;
+  if ((element as HTMLInputElement).readOnly || element.getAttribute('aria-readonly') === 'true') return false;
+  if ((element as HTMLInputElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
+  return !element.closest('[inert], [aria-hidden="true"]');
 }
 
-// The prompt needs a visible editor. Ownership of controls counts every
-// laid-out editor, because a composer fading out still owns its controls.
-function isClaudeComposer(element: Element, visible: (element: Element) => boolean): boolean {
+// Ownership of controls counts every laid-out composer. One that is fading
+// out, hidden from assistive technology or not taking text still owns them,
+// including a ProseMirror editor that is no longer editable.
+function ownsClaudeControls(element: Element): boolean {
+  return isLaidOut(element) && (isClaudeComposer(element) || element.matches('.ProseMirror'));
+}
+
+function isClaudeComposer(element: Element): boolean {
   const editable = element.getAttribute('contenteditable') === 'true'
     || (element as HTMLElement).isContentEditable;
-  if (!editable || !visible(element) || (element as HTMLInputElement).readOnly || element.getAttribute('aria-readonly') === 'true') return false;
-  if ((element as HTMLInputElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
-  if (element.closest('[inert], [aria-hidden="true"]')) return false;
+  if (!editable) return false;
   // Claude's supported composer is ProseMirror. The fieldset fallback covers
   // the normal composer wrapper without accepting an arbitrary page editor.
   return element.matches('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror')
@@ -136,7 +143,7 @@ createContentScript({
   enterSendsWithoutControl: (input) => {
     const fieldset = input.closest('fieldset');
     const editors = Array.from(document.querySelectorAll('.ProseMirror, fieldset div[contenteditable="true"]'))
-      .filter(editor => isClaudeComposer(editor, isLaidOut));
+      .filter(ownsClaudeControls);
     return !Array.from(document.querySelectorAll('button')).some(button => isUnavailable(button)
       && isVisible(button) && !belongsToAnotherEditor(button, input, editors)
       && (hasSendIdentity(button) || (Boolean(fieldset?.contains(button)) && !opensMenu(button))));
