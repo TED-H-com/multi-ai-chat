@@ -54,7 +54,10 @@ function belongsToAnotherFormOrFieldset(element: Element, input: Element): boole
 }
 
 function belongsToAnotherEditor(element: Element, input: Element, editors: readonly Element[]): boolean {
-  if (belongsToAnotherFormOrFieldset(element, input)) return true;
+  // Inside the editor's own form a fieldset can group just the actions. There
+  // only another editor shows that a control belongs to someone else.
+  const form = (element as HTMLButtonElement).form ?? element.closest('form');
+  if (form ? !form.contains(input) : belongsToAnotherFormOrFieldset(element, input)) return true;
   if (editors.length <= 1) return false;
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     if (editors.some(editor => parent.contains(editor))) return !parent.contains(input);

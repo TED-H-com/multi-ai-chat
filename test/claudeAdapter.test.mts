@@ -1495,3 +1495,29 @@ test('Claude Enter fallback ignores disabled Send controls that are hidden or be
     assert.equal(enterCount(editor), 1, `Disabled control (${kind}) falsely blocked Enter fallback`);
   }
 });
+
+test('Claude keeps the Enter fallback blocked by its disabled Send in an actions-only fieldset of the same form', async (t) => {
+  for (const actionsHoldAnotherEditor of [false, true]) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const disabledSend = app.el('button', { 'aria-label': 'Send message' });
+    disabledSend.disabled = true;
+    const actions = actionsHoldAnotherEditor
+      ? [app.el('div', { class: 'ProseMirror', contenteditable: 'true' }), disabledSend]
+      : [disabledSend];
+    app.body.replaceChildren(app.el('form', {}, [editor, app.el('fieldset', {}, actions)]));
+    app.start();
+
+    assert.equal((await app.send('Wait for Send')).ok, true);
+    await app.advance(2000);
+    assert.equal(disabledSend.clicks, 0);
+    if (actionsHoldAnotherEditor) {
+      // That fieldset is another editor's composer, so its Send says nothing about this one.
+      assert.equal(enterCount(editor), 1);
+    } else {
+      assert.equal(enterCount(editor), 0);
+      assert.match(app.done()[0]?.payload as string, /error\.send_action_unavailable/);
+      assert.equal((await app.queryState()).submission, 'not_submitted');
+    }
+  }
+});
