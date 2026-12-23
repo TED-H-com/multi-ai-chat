@@ -147,3 +147,65 @@ test('a delayed restore rollback keeps the replacement workflow active', async (
   assert.equal((app.local.multiAiWorkflowCheckpoint as any).workflowId, workflowId);
   await completeRemaining(app, running);
 });
+
+for (const pause of ['completion broadcast', 'marker cleanup']) {
+  test(`a panel reconnecting during ${pause} stays idle`, async (t) => {
+    const app = worker();
+    t.after(app.close);
+    await app.ready;
+    let release: (() => void) | undefined;
+    const hold = () => new Promise<void>(resolve => { release = resolve; });
+    if (pause === 'marker cleanup') {
+      app.holdSessionGets(hold);
+    } else {
+      app.holdBroadcasts(message => {
+        if (message.action === 'WORKFLOW_STATUS' && message.payload.done && !message.payload.cancelled) return hold();
+      });
+    }
+    const workflowId = crypto.randomUUID();
+    const running = app.send('debate', undefined, { workflowId });
+    await waitUntil(() => !!release, pause);
+    assert.equal(app.sent.length, 4);
+    assert.equal(app.broadcasts.some(m => m.action === 'WORKFLOW_STATUS' && m.payload.done), pause === 'marker cleanup');
+    const before = app.broadcasts.length;
+    for (const clientId of ['client', 'reopened']) {
+      await app.command({ action: 'GET_CONNECTIONS', payload: { sessionId: 'session', clientId } });
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    const replay = app.broadcasts.slice(before).filter(m => m.action === 'WORKFLOW_STATUS' || m.action === 'ROLE_ASSIGNMENT');
+    assert.deepEqual(replay.map(m => m.action), []);
+    const cancel = await app.command({ action: 'CANCEL_WORKFLOW', payload: { workflowId, sessionId: 'session', clientId: 'reopened' } });
+    assert.equal(cancel.ok, false);
+    release!();
+    await running;
+    const done = app.broadcasts.filter(m => m.action === 'WORKFLOW_STATUS' && m.payload.done);
+    assert.deepEqual(done.map(m => m.payload.clientId), ['client']);
+    assert.equal(app.session.multiAiActiveWorkflow, undefined);
+  });
+}
+
+test('a panel handoff paused until completion cannot replay its saved running status', async (t) => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  const running = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 1, 'Free request');
+  let releaseHandoff: (() => void) | undefined;
+  let releaseCleanup: (() => void) | undefined;
+  app.holdBroadcasts(message => {
+    if (message.action === 'WORKFLOW_STATUS' && message.payload.cancelled && message.payload.clientId === 'client') {
+      return new Promise<void>(resolve => { releaseHandoff = resolve; });
+    }
+  });
+  app.holdSessionGets(() => new Promise<void>(resolve => { releaseCleanup = resolve; }));
+  await app.command({ action: 'GET_CONNECTIONS', payload: { sessionId: 'session', clientId: 'reopened' } });
+  await waitUntil(() => !!releaseHandoff, 'handoff to the new panel');
+  app.complete(app.sent[0]);
+  await waitUntil(() => !!releaseCleanup, 'completion cleanup');
+  releaseHandoff!();
+  await new Promise(resolve => setImmediate(resolve));
+  const statuses = app.broadcasts.filter(m => m.action === 'WORKFLOW_STATUS' && m.payload.clientId === 'reopened');
+  assert.deepEqual(statuses.map(m => m.payload.done), [true]);
+  releaseCleanup!();
+  await running;
+});

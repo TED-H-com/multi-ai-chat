@@ -1102,7 +1102,7 @@ async function verifyBoundWaiterDocuments(provider: AIProvider, tabId: number, e
 }
 
 async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void> {
-  if (!targetWorkflowId) return;
+  if (!targetWorkflowId || !workflowLifecycle.current(targetWorkflowId)) return;
   const targetSessionId = activeWorkflowId === targetWorkflowId ? activeSessionId : undefined;
   const targetClientId = activeWorkflowId === targetWorkflowId ? activeClientId : undefined;
   if (activeWorkflowId === targetWorkflowId) workflowAborted = true;
@@ -1113,6 +1113,7 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
   const recovering = pendingRecovery?.workflowId === targetWorkflowId ? pendingRecovery : undefined;
   for (const { requestId } of activeRequests) rejectResponseWaiter(requestId, abortError);
   stepRecovery.cancel(targetWorkflowId, abortError);
+  workflowLifecycle.finish(targetWorkflowId);
   await Promise.all(activeRequests.map(({ provider, requestId, workflowId, tabId }) => (
     resetProviderRequest(provider, requestId, workflowId, tabId)
   )));
@@ -1165,6 +1166,9 @@ async function executeWorkflow(params: SendParams): Promise<void> {
     stepRecovery.cancel(workflowId);
     const completionClientId = activeWorkflowId === workflowId ? activeClientId : params.clientId;
     const cancelled = workflowAborted || activeWorkflowId !== workflowId;
+    // Close panel ownership before broadcasting, but keep the active ID until
+    // cleanup so a reconnect cannot restore the still-persisted checkpoint.
+    workflowLifecycle.finish(workflowId);
     await sendWorkflowStatus({ key: '', done: true, cancelled }, workflowId, params.sessionId, completionClientId);
     await clearPersistedWorkflow(workflowId);
     if (activeWorkflowId === workflowId) {
@@ -1402,7 +1406,8 @@ async function restoreCheckpointedWorkflow(
     // executeWorkflow performs normal finalization. A failure before it begins
     // is terminal only after reporting the actual failure to the same panel.
     if (activeWorkflowId === checkpoint.workflowId) {
-      await sendWorkflowStatus({ key: '', done: true, cancelled: false }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
+      workflowLifecycle.finish(checkpoint.workflowId);
+      await sendWorkflowStatus({ key: '', done: true, cancelled: false }, checkpoint.workflowId, checkpoint.sessionId, activeClientId);
       await clearPersistedWorkflow(checkpoint.workflowId);
     }
   } finally {
@@ -2027,14 +2032,16 @@ async function adoptSidePanelClient(target?: { clientId?: string; sessionId?: st
     }
     if (activeWorkflowId === workflowId
       && activeSessionId === sessionId
-      && activeClientId === targetClientId) {
+      && activeClientId === targetClientId
+      && workflowLifecycle.current(workflowId)?.clientId === targetClientId) {
       await sendWorkflowStatus(
         statusSnapshot ?? { key: 'workflow.starting' },
         workflowId,
         sessionId,
         targetClientId,
       );
-      if (roleSnapshot && activeWorkflowId === workflowId && activeSessionId === sessionId) {
+      if (roleSnapshot && activeWorkflowId === workflowId && activeSessionId === sessionId
+        && workflowLifecycle.current(workflowId)?.clientId === targetClientId) {
         await sendRoleAssignment(
           roleSnapshot.provider,
           roleSnapshot.labelKey,
