@@ -328,3 +328,22 @@ test('inline code that is only spaces stays a code span', () => {
   const root = element('p', ['Use ', element('code', [' ']), ' as the separator.']);
   assert.match(serializeResponseText(root), /^Use `+ +`+ as the separator\.$/);
 });
+
+test('a picture or labelled image wrapper in a hidden placeholder is not generated media', () => {
+  const turn = (media: Element) => element('div', [
+    element('div', [], { class: 'response-content-markdown' }),
+    media,
+  ], { 'data-testid': 'assistant-message' });
+  const picture = () => element('img', [], { 'aria-hidden': 'true' });
+  const placeholders = [
+    element('div', [picture()], { role: 'img', 'aria-label': 'Loading', hidden: '' }),
+    element('div', [element('div', [picture()], { role: 'img', 'aria-label': 'Loading' })], { hidden: '' }),
+    element('div', [element('img', [], { alt: 'Loading' })], { hidden: '' }),
+  ];
+  for (const placeholder of placeholders) {
+    assert.equal(extractResponseContent(turn(placeholder), grokResponseContentRoot), null);
+  }
+  // The real picture beside a hidden placeholder still counts.
+  const real = element('div', [placeholders[0], element('img', [], { alt: 'Generated map' })]);
+  assert.equal(extractResponseContent(turn(real), grokResponseContentRoot), '[Image generated: Generated map]');
+});

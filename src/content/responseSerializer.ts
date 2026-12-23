@@ -66,13 +66,15 @@ export function extractResponseContent(
   return null;
 }
 
-// A loading placeholder can sit in an aria-hidden subtree. A picture there
-// still counts when a visible role="img" wrapper labels it for screen readers.
+// A loading placeholder can sit in a hidden or aria-hidden subtree. An
+// aria-hidden picture still counts when a role="img" wrapper outside any
+// hidden subtree labels it for screen readers.
+const HIDDEN_SUBTREE = '[aria-hidden="true"], [hidden]';
 function generatedMediaLabel(asset: Element): string | null {
-  if (!asset.closest?.('[aria-hidden="true"]')) return asset.getAttribute?.('alt')?.trim() ?? '';
+  if (!asset.closest?.(HIDDEN_SUBTREE)) return asset.getAttribute?.('alt')?.trim() ?? '';
   const wrapper = asset.closest?.('[role="img"]');
   const label = wrapper?.getAttribute('aria-label')?.trim();
-  return wrapper && label && !wrapper.closest('[aria-hidden="true"]') ? label : null;
+  return wrapper && label && !wrapper.closest(HIDDEN_SUBTREE) ? label : null;
 }
 
 export function serializeResponseText(root: Element, options: SerializationOptions = {}): string {
