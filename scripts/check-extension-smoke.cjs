@@ -182,25 +182,32 @@ async function run() {
   };
   const save = () => fs.writeFileSync(path.join(output, 'RESULTS.json'), JSON.stringify(report, null, 2) + '\n');
   save();
-  let context, panel, bootstrap;
+  let session, panel, bootstrap;
   const ownedPages = [];
   try {
     const browser = await chromium.connectOverCDP(cdpUrl);
-    context = browser.contexts()[0];
+    const context = browser.contexts()[0];
     assert.ok(context, `Missing persistent browser context. ${prepareProfile}`);
     report.browser = browser.version();
     context.setDefaultTimeout(15000);
-    // This browser belongs exclusively to the fixture. Never forward provider requests.
-    await context.route('**/*', route => {
-      const url = new URL(route.request().url());
-      if (url.protocol === 'chrome-extension:') return route.continue();
-      if (!origins.has(url.hostname)) return route.abort();
+    // Intercept at the browser level. chrome.tabs.create can start navigation
+    // before Playwright attaches a page and installs its context routes.
+    session = await browser.newBrowserCDPSession();
+    const serveFixture = async ({ requestId, request, resourceType }) => {
+      const url = new URL(request.url);
+      if (!origins.has(url.hostname)) return session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      if (resourceType !== 'Document') return session.send('Fetch.fulfillRequest', { requestId, responseCode: 204 });
       const body = ['www.meta.ai', 'meta.ai'].includes(url.hostname)
         ? metaHtml(url.searchParams.has('wall') ? 'login-wall' : editorKind)
         : unreadyHtml(url.hostname);
-      return route.request().resourceType() === 'document'
-        ? route.fulfill({ contentType: 'text/html', body }) : route.fulfill({ status: 204, body: '' });
-    });
+      return session.send('Fetch.fulfillRequest', {
+        requestId, responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+        body: Buffer.from(body).toString('base64'),
+      });
+    };
+    session.on('Fetch.requestPaused', event => serveFixture(event).catch(error => report.errors.push(error.message)));
+    await session.send('Fetch.enable', { patterns: [{ urlPattern: 'http://*' }, { urlPattern: 'https://*' }] });
     // An idle MV3 worker may not have a target. chrome://extensions lists installed
     // extensions without assuming that an unrelated built-in worker is ours.
     const manager = await context.newPage(); ownedPages.push(manager);
@@ -335,7 +342,6 @@ async function run() {
     await panel.waitForFunction(() => document.querySelector('#hackmd-token')?.value === '');
     await panel.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     report.passed.push('Settings Save/reopen/Clear completes through real chrome.storage with fixture-only token text');
-    const session = await browser.newBrowserCDPSession();
     const { targetInfos } = await session.send('Target.getTargets');
     const worker = targetInfos.find(target => target.type === 'service_worker' && target.url === `chrome-extension://${extension.id}/background.js`);
     assert.ok(worker);
@@ -356,7 +362,7 @@ async function run() {
   } finally {
     save();
     for (const page of ownedPages.reverse()) if (!page.isClosed()) await page.close().catch(() => {});
-    await context?.unrouteAll({ behavior: 'ignoreErrors' });
+    await session?.detach();
   }
   console.log(JSON.stringify(report, null, 2));
 }
