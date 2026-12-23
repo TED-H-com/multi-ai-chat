@@ -13,15 +13,19 @@ export function mergeProviderUrls(
     if (!url || requested[provider] !== latest[provider]) continue;
     // Keep the last thread available for Reopen while a fresh tab is still
     // showing a provider entry point, login page or other non-thread page.
-    if (saved[provider] && !isThreadUrl(url)) continue;
+    if (saved[provider] && !isThreadUrl(provider, url)) continue;
     next[provider] = url;
   }
   return next;
 }
 
-function isThreadUrl(url: string): boolean {
+function isThreadUrl(provider: AIProvider, url: string): boolean {
   try {
-    return /\/(?:c|chat|app|prompt)\/[^/]+/.test(new URL(url).pathname);
+    const { pathname, searchParams } = new URL(url);
+    // A Gemini Gem chat is /gem/<gem>/<thread>; /gem/<gem> alone is its start page.
+    return /\/(?:(?:c|chat|app|prompt)|gem\/[^/]+)\/[^/]+/.test(pathname)
+      // Grok keeps a project chat in the query string.
+      || (provider === 'grok' && Boolean(searchParams.get('chat')));
   } catch {
     return false;
   }

@@ -58,6 +58,16 @@ test('captured provider threads replace the old URLs even with account or projec
   assert.deepEqual(mergeProviderUrls(saved, next, {}, {}), next);
 });
 
+test('a Gem chat or a Grok project chat replaces the saved thread, but their start pages do not', () => {
+  const saved = { gemini: 'https://gemini.google.com/app/old', grok: 'https://grok.com/c/old' };
+  const starts = { gemini: 'https://gemini.google.com/gem/coding-partner', grok: 'https://grok.com/project/p1' };
+  assert.deepEqual(mergeProviderUrls(saved, starts, {}, {}), saved);
+  assert.deepEqual(mergeProviderUrls(saved, { gemini: 'https://gemini.google.com/gem/coding-partner/' }, {}, {}), saved);
+  assert.deepEqual(mergeProviderUrls(saved, { gemini: 'https://gemini.google.com/app?chat=x', grok: 'https://grok.com/project/p1?chat=' }, {}, {}), saved);
+  const threads = { gemini: 'https://gemini.google.com/u/1/gem/coding-partner/3f2a', grok: 'https://grok.com/project/p1?chat=7c1e' };
+  assert.deepEqual(mergeProviderUrls(saved, threads, {}, {}), threads);
+});
+
 const appFile = new URL('../src/sidepanel/App.tsx', import.meta.url);
 const appCode = ts.transpileModule(readFileSync(appFile, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
