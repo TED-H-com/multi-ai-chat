@@ -17,11 +17,11 @@ When developing or running UI and integration tests (located in `scripts/`), the
   - `READINESS_BROWSER`
   - `GEMINI_BROWSER`
   - `GROK_BROWSER`
-  - `EXTENSION_SMOKE_BROWSER`
   - `CHATGPT_BROWSER`
 - **Playwright Configuration:**
   - `PLAYWRIGHT_MODULE`: Defaults to 'playwright'. Allows overriding the playwright module if needed.
-  - `READINESS_CDP_URL`, `EXTENSION_SMOKE_CDP_URL`: Connect to an existing browser instance via Chrome DevTools Protocol (CDP) instead of launching a new one.
+  - `READINESS_CDP_URL`: Optional. Connect to an existing browser instance via Chrome DevTools Protocol (CDP) instead of launching a new one.
+  - `EXTENSION_SMOKE_CDP_URL`: Required by the Meta AI smoke. It never launches a browser. See [the prepared profile steps](../store/META-AI-SMOKE.md).
 - **Test Output:** Path to save test reports or JSON results.
   - `READINESS_OUTPUT`, `GEMINI_OUTPUT`, `GROK_OUTPUT`, `EXTENSION_SMOKE_OUTPUT`, `CHATGPT_OUTPUT`
 - **Specific Configurations:**

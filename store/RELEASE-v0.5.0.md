@@ -67,9 +67,9 @@ conversation switch and recover from a local save failure.
 
 ## Validation
 
-- `npm run verify` covers type checking, the production build, **__TEST_COUNT__ tests**
-  and version consistency across the package, lockfile and manifests.
-- For the lint gate, confirm that Oxlint ran with type-aware rules on the release commit.
+- `npm run verify` covers type checking, type-aware Oxlint, the production
+  build, **__TEST_COUNT__ tests** and version consistency across the package,
+  lockfile and manifests.
 - `npm run test:browser` checks the retained draft, the exact question and
   streamed answer for each of the four default providers on both turns, and
   all ten finished messages in storage and after panel reload.

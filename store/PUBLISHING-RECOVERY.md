@@ -76,9 +76,11 @@ draft without submitting it.
 The workflow checks Google authentication and item access before it installs
 dependencies. It then verifies the source, confirms that the committed `dist/`
 is current, builds the archive and compares it with the committed release
-checksum. It refreshes the short-lived token, rechecks the Store state and
-uploads. It submits only after the upload response confirms the expected
-version.
+checksum. `staged` and `automatic` stop if no checksum is committed for that
+version. The run then loads the packaged extension in Chromium and runs
+`npm run test:browser` against local provider pages. It refreshes the
+short-lived token, rechecks the Store state and uploads. It submits only after
+the upload response confirms the expected version.
 
 ## When a run stops
 
@@ -90,6 +92,8 @@ version.
 | Upload version not confirmed | The Store accepted the upload but has not reported its version | Run `status-only`, then submit again once the draft shows the expected version |
 | `not-confirmed` | A request was sent and its result is unknown | Run `status-only` before trying again |
 | Checksum mismatch | The archive built in the run differs from `store/multi-ai-chat-store-v<version>.zip.sha256` | Rebuild `dist/` from the release commit and compare. Do not replace the checksum to make the run pass |
+| No committed release checksum | `staged` or `automatic` was requested for a version without `store/multi-ai-chat-store-v<version>.zip.sha256` | Commit the checksum with the release, or use `upload-only` for a draft |
+| Browser test failed | The packaged extension did not complete the local two-turn check in Chromium | Nothing was uploaded. Run `npm run test:browser` locally and fix the cause |
 
 The client never repeats a timed-out upload or publish request on its own, and
 it does not replace a pending or staged submission. If the item has a policy
