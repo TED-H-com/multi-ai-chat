@@ -21,9 +21,21 @@ function isUsableClaudeComposer(element: Element): boolean {
     || Boolean(element.closest('fieldset'));
 }
 
+// Claude labels its send control in the interface language. These are the
+// known labels; an unknown language falls back to Enter in the editor.
+const SEND_LABEL = /^(send( message)?|傳送訊息|送出|发送消息|送信|メッセージを送信|senden|nachricht senden|전송|메시지 보내기|envoyer( le message)?|enviar( mensaje| mensagem)?|invia( messaggio)?|kirim( pesan)?|संदेश भेजें)$/i;
+
+function hasSendIdentity(element: Element): boolean {
+  return element.getAttribute('data-testid') === 'send-button' || SEND_LABEL.test(element.getAttribute('aria-label') ?? '');
+}
+
+function isUnavailable(element: Element): boolean {
+  return (element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true';
+}
+
 function isClaudeSendControl(element: Element, input: Element): boolean {
   if (!element.matches('button') || !isVisible(element)) return false;
-  if ((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
+  if (isUnavailable(element)) return false;
   // A button owned by a form or fieldset that does not hold this editor submits
   // something else. The form property also follows an explicit form attribute.
   // A button outside any such wrapper is left to the shared ownership check,
@@ -31,10 +43,7 @@ function isClaudeSendControl(element: Element, input: Element): boolean {
   const fieldset = element.closest('fieldset');
   const form = (element as HTMLButtonElement).form ?? element.closest('form');
   if ((fieldset && !fieldset.contains(input)) || (form && !form.contains(input))) return false;
-  const label = element.getAttribute('aria-label') ?? '';
-  return element.getAttribute('data-testid') === 'send-button'
-    || /^(send( message)?|傳送訊息|送出|送信|senden|전송)$/i.test(label)
-    || (!label && Boolean(fieldset));
+  return hasSendIdentity(element) || (!element.getAttribute('aria-label') && Boolean(fieldset));
 }
 
 createContentScript({
@@ -69,8 +78,15 @@ createContentScript({
     'button[aria-label="Senden"]',
     'button[aria-label="전송"]',
     'fieldset button[type="submit"]',
+    // Any other known label. The filter rejects every button that is not Send.
+    'fieldset button[aria-label]',
   ],
   sendButtonFilter: isClaudeSendControl,
+  // A recognized control that Claude has disabled means sending is unavailable
+  // (a usage limit, an upload in progress). Otherwise the control was merely
+  // not identified, and Enter in the verified editor sends the same prompt.
+  enterSendsWithoutControl: () => !Array.from(document.querySelectorAll('button'))
+    .some(button => hasSendIdentity(button) && isUnavailable(button)),
 
   responseSelectors: [
     // Current transcript engine. Select the answer body, excluding the outer

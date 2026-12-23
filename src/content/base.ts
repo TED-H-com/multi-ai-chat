@@ -37,6 +37,11 @@ export interface ContentScriptConfig {
   inputFilter?: (element: Element) => boolean;
   sendButtonSelectors: string[];
   sendButtonFilter?: (element: Element, input: Element) => boolean;
+  // Single activation only. Lets one Enter press in the verified editor stand
+  // in for a send control this adapter cannot identify, such as one labelled
+  // in an unknown interface language. Asked just before the dispatch. Return
+  // false while the page itself shows that sending is unavailable.
+  enterSendsWithoutControl?: () => boolean;
   userMessageSelectors?: string[];
   userMessageTracking?: 'element-identity' | 'semantic-count';
   userMessageText?: (element: Element) => string;
@@ -501,8 +506,10 @@ export function createContentScript(config: ContentScriptConfig): void {
       if (queryInput() !== input || !inputTextMatches(input, text)) {
         return { ok: false, path: 'button-click', errorKey: 'error.send_unconfirmed' };
       }
-      if (!sendButton) return { ok: false, path: 'button-click', errorKey: 'error.send_action_unavailable' };
-      if (isDisabled(sendButton)) return { ok: false, path: 'button-click', errorKey: 'error.send_action_disabled' };
+      if (!sendButton && !(sendConfirmation === 'single-activation' && config.enterSendsWithoutControl?.())) {
+        return { ok: false, path: 'button-click', errorKey: 'error.send_action_unavailable' };
+      }
+      if (sendButton && isDisabled(sendButton)) return { ok: false, path: 'button-click', errorKey: 'error.send_action_disabled' };
       if (sendConfirmation === 'single-activation') {
         if (isThinking()) return { ok: false, path: 'button-click', errorKey: 'error.response_in_progress' };
         // Ignore any orphan turns that appeared during lookup or editor insertion.
@@ -517,6 +524,11 @@ export function createContentScript(config: ContentScriptConfig): void {
       }
       reportRequestState('submission_pending', 'uncertain');
       sendDispatched = true;
+      if (!sendButton) {
+        // Still one activation: the confirmation deadline follows, never a second try.
+        const ok = dispatchEnter(input);
+        return { ok, path: 'enter-key', detail: ok ? undefined : 'Enter dispatch failed' };
+      }
       const ok = clickElement(sendButton);
       return { ok, path: 'button-click', detail: ok ? undefined : 'send control could not be activated' };
     }
@@ -1221,7 +1233,9 @@ function isDisabled(element: Element): boolean {
 
 function dispatchEnter(input: Element): boolean {
   focusWithoutScroll(input as HTMLElement);
-  const target = document.activeElement ?? input;
+  // Focus can stay elsewhere. Never send the key to a different editor.
+  const active = document.activeElement;
+  const target = active && input.contains(active) ? active : input;
   const options = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
   try {
     target.dispatchEvent(new KeyboardEvent('keydown', options));

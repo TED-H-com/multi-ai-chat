@@ -29,6 +29,8 @@ function content(t: TestContext, options: {
   useGeminiAdapter?: boolean;
   useClaudeAdapter?: boolean;
   otherClaudeForm?: boolean;
+  // Label the Claude send control instead of giving it the known test id.
+  claudeSendLabel?: string;
   sendLayout?: 'other' | 'shared' | 'nested' | 'own' | 'single' | 'inactive' | 'helper';
   formatInjectedText?: (text: string) => string;
   grokPromptMarkdown?: boolean;
@@ -121,7 +123,9 @@ function content(t: TestContext, options: {
       form: owner,
       closest: (selector: string) => selector.includes('form') ? owner : null,
       matches: (selector: string) => selector === 'button',
-      getAttribute: (name: string) => name === 'data-testid' ? 'send-button' : null,
+      getAttribute: (name: string) => options.claudeSendLabel
+        ? (name === 'aria-label' ? options.claudeSendLabel : null)
+        : (name === 'data-testid' ? 'send-button' : null),
     });
     Object.assign(send, button(form));
     if (options.otherClaudeForm) {
@@ -141,7 +145,9 @@ function content(t: TestContext, options: {
       if (options.sendLayout && selector === sendSelector) return [send];
       if (selector === '#input') return inputAvailable ? [input] : [];
       if (selector === '#send') return sendAvailable ? [send] : [];
-      if (selector === claudeSendSelector) return claudeButtons;
+      if (selector === claudeSendSelector) return options.claudeSendLabel ? [] : claudeButtons;
+      if (options.claudeSendLabel && selector === `button[aria-label="${options.claudeSendLabel}"]`) return claudeButtons;
+      if (selector === 'button') return options.useClaudeAdapter ? claudeButtons : [];
       if (selector === '#stop') return stopAvailable ? [stop] : [];
       if (selector === '#user') return users;
       if (selector === '#answer') return responses;
@@ -418,6 +424,63 @@ test('Claude never clicks another form when only its Send button is enabled', as
   await app.send();
   await app.advance(15000);
   assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 0 });
+  assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+});
+
+test('Claude presses Enter once in its own editor when its send control has an unknown label', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Envoyer un message à Claude' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(5000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+  app.accepted(); app.answer('reply');
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+  assert.equal(app.done()[0]?.payload, 'reply');
+});
+
+test('an Enter that Claude does not confirm is reported as uncertain and never repeated', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Envoyer un message à Claude' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(60000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+  assert.match(app.done()[0]?.payload, /error.send_unconfirmed/);
+  assert.equal((await app.queryRequest()).submission, 'uncertain');
+});
+
+test('Claude still clicks a send control labelled in a known language', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Send message' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(800);
+  app.accepted(); app.answer('reply');
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+});
+
+test('Claude refuses without pressing Enter while its recognized send control is disabled', async t => {
+  for (const claudeSendLabel of [undefined, 'Send message']) {
+    const app = content(t, { useClaudeAdapter: true, disabled: true, claudeSendLabel });
+    await app.send();
+    await app.advance(15000);
+    assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+    assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+    assert.equal((await app.queryRequest()).submission, 'not_submitted');
+  }
+});
+
+test('Claude does not press Enter for a prompt while it is still answering', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Envoyer un message à Claude' });
+  assert.equal((await app.send()).ok, true);
+  app.thinking(true);
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+  assert.match(app.done()[0]?.payload, /error.response_in_progress/);
+});
+
+test('a provider without the Enter option still refuses when its send control is missing', async t => {
+  const app = content(t, { single: true, sendAvailable: false });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
   assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
 });
 
