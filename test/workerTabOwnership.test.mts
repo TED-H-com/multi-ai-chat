@@ -173,7 +173,7 @@ test('restore accepts Ready when the outgoing document probe fails', async (t) =
   assert.deepEqual(app.sent.map(message => message.documentId), ['saved-document']);
 });
 
-test('dispatch refuses the outgoing document even after another document reports Ready', async (t) => {
+test('the previous page works again when Back restores it after the restore committed', async (t) => {
   const app = worker();
   t.after(app.close);
   await app.ready;
@@ -182,10 +182,30 @@ test('dispatch refuses the outgoing document even after another document reports
   app.setDocumentId(1, 'saved-document');
   app.updateTab(1, { url: savedChat, status: 'complete' });
   await flush();
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'connected');
+  // Chrome restores a cached page with its original document identity.
   app.setDocumentId(1, outgoing);
+  app.updateTab(1, { url: 'https://chatgpt.com', status: 'complete' });
+  await flush();
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'connected');
   await app.send('free', ['chatgpt']);
-  assert.equal(app.sent.length, 0);
-  assert.ok(app.broadcasts.some(message => decodeError(String(message.payload))?.key === 'error.reloaded'));
+  assert.deepEqual(app.sent.map(message => message.documentId), [outgoing]);
+});
+
+test('a restore that only changes the fragment accepts Ready from the same document', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  app.updateTab(1, { url: savedChat, status: 'complete' });
+  await flush();
+  const current = app.documentId(1);
+  const withFragment = { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls: { chatgpt: `${savedChat}#latest` } } };
+  assert.equal((await app.command(withFragment)).ok, true);
+  app.updateTab(1, { url: `${savedChat}#latest`, status: 'complete' });
+  await flush();
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'connected');
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), [current]);
 });
 
 for (const command of [restoreChat, { action: 'RESET_PROVIDER_SESSIONS' }]) {

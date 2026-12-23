@@ -160,6 +160,8 @@ for (const action of ['RESET_PROVIDER_SESSIONS', 'RESTORE_PROVIDER_SESSIONS'] as
     release?.();
     app.holdNavigations();
     await navigation;
+    // The page that loads after the navigation is a new document.
+    app.setDocumentId(4, 'grok-after-navigation');
     app.receive({ action: 'STATUS_REPORT', provider: 'grok', payload: { loggedIn: true } }, {
       tab: { id: 4, url: AI_PROVIDERS.grok.url },
     });
@@ -197,6 +199,7 @@ test('a failed session reset cannot reuse prior context and must finish pending 
   assert.equal(app.sent.length, 0);
   assert.ok(app.broadcasts.some((message) => message.provider === 'system' && /session navigation failed/.test(message.payload)));
   assert.equal((await app.command({ action: 'RESET_PROVIDER_SESSIONS' })).ok, true);
+  app.setDocumentId(4, 'grok-after-retry');
   app.receive({ action: 'STATUS_REPORT', provider: 'grok', payload: { loggedIn: true } }, {
     tab: { id: 4, url: AI_PROVIDERS.grok.url },
   });
@@ -219,6 +222,7 @@ test('Stop followed immediately by New Chat reset does not deadlock workflow sta
   assert.equal((await cancelled).ok, true);
   assert.equal((await reset).ok, true);
   await first;
+  app.setDocumentId(4, 'grok-after-reset');
   app.receive({ action: 'STATUS_REPORT', provider: 'grok', payload: { loggedIn: true } }, {
     tab: { id: 4, url: AI_PROVIDERS.grok.url },
   });

@@ -373,6 +373,15 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       const { loggedIn = false } = (message.payload as { loggedIn?: boolean | null } | undefined) ?? {};
       const current = connections[message.provider];
       if (current.tabId !== undefined && current.tabId !== sender.tab.id) return false;
+      const navigation = sessionNavigationProviders.get(message.provider);
+      if (navigation?.tabId === sender.tab.id && navigation.outgoingDocumentId) {
+        // Chrome can still deliver reports from the page being replaced after tabs.update resolves.
+        if (sender.documentId === navigation.outgoingDocumentId) return false;
+        // A report from another document proves that the navigation committed.
+        // The earlier page is an ordinary page again from here on, for example
+        // when the user goes Back and Chrome restores it from its page cache.
+        sessionNavigationProviders.delete(message.provider);
+      }
       const next = connectionForStatusReport(
         current,
         message.provider,
@@ -381,10 +390,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         isProviderTabUnavailable(sender.tab),
       );
       if (next === current) return false;
-      const navigation = sessionNavigationProviders.get(message.provider);
-      // Chrome can still deliver reports from the page being replaced after tabs.update resolves.
-      if (navigation?.tabId === sender.tab.id && navigation.outgoingDocumentId
-        && sender.documentId === navigation.outgoingDocumentId) return false;
       clearStatusProbeRetry(message.provider, sender.tab.id);
       if (!updateConnection(message.provider, next)) return false;
       broadcastConnections();
@@ -770,6 +775,19 @@ function providerSessionUrl(provider: AIProvider, savedUrl?: string): string {
   return savedUrl;
 }
 
+function staysInSameDocument(currentUrl: string | undefined, nextUrl: string): boolean {
+  if (!currentUrl || !nextUrl.includes('#')) return false;
+  try {
+    const current = new URL(currentUrl);
+    const next = new URL(nextUrl);
+    current.hash = '';
+    next.hash = '';
+    return current.href === next.href;
+  } catch {
+    return false;
+  }
+}
+
 async function navigateProviderSessions(
   providers: AIProvider[],
   urls: Partial<Record<AIProvider, string>>,
@@ -786,7 +804,12 @@ async function navigateProviderSessions(
     const url = providerSessionUrl(provider, savedUrl);
     const tabId = connections[provider].tabId;
     if (!tabId) return;
-    const outgoingDocumentId = await currentTopFrameDocumentId(tabId);
+    // A destination that differs from the current URL only by its fragment
+    // keeps the same document, so there is no outgoing page to wait out.
+    const currentUrl = await chrome.tabs.get(tabId).then(tab => tab?.url, () => undefined);
+    const outgoingDocumentId = staysInSameDocument(currentUrl, url)
+      ? undefined
+      : await currentTopFrameDocumentId(tabId);
     if (connections[provider].tabId !== tabId) return;
     sessionNavigationProviders.set(provider, { tabId, outgoingDocumentId });
     updateConnection(provider, { provider, status: 'checking', tabId });
