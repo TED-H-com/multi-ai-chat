@@ -67,3 +67,61 @@ test('Debate restore waits for fresh tab creation and releases the gate before t
   await completeRemaining(app, waitUntil(() => app.broadcasts.some(message => message.payload?.done), 'Debate completion'));
   assert.equal(app.sent.length, 4);
 });
+
+const savedChat = 'https://chatgpt.com/c/saved';
+const restoreChat = { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls: { chatgpt: savedChat } } };
+const readyChat = { action: 'STATUS_REPORT', provider: 'chatgpt', payload: { loggedIn: true } };
+
+test('restore ignores Ready from the outgoing chat after Chrome accepts the navigation', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  const outgoing = 'https://chatgpt.com/c/outgoing';
+  app.updateTab(1, { url: outgoing, status: 'complete' });
+  assert.equal((await app.command(restoreChat)).ok, true);
+  app.receive(readyChat, { tab: { id: 1, url: outgoing, status: 'complete' } });
+  await app.command({ action: 'GET_CONNECTIONS' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+
+  app.setDocumentId(1, 'saved-document');
+  app.updateTab(1, { url: savedChat, status: 'complete' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['saved-document']);
+});
+
+test('restore requires Ready from the current document at the committed destination', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  const previous = app.documentId(1);
+  await app.command(restoreChat);
+  app.failStatusProbe('chatgpt', 'no report');
+  app.setDocumentId(1, 'saved-document');
+  app.updateTab(1, { url: savedChat, status: 'complete' });
+  await flush();
+  const tab = { id: 1, url: savedChat, status: 'complete' };
+  app.receive(readyChat, { tab, frameId: 0, documentId: previous });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+  app.receive(readyChat, { tab, frameId: 0, documentId: 'saved-document' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['saved-document']);
+});
+
+test('a replacement document cannot reuse the restored chat’s readiness', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  await app.command(restoreChat);
+  app.setDocumentId(1, 'saved-document');
+  app.updateTab(1, { url: savedChat, status: 'complete' });
+  await flush();
+  app.setDocumentId(1, 'unreported-document');
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+});
