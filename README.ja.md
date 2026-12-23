@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · **日本語** · [Deutsch](./README.de.md) · [한국어](./README.ko.md)
 
-[Chrome ウェブストアからインストール](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [公式サイト](https://ted-h-com.github.io/multi-ai-chat/?lang=ja) · [v0.5.0 リリース](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [デスクトップ版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=ja)
+[Chrome ウェブストアからインストール](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [公式サイト](https://ted-h-com.github.io/multi-ai-chat/?lang=ja) · [v0.5.1 リリース](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1) · [デスクトップ版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=ja)
 
 質問は一度だけ。4つのAIをまとめて動かせます。Multi-AI Chat は、ログイン済みの **ChatGPT、Claude、Gemini、Grok** タブを連携させる軽量な Chrome Side Panel です。普段アクセスしている provider ページをそのまま利用するため、モデルAPIキーも独自のチャットbackendも必要ありません。
 
-**最新リリース：v0.5.0** · Chrome 114+ · Manifest V3 · 5言語UI · MIT
+**最新リリース：v0.5.1** · Chrome 114+ · Manifest V3 · 5言語UI · MIT
 
-**v0.5.0 には、初期状態ではオフの実験的な Meta AI 待機オプションがあります。** 初期状態では従来の4つが有効です。「**設定 → 待機中の AI**」でそのうち1つを選ぶと Meta AI が代わりに有効になり、同時に有効な AI は常に4つです。Meta を有効にすると meta.ai へのアクセスを求め、拒否した場合は Meta が待機のままになります。送信先と役割は自動調整され、再起動後も選択が保持されます。既存のタブやログインは削除しません。ゲスト利用は Meta の現在のサイトや地域によります。無効な入力欄は準備完了と判定しません。
+**v0.5.1 には、初期状態ではオフの実験的な Meta AI 待機オプションがあります。** 初期状態では従来の4つが有効です。「**設定 → 待機中の AI**」でそのうち1つを選ぶと Meta AI が代わりに有効になり、同時に有効な AI は常に4つです。Meta を有効にすると meta.ai へのアクセスを求め、拒否した場合は Meta が待機のままになります。送信先と役割は自動調整され、再起動後も選択が保持されます。既存のタブやログインは削除しません。ゲスト利用は Meta の現在のサイトや地域によります。無効な入力欄は準備完了と判定しません。
 
 > Multi-AI Chat は第三者のWeb UIを自動操作します。Provider 側のデザイン変更によってページ selector が一時的に動作しなくなることがあります。また、自動化は各サービスの利用規約の対象となる場合があります。利用権限のあるアカウントとコンテンツのみを使用してください。
 
 ![Chrome で複数 provider の workflow を実行する Multi-AI Chat](./store/screenshot-1280x800.png)
 
-## v0.5.0 の使い方
+## v0.5.1 の使い方
 
 ### 下書きを残して再接続する
 
@@ -55,6 +55,12 @@ npm run benchmark
 バックグラウンドでタブの接続元を検証し、切り替えを順に処理します。旧 ChatGPT リンクはモデル指定を外して chatgpt.com に移し、Claude は /new、Gemini は /app で開きます。React は個別にキャッシュし、履歴のサイズは保存時に計算します。
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## v0.5.1 の変更点
+
+- **回答。** コードブロックなどで分かれた番号付きリストも番号を保ち、入れ子のリストの後の文章も元の位置に残します。手順の中のコードブロックは、書き出したときもその手順の中に残ります。ページがスクリーンリーダーから隠している内容は回答に入りません。
+- **送信と停止。** ChatGPT と Grok では、エディタにフォーカスしたときにページが復元した下書きを上書きしません。Claude は、引用符内の文字列が複数行にわたるプロンプトを既存の下書きと誤認して止めなくなりました。完全に透明なコントロールと Claude の非表示の停止ボタンは無視します。Grok では、1 以外から始まる番号付きリストを含むプロンプトも送信を確認できます。
+- **検証。** CI はローカルのテストページを使って Chromium でリリース ZIP をテストし、変更のたびにサイドパネルのチェックと Gemini・ChatGPT・Grok のページのチェックを実行します。[リリースノート](./store/RELEASE-v0.5.1.md)
 
 ## v0.5.0 の変更点
 
@@ -115,17 +121,17 @@ Chrome ウェブストアは GitHub とは別に更新されます。ストア�
 
 GitHub Release の ZIP は手動インストール用のバックアップです。unpacked extension として直接読み込めるため、ソースの build は不要です。
 
-> 手動でインストールする場合は [GitHub のリリースページ](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0)から v0.5.0 をダウンロードしてください。
+> 手動でインストールする場合は [GitHub のリリースページ](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1)から v0.5.1 をダウンロードしてください。
 
-1. [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) と [checksum ファイル](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)をダウンロードします。
-2. アーカイブを検証します。正しい SHA-256 は `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd` です。
+1. [`multi-ai-chat-store-v0.5.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip) と [checksum ファイル](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip.sha256)をダウンロードします。
+2. アーカイブを検証します。正しい SHA-256 は `58d524f472e2e58d9fbfc65a5b98fb1bd16b2da8a9c9461f54db3948da018ce7` です。
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.1.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.1.zip
    ```
 
 3. ZIP を常設フォルダーへ展開します。その直下に `manifest.json` があります。
@@ -168,8 +174,8 @@ npm run verify
 | アクセス | 必要な理由 |
 |---|---|
 | `sidePanel` | 操作UI全体を表示します |
-| `tabs` | Provider タブの検索とフォーカス、読み込み・遷移・再読み込み・閉じた状態の追跡に使います。無関係なタブの内容は読みません |
-| `scripting` | Provider タブが拡張機能の再読み込み前から開いていた場合や content script が破棄された場合に、同梱 script だけを再注入します。リモートコードは実行しません |
+| `tabs` | Provider タブの検索とフォーカス、読み込み・遷移・再読み込み・閉じた状態の追跡に使います。ほかのタブは Provider タブかどうかを URL で確かめるだけで、内容は読みません |
+| `scripting` | Provider タブが拡張機能の再読み込み前から開いていた場合や content script が破棄された場合に、同梱 script だけを再注入します。Provider タブの現在のページを識別するだけの空の script も実行し、Meta AI を有効にしたときは同梱の Meta script を登録します。リモートコードは実行しません |
 | `storage` | UI設定、最大30件のローカル会話、任意の HackMD Token を端末内へ保存します |
 | Provider hosts | `chatgpt.com`、`chat.openai.com`、`claude.ai`、`gemini.google.com`、`grok.com` で prompt の入力・送信と画面上の応答の読み取りを行い、選択した workflow を実行します |
 | `meta.ai`, `www.meta.ai` | 試験提供中の Meta AI を有効にするときに求められる任意の権限 |

@@ -15,6 +15,7 @@ import { isActiveContentRequest, shouldStopContentRequest } from '../shared/requ
 import { decideLoginStatus, type LoginStatusState } from './loginStatusStability';
 import { focusWithoutScroll } from './focusWithoutScroll';
 import { firstAcceptedCandidate } from './elementSelection';
+import { draftMatchesPrompt, hasDraftText } from './composerText';
 import {
   clearedComposerConfirmsSend,
   contentMatchesPrompt,
@@ -156,10 +157,14 @@ export function createContentScript(config: ContentScriptConfig): void {
     loginLossDelay = 0,
     isThinking = () => false,
     streamWhileThinking = false,
-    injectInput = defaultInjectInput,
+    // Only a configuration that keeps drafts refuses text restored on focus.
+    injectInput = (input: Element, text: string) => defaultInjectInput(input, text, keepsDrafts),
     doneDelay = 3000,
     chunkDebounce = 500,
   } = config;
+  // Every configuration except heuristic confirmation without
+  // preserveExistingDraft keeps a draft rather than replacing it.
+  const keepsDrafts = preserveExistingDraft || sendConfirmation !== 'heuristic';
 
   let statusInterval: ReturnType<typeof setInterval> | undefined;
   let responseTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -382,8 +387,11 @@ export function createContentScript(config: ContentScriptConfig): void {
       // fails (notably ProseMirror). Retrying that request into the nonempty
       // editor would collide with its draft. Classify it as an existing draft
       // from the first attempt, rather than triggering another automatic edit.
-      const hasUnverifiedDraft = (preserveExistingDraft || sendConfirmation === 'matching-user-message')
-        && readInputText(input).trim() !== '' && !inputTextMatches(input, text);
+      // An injector also refuses a draft that appears when the editor gains focus,
+      // including one that matches the prompt only after whitespace is collapsed.
+      const refusedDraft = keepsDrafts && errorMessage(error) === 'live editor contains different text';
+      const hasUnverifiedDraft = hasDraftText(readInputText(input)) && (refusedDraft
+        || ((preserveExistingDraft || sendConfirmation === 'matching-user-message') && !inputTextMatches(input, text)));
       if (hasUnverifiedDraft) {
         reportRequestState('existing_draft', 'not_submitted');
         finishWithError(encodeError('error.existing_draft', { provider }), requestId, workflowId, generation);
@@ -489,7 +497,7 @@ export function createContentScript(config: ContentScriptConfig): void {
     } catch (error) {
       const detail = errorMessage(error);
       return { ok: false, path: 'enter-key', detail,
-        errorKey: (preserveExistingDraft || sendConfirmation !== 'heuristic') && detail === 'live editor contains different text'
+        errorKey: keepsDrafts && detail === 'live editor contains different text'
           ? 'error.existing_draft'
           : sendConfirmation === 'single-activation' && detail === 'verified editor no longer contains the requested prompt'
             ? 'error.input_injection_failed' : undefined };
@@ -568,8 +576,10 @@ export function createContentScript(config: ContentScriptConfig): void {
   }
 
   function querySendButton(input: Element): Element | null {
+    // A transparent editor cannot receive the prompt, but it still shows whose
+    // controls sit next to it, so ownership counts every laid-out editor.
     const inputs = Array.from(document.querySelectorAll(inputSelectors.join(', ')))
-      .filter(editor => (!requireVisibleInput || isVisible(editor)) && inputFilter(editor));
+      .filter(editor => (!requireVisibleInput || isLaidOut(editor)) && inputFilter(editor));
     if (!inputs.includes(input)) return null;
     const matches = (button: Element) => {
       if (config.sendButtonFilter && !config.sendButtonFilter(button, input)) return false;
@@ -755,6 +765,7 @@ export function createContentScript(config: ContentScriptConfig): void {
         : undefined,
       currentResponseLength: currentText?.length ?? 0,
       generationObserved: sawGenerationActivity,
+      // The worker keeps only the codes the extension reports failures with.
       failureCode: decodeError(reason)?.key ?? 'unstructured_provider_error',
     };
   }
@@ -928,7 +939,7 @@ export function createContentScript(config: ContentScriptConfig): void {
     const stoppedRequest = waitingForResponse
       ? { requestId: activeRequestId, workflowId: activeWorkflowId, dispatched: sendDispatched }
       : failedRequestTombstone;
-    if (sendConfirmation === 'single-activation' && stoppedRequest?.dispatched === false) {
+    if (sendConfirmation !== 'heuristic' && stoppedRequest?.dispatched === false) {
       // This request never activated Send. A visible Stop belongs to another turn.
       resetResponseState();
       failedRequestTombstone = undefined;
@@ -1167,10 +1178,17 @@ function queryFirst(
   );
 }
 
-function isVisible(element: Element): boolean {
+function isLaidOut(element: Element): boolean {
   if (!(element instanceof HTMLElement)) return true;
   const style = window.getComputedStyle(element);
   return style.display !== 'none' && style.visibility !== 'hidden' && element.getClientRects().length > 0;
+}
+
+function isVisible(element: Element): boolean {
+  if (!isLaidOut(element)) return false;
+  if (!(element instanceof HTMLElement)) return true;
+  const { opacity } = window.getComputedStyle(element);
+  return opacity === '' || Number(opacity) !== 0;
 }
 
 function getInputText(input: Element): string {
@@ -1187,9 +1205,14 @@ function composerTextMatches(input: Element, expected: string): boolean {
   return compact(getInputText(input)) === compact(expected);
 }
 
-function defaultInjectInput(input: Element, text: string): void {
+function defaultInjectInput(input: Element, text: string, keepsDrafts: boolean): void {
   const element = input as HTMLElement;
   focusWithoutScroll(element);
+  // Keep a draft restored on focus unless it already is the prompt.
+  if (keepsDrafts && hasDraftText(getExactInputText(input))) {
+    if (draftMatchesPrompt(input, text)) return;
+    throw new Error('live editor contains different text');
+  }
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     const prototype = input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, text);

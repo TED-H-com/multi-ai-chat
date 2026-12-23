@@ -23,6 +23,7 @@ import {
 import { questionWithConversationContext } from '../shared/conversationContinuity';
 import { appendResponseLanguagePolicy } from '../shared/promptLanguage';
 import { decodeError, encodeError } from '../shared/errors';
+import { failureCode, isFailureCode } from '../shared/failureCodes';
 import {
   chooseAutonomousRecoveryAction,
   DEFAULT_AUTONOMOUS_RECOVERY,
@@ -1283,10 +1284,9 @@ function sanitizeProviderRequestDiagnostics(value: unknown): Partial<ProviderReq
       ? candidate
       : undefined;
   };
-  const failureCode = typeof source.failureCode === 'string'
-    && /^[a-z0-9_.-]{1,96}$/i.test(source.failureCode)
-    ? source.failureCode
-    : undefined;
+  // A content script reports the key of its own error. Keep only the codes
+  // the extension reports failures with.
+  const failureCode = isFailureCode(source.failureCode) ? source.failureCode : undefined;
   return {
     ...(count('responseCandidateCount') !== undefined ? { responseCandidateCount: count('responseCandidateCount') } : {}),
     ...(count('semanticResponseCandidateCount') !== undefined ? { semanticResponseCandidateCount: count('semanticResponseCandidateCount') } : {}),
@@ -1314,7 +1314,8 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
   if (waiter.documentId) pendingReplyUrls.set(waiter, sender.tab.url);
   if (done) waiter.settling = true;
   const response = done ? normalizeCompletedProviderResponse(waiter, message.payload) : message.payload;
-  const responseError = done ? decodeError(response) : null;
+  // Plain errors also use this envelope. A successful answer can quote an i18n example.
+  const responseError = done && /^\[Error:.*]$/s.test(response);
   // Content messages also reach extension pages directly. The panel consumes only
   // this validated relay; keep chunks and completion ordered before advancing.
   waiter.relayTail = waiter.relayTail.then(async () => {
@@ -1322,7 +1323,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
     if (!waiter.deliveryAccepted || responseWaiters.get(requestId) !== waiter) return;
     const responseUrl = pendingReplyUrls.get(waiter);
     if (responseUrl && activeWorkflowId === waiter.workflowId
-      && (waiter.submission === 'submitted' || (done && !/^\[Error:.*]$/s.test(response)))) {
+      && (waiter.submission === 'submitted' || (done && !responseError))) {
       recordProviderUrl(waiter.provider, requestId, responseUrl, !done);
     }
     await chrome.runtime.sendMessage({
@@ -1341,7 +1342,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
       stage: responseError ? 'response_error' : 'response_extracted',
       submission: waiter.submission,
       ...(responseError
-        ? { failureKind: classifyProviderFailure(response), failureCode: responseError.key }
+        ? { failureKind: classifyProviderFailure(response), failureCode: failureCode(response) }
         : { responseLength: response.length }),
     });
     waiter.resolve(response);
@@ -2486,7 +2487,6 @@ async function requestStepRecovery(
   const recorded = options.failureAlreadyRecorded && checkpoint?.current?.requestId === failedRequestId
     ? checkpoint.failures[checkpoint.failures.length - 1] : undefined;
   const failureKind = recorded?.kind ?? classifyProviderFailure(errorMessage(error));
-  const failureCode = decodeError(errorMessage(error))?.key ?? 'unstructured_provider_error';
   const submission = requestError?.submission ?? 'uncertain';
   await sendWorkflowDiagnostic({
     provider,
@@ -2494,7 +2494,7 @@ async function requestStepRecovery(
     stage: 'recovery_required',
     submission,
     failureKind,
-    failureCode,
+    failureCode: failureCode(errorMessage(error)),
   });
   checkAborted(workflowId);
   const automatic = options.manualOnly ? 'manual' : chooseAutonomousRecoveryAction({

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript-legacy';
+import * as composerText from '../src/content/composerText.ts';
 
 // Exercise the real Grok adapter's contenteditable injection, rather than
 // merely checking source text or stubbing away the native insertion path.
@@ -50,6 +51,7 @@ function grokNativeHarness(nativeText: string, reconcileAfterMs: number | null) 
     './base': base,
     './focusWithoutScroll': { focusWithoutScroll: (element: typeof editor) => element.focus() },
     './grokDom': fakeDom,
+    './composerText': composerText,
   };
   vm.runInContext(`(function(require, module, exports) { ${code}\n})`, context)(
     (key: string) => required[key] ?? {}, mod, mod.exports,

@@ -56,12 +56,27 @@ export function extractResponseContent(
   // Generated media may live next to (rather than inside) the provider's Markdown root.
   // Search the stable outer turn so selecting a narrow text root never loses image output.
   const responseTag = typeof response.tagName === 'string' ? response.tagName.toUpperCase() : '';
-  const asset = ['IMG', 'CANVAS', 'VIDEO'].includes(responseTag)
-    ? response
-    : response.querySelector?.('img, canvas, video') ?? null;
-  if (!asset) return null;
-  const alt = asset.getAttribute?.('alt')?.trim() ?? '';
-  return alt ? `[Image generated: ${alt}]` : '[Image generated]';
+  const assets = ['IMG', 'CANVAS', 'VIDEO'].includes(responseTag)
+    ? [response]
+    : Array.from(response.querySelectorAll?.('img, canvas, video') ?? []);
+  for (const asset of assets) {
+    const label = generatedMediaLabel(asset);
+    if (label !== null) return label ? `[Image generated: ${label}]` : '[Image generated]';
+  }
+  return null;
+}
+
+// A loading placeholder can sit in a hidden or aria-hidden subtree. A picture
+// that has the hidden attribute, or sits inside an element that has it, is
+// never shown. An aria-hidden picture still counts when a role="img" wrapper
+// outside any hidden subtree labels it for screen readers.
+const HIDDEN_SUBTREE = '[aria-hidden="true"], [hidden]';
+function generatedMediaLabel(asset: Element): string | null {
+  if (asset.closest?.('[hidden]')) return null;
+  if (!asset.closest?.(HIDDEN_SUBTREE)) return asset.getAttribute?.('alt')?.trim() ?? '';
+  const wrapper = asset.closest?.('[role="img"]');
+  const label = wrapper?.getAttribute('aria-label')?.trim();
+  return wrapper && label && !wrapper.closest(HIDDEN_SUBTREE) ? label : null;
 }
 
 export function serializeResponseText(root: Element, options: SerializationOptions = {}): string {
@@ -74,9 +89,19 @@ export function serializeResponseText(root: Element, options: SerializationOptio
   // Replacer function, not a string: `$&`, `$'` and `` $` `` inside a code block would be
   // expanded by String.replace as substitution patterns, rewriting the code that gets restored.
   return context.protectedBlocks.reduce(
-    (text, block, index) => text.replace(protectedToken(index), () => block),
+    (text, block, index) => text.replace(protectedToken(index), (_, offset: number) => {
+      // The token already has its quote or list prefix. Repeat quote markers
+      // and indent past the list marker on every subsequent line of code.
+      const prefix = text.slice(text.lastIndexOf('\n', offset) + 1, offset);
+      const continuation = prefix.replace(/[^ >]/g, ' ');
+      return continuation ? block.split('\n').join(`\n${continuation}`) : block;
+    }),
     serialized,
   );
+}
+
+function isOmitted(element: Element): boolean {
+  return OMITTED_TAGS.has(tagName(element)) || attribute(element, 'aria-hidden') === 'true';
 }
 
 function serializeNode(node: Node, context: SerializationContext): string {
@@ -84,7 +109,7 @@ function serializeNode(node: Node, context: SerializationContext): string {
   const element = node as Element;
   if (node.nodeType !== ELEMENT_NODE && node.nodeType !== undefined) return '';
   if (typeof element.tagName !== 'string') return '';
-  if (OMITTED_TAGS.has(tagName(element)) || attribute(element, 'aria-hidden') === 'true') return '';
+  if (isOmitted(element)) return '';
   if (!element.childNodes) return context.preserveTextWhitespace ? element.textContent ?? '' : normalizeText(element.textContent ?? '');
 
   const tag = tagName(element);
@@ -103,12 +128,12 @@ function serializeNode(node: Node, context: SerializationContext): string {
     return content ? block(`${'#'.repeat(Number(tag[1]))} ${content}`) : '';
   }
 
+  if (tag === 'CODE') return inlineCode(visibleTextOrLabel(element, plainText(element)));
+  if (tag === 'A') return serializeLink(element);
   const content = serializeChildren(element, context);
   if (tag === 'STRONG' || tag === 'B') return wrapInline(content, '**');
   if (tag === 'EM' || tag === 'I') return wrapInline(content, '*');
   if (tag === 'DEL' || tag === 'S' || tag === 'STRIKE') return wrapInline(content, '~~');
-  if (tag === 'CODE') return inlineCode(element.textContent ?? content);
-  if (tag === 'A') return serializeLink(element, content);
   if (tag === 'IMG' || tag === 'CANVAS' || tag === 'VIDEO') return '';
   if (tag === 'LI') return block(content);
   return BLOCK_TAGS.has(tag) ? block(content) : content;
@@ -130,36 +155,48 @@ function serializeBlockquote(element: Element, context: SerializationContext): s
 }
 
 function serializeList(element: Element, ordered: boolean, context: SerializationContext, depth: number): string {
-  const items = directChildElements(element).filter((child) => tagName(child) === 'LI');
+  const items = directChildElements(element).filter((child) => tagName(child) === 'LI' && !isOmitted(child));
+  const start = ordered ? Number.parseInt(attribute(element, 'start') ?? '1', 10) : 1;
+  const first = Number.isFinite(start) ? start : 1;
   return items
-    .map((item, index) => serializeListItem(item, ordered ? `${index + 1}.` : '-', context, depth))
+    .map((item, index) => serializeListItem(item, ordered ? `${first + index}.` : '-', context, depth))
     .filter(Boolean)
     .join('\n');
 }
 
 function serializeListItem(item: Element, marker: string, context: SerializationContext, depth: number): string {
+  const indent = '  '.repeat(depth);
+  const continuationIndent = `${indent}${' '.repeat(marker.length + 1)}`;
+  const output: string[] = [];
   let content = '';
-  const nested: string[] = [];
+  // A paragraph can follow a nested list within the same item. Emit each run
+  // of prose where it occurs and give only the first run the item's marker.
+  const flushContent = () => {
+    const [first, ...rest] = normalizeDocument(content).split('\n');
+    content = '';
+    if (!output.length) output.push(`${indent}${marker}${first ? ` ${first}` : ''}`);
+    else if (first) output.push('', `${continuationIndent}${first}`);
+    for (const line of rest) output.push(`${continuationIndent}${line}`);
+  };
+
   for (const child of Array.from(item.childNodes ?? [])) {
     if (child.nodeType === ELEMENT_NODE) {
       const childElement = child as Element;
       const childTag = tagName(childElement);
       if (childTag === 'UL' || childTag === 'OL') {
+        if (isOmitted(childElement)) continue;
         const nestedList = serializeList(childElement, childTag === 'OL', context, depth + 1);
-        if (nestedList) nested.push(nestedList);
+        if (nestedList) {
+          flushContent();
+          output.push(nestedList);
+        }
         continue;
       }
     }
     content += serializeNode(child, context);
   }
 
-  const indent = '  '.repeat(depth);
-  const continuationIndent = `${indent}${' '.repeat(marker.length + 1)}`;
-  const lines = normalizeDocument(content).split('\n').filter((line, index, all) => line || (index > 0 && index < all.length - 1));
-  const first = lines.shift() ?? '';
-  const output = [`${indent}${marker}${first ? ` ${first}` : ''}`];
-  output.push(...lines.map((line) => `${continuationIndent}${line}`));
-  output.push(...nested);
+  flushContent();
   return output.join('\n');
 }
 
@@ -180,6 +217,7 @@ function tableRows(table: Element): Element[] {
   const rows: Element[] = [];
   const visit = (container: Element) => {
     for (const child of directChildElements(container)) {
+      if (isOmitted(child)) continue;
       const tag = tagName(child);
       if (tag === 'TR') rows.push(child);
       else if (TABLE_SECTION_TAGS.has(tag)) visit(child);
@@ -190,11 +228,15 @@ function tableRows(table: Element): Element[] {
 }
 
 function tableCellText(cell: Element): string {
-  const text = serializeTableCellChildren(cell).replace(/\s+/g, ' ').trim();
+  // Keep the column so later values still line up with their headings.
+  if (isOmitted(cell)) return '';
+  const text = plainText(cell, ' ').replace(/\s+/g, ' ').trim();
   return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
-function serializeTableCellChildren(element: Element): string {
+// Read literal text without reintroducing omitted descendants via textContent.
+// Table cells separate fragments, while inline tokens can span adjacent nodes.
+function plainText(element: Element, padding = ''): string {
   let output = '';
   for (const child of Array.from(element.childNodes ?? [])) {
     if (child.nodeType === TEXT_NODE) {
@@ -203,10 +245,42 @@ function serializeTableCellChildren(element: Element): string {
     }
     const childElement = child as Element;
     if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
-    const tag = tagName(childElement);
-    if (OMITTED_TAGS.has(tag)) continue;
-    if (tag === 'BR') output += ' ';
-    else output += ` ${serializeTableCellChildren(childElement)} `;
+    if (isOmitted(childElement)) continue;
+    if (tagName(childElement) === 'BR') output += ' ';
+    else output += padding + plainText(childElement, padding) + padding;
+  }
+  return output;
+}
+
+const OMITTED_SELECTOR = [...Array.from(OMITTED_TAGS, (tag) => tag.toLowerCase()), '[aria-hidden="true"]'].join(', ');
+
+// Read code node by node so a hidden code preview stays out, keeping the line
+// boundaries that <br> and block-level lines render, as innerText would.
+function codeText(element: Element): string {
+  let output = '';
+  const endLine = () => {
+    if (output && !output.endsWith('\n')) output += '\n';
+  };
+  for (const child of Array.from(element.childNodes ?? [])) {
+    if (child.nodeType === TEXT_NODE) {
+      output += child.textContent ?? '';
+      continue;
+    }
+    const childElement = child as Element;
+    if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
+    if (isOmitted(childElement)) continue;
+    const display = typeof getComputedStyle === 'function' ? getComputedStyle(childElement).display : '';
+    if (display === 'none') continue;
+    if (tagName(childElement) === 'BR') {
+      output += '\n';
+      continue;
+    }
+    const isBlock = display ? !/^(?:inline|contents|ruby|table-cell)/.test(display) : BLOCK_TAGS.has(tagName(childElement));
+    if (isBlock) endLine();
+    output += childElement.querySelector?.(OMITTED_SELECTOR)
+      ? codeText(childElement)
+      : (childElement as HTMLElement).innerText ?? childElement.textContent ?? '';
+    if (isBlock) endLine();
   }
   return output;
 }
@@ -215,8 +289,12 @@ function protectCodeBlock(element: Element, context: SerializationContext): stri
   const codeElement = firstDescendantByTag(element, 'CODE');
   const codeRoot = codeElement ?? element;
   // Syntax highlighters can put each line in a block span without newline text
-  // nodes. innerText retains those line boundaries and indentation.
-  const code = ((codeRoot as HTMLElement).innerText || codeRoot.textContent || '').replace(/\r\n?/g, '\n');
+  // nodes. innerText retains those line boundaries and indentation. It would
+  // also read a hidden code preview, so a block with one is read node by node.
+  const text = !codeElement && element.querySelector?.('code')
+    ? codeText(element)
+    : (codeRoot as HTMLElement).innerText || codeRoot.textContent || '';
+  const code = text.replace(/\r\n?/g, '\n');
   const language = (codeElement ? codeLanguage(codeElement) : '') || codeLanguage(element);
   const longestFence = Math.max(0, ...Array.from(code.matchAll(/`+/g), (match) => match[0].length));
   const fence = '`'.repeat(Math.max(3, longestFence + 1));
@@ -230,12 +308,20 @@ function inlineCode(value: string): string {
   if (!code) return '';
   const longestFence = Math.max(0, ...Array.from(code.matchAll(/`+/g), (match) => match[0].length));
   const fence = '`'.repeat(Math.max(1, longestFence + 1));
-  const needsPadding = /^\s|\s$|^`|`$/.test(code);
+  // CommonMark strips one space from each end of a padded span, except a
+  // span made only of spaces, which therefore needs no padding.
+  const needsPadding = !/^ +$/.test(code) && /^\s|\s$|^`|`$/.test(code);
   return `${fence}${needsPadding ? ' ' : ''}${code}${needsPadding ? ' ' : ''}${fence}`;
 }
 
-function serializeLink(element: Element, content: string): string {
-  const label = normalizeText(element.textContent ?? content).trim();
+// Use an explicit label only when the visible text is all aria-hidden.
+// Without a label, keep the text: inline code can be just a space.
+function visibleTextOrLabel(element: Element, text: string): string {
+  return text.trim() ? text : attribute(element, 'aria-label')?.trim() || text;
+}
+
+function serializeLink(element: Element): string {
+  const label = normalizeText(visibleTextOrLabel(element, plainText(element))).trim();
   const href = safeHttpUrl(attribute(element, 'href'));
   if (!label) return href ?? '';
   if (!href || label === href) return label;
@@ -263,6 +349,7 @@ function codeLanguage(element: Element): string {
 
 function firstDescendantByTag(element: Element, wantedTag: string): Element | undefined {
   for (const child of directChildElements(element)) {
+    if (isOmitted(child)) continue;
     if (tagName(child) === wantedTag) return child;
     const descendant = firstDescendantByTag(child, wantedTag);
     if (descendant) return descendant;

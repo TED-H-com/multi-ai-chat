@@ -26,9 +26,11 @@ what it accesses and what it does **not** do.
 - **Local storage.** Your settings, selected targets, up to 30 recent conversations
   with their provider chat links, workflow checkpoints, and an optional HackMD API
   token are stored with `chrome.storage.local` on your device. The HackMD token is confined to
-  trusted extension pages so provider content scripts cannot read it.
+  trusted extension pages so provider content scripts cannot read it. Short-lived markers for a
+  running workflow are kept in `chrome.storage.session`, which stays in memory on your device.
 - **Tab state.** The extension detects when a provider tab loads, navigates, reloads, or closes
-  so it can show accurate connection status. It does not use this to read unrelated tabs.
+  so it can show accurate connection status. It checks each tab's address only to recognize
+  provider tabs, and never reads, messages, or injects scripts into other tabs.
 
 ## What is sent off your device, and only when you ask
 
@@ -76,8 +78,10 @@ including its Limited Use requirements.
 ## Permissions, briefly
 
 `sidePanel` (the UI), `tabs` (find/focus provider tabs and read connection status),
-`scripting` (re-inject the extension's own bundled content script when needed, never remote
-code), `storage` (local settings/conversations/token), host access to the provider app domains
+`scripting` (re-inject the extension's own bundled content scripts when needed, run an empty
+script that only identifies a provider tab's current page, and register the bundled Meta AI
+script when you activate Meta; never remote code), `storage` (local settings/conversations/token
+and in-memory workflow markers), host access to the provider app domains
 (`chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, and `grok.com`,
 to automate their pages) and `api.hackmd.io` (only when you publish).
 Access to `www.meta.ai` and `meta.ai` is optional, requested only when you activate Meta;

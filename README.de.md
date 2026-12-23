@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · **Deutsch** · [한국어](./README.ko.md)
 
-[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.5.0](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
+[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.5.1](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
 
 Einmal fragen, vier KIs gemeinsam einsetzen. Multi-AI Chat ist ein leichtes Chrome Side Panel, das deine angemeldeten **ChatGPT-, Claude-, Gemini- und Grok-Tabs** koordiniert. Es verwendet die Provider-Seiten, auf die du bereits Zugriff hast, ohne Modell-API-Schlüssel und ohne separaten Chat-Server.
 
-**Aktuelle Version: v0.5.0** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
+**Aktuelle Version: v0.5.1** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
 
 > Multi-AI Chat automatisiert Weboberflächen Dritter. Eine Änderung beim Provider kann Seiten-Selektoren vorübergehend unbrauchbar machen. Automatisierte Nutzung kann außerdem den jeweiligen Nutzungsbedingungen unterliegen. Verwende nur Konten und Inhalte, zu deren Nutzung du berechtigt bist.
 
 ![Multi-AI Chat führt in Chrome einen Workflow mit mehreren Providern aus](./store/screenshot-1280x800.png)
 
-**v0.5.0 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
+**v0.5.1 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
 
-## So nutzt du v0.5.0
+## So nutzt du v0.5.1
 
 ### Neu verbinden und den Entwurf behalten
 
@@ -55,6 +55,12 @@ Lokale Laufzeiten vor und nach der Änderung mit Node.js 24.22.1. Nach vier Aufw
 Der Worker prüft die Herkunft der Tabs und führt Verbindungswechsel nacheinander aus. Alte ChatGPT-Links wechseln ohne veraltete Modellangabe zu chatgpt.com. Claude startet unter /new und Gemini unter /app. React lässt sich separat zwischenspeichern. Die Größe des Verlaufs wird beim Speichern berechnet.
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## Änderungen in v0.5.1
+
+- **Antworten.** Nummerierte Listen, die etwa ein Codeblock unterbricht, behalten ihre Nummern, Text nach einer verschachtelten Liste bleibt an seiner Stelle, und Code in einem Schritt bleibt beim Export in diesem Schritt. Inhalte, die die Seite vor Screenreadern verbirgt, gelangen nicht in Antworten.
+- **Senden und Stoppen.** ChatGPT und Grok überschreiben keinen Entwurf mehr, den die Seite beim Fokussieren des Editors wiederherstellt. Claude bricht einen Prompt, dessen Text in Anführungszeichen über mehrere Zeilen geht, nicht mehr als vorhandenen Entwurf ab. Vollständig transparente Bedienelemente und ausgeblendete Stopp-Schaltflächen von Claude werden ignoriert. Grok bestätigt Prompts, deren nummerierte Liste nicht bei 1 beginnt.
+- **Tests.** Die CI testet das Release-ZIP in Chromium mit lokalen Anbieterseiten und führt bei jeder Änderung die Prüfung des Seitenpanels sowie die Seitenprüfungen für Gemini, ChatGPT und Grok aus. [Versionshinweise](./store/RELEASE-v0.5.1.md)
 
 ## Änderungen in v0.5.0
 
@@ -115,17 +121,17 @@ Der Chrome Web Store wird unabhängig von GitHub aktualisiert. Bis der Store-Wor
 
 Die ZIP-Datei aus GitHub Releases dient als manuelle Alternative und kann direkt als entpackte Erweiterung geladen werden; ein Build aus dem Quellcode ist nicht erforderlich.
 
-> Lade v0.5.0 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) herunter.
+> Lade v0.5.1 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1) herunter.
 
-1. Lade [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256) herunter.
-2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`.
+1. Lade [`multi-ai-chat-store-v0.5.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip.sha256) herunter.
+2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `58d524f472e2e58d9fbfc65a5b98fb1bd16b2da8a9c9461f54db3948da018ce7`.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.1.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.1.zip
    ```
 
 3. Entpacke die ZIP-Datei in einen dauerhaften Ordner. Direkt darin befindet sich `manifest.json`.
@@ -168,8 +174,8 @@ Lass das Side Panel geöffnet, solange ein serieller Workflow läuft.
 | Zugriff | Warum er benötigt wird |
 |---|---|
 | `sidePanel` | Zeigt die gesamte Bedienoberfläche an |
-| `tabs` | Findet und fokussiert Provider-Tabs und verfolgt Laden, Navigation, Neuladen und Schließen; Inhalte anderer Tabs werden nicht gelesen |
-| `scripting` | Injiziert ausschließlich die mitgelieferten Content Scripts erneut, wenn ein Provider-Tab schon vor dem Neuladen der Erweiterung geöffnet war oder sein Script entfernt wurde; Remote-Code wird nie ausgeführt |
+| `tabs` | Findet und fokussiert Provider-Tabs und verfolgt Laden, Navigation, Neuladen und Schließen; bei anderen Tabs wird nur die Adresse geprüft, um Provider-Tabs zu erkennen, ihr Inhalt wird nie gelesen |
+| `scripting` | Injiziert ausschließlich die mitgelieferten Content Scripts erneut, wenn ein Provider-Tab schon vor dem Neuladen der Erweiterung geöffnet war oder sein Script entfernt wurde, führt ein leeres Script aus, das nur die aktuelle Seite eines Provider-Tabs erkennt, und registriert beim Aktivieren von Meta AI das mitgelieferte Meta-Script; Remote-Code wird nie ausgeführt |
 | `storage` | Speichert Oberflächeneinstellungen, bis zu 30 lokale Gespräche und einen optionalen HackMD-Token auf deinem Gerät |
 | Provider-Hosts | Gibt auf `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com` und `grok.com` Prompts ein, sendet sie und liest die sichtbaren Antworten für den gewählten Workflow |
 | `meta.ai`, `www.meta.ai` | Optionaler Zugriff beim Aktivieren der experimentellen Meta AI |

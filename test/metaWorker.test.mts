@@ -33,6 +33,23 @@ test('panel-only commands reject content tabs and foreign extensions without ope
   assert.equal((await app.command({ action: 'OPEN_LOGIN', provider: 'chatgpt' })).ok, true);
 });
 
+test('chat links and sends stay panel-only after a run has recorded links', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  assert.equal((await app.send('free')).ok, true);
+  // Only once a run has recorded links can a refusal be told apart from an empty answer.
+  assert.ok(Object.keys(await app.command({ action: 'GET_PROVIDER_URLS' })).length > 0);
+  const sentBefore = app.sent.length;
+  for (const sender of [{ tab: { id: 1, url: AI_PROVIDERS.chatgpt.url } }, { id: 'foreign-extension' }]) {
+    assert.deepEqual(structuredClone(await app.command({ action: 'GET_PROVIDER_URLS' }, sender)), {});
+    const payload = { workflowId: crypto.randomUUID(), sessionId: 'session', clientId: 'client', text: 'Injected', mode: 'free' };
+    assert.equal((await app.command({ action: 'SEND_MESSAGE', payload }, sender)).ok, false);
+  }
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(app.sent.length, sentBefore);
+});
+
 test('worker default fanout excludes Meta even with all five tabs connected', async (t) => {
   const app = worker();
   t.after(app.close);

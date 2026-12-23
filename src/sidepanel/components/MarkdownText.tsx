@@ -114,6 +114,41 @@ function matchTable(lines: readonly string[], cursor: number): MarkdownTableMatc
   return { header, rows, nextCursor };
 }
 
+const LIST_ITEM = /^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/;
+const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+const LIST_ITEM_FENCE = /^(\s*(?:(\d+)[.)]|[-+*])\s+)(`{3,}|~{3,})(.*)$/;
+
+// Code that contains a fence is wrapped in a longer one. A fence closes only on
+// a line of the same character that is at least as long, with no info string.
+function closesFence(line: string, marker: string): boolean {
+  const candidate = line.trim();
+  return candidate.length >= marker.length && candidate === marker[0].repeat(candidate.length);
+}
+
+// Code inside a list item is indented with the item on every line, closing
+// fence included; remove that indentation as CommonMark does. Answers saved by
+// v0.5.0 indented only the opening fence, so their code is shown as stored.
+function readFence(lines: string[], opening: number, indent: number, marker: string): { code: string; nextCursor: number } {
+  const body: string[] = [];
+  let cursor = opening + 1;
+  while (cursor < lines.length && !closesFence(lines[cursor], marker)) body.push(lines[cursor++]);
+  const leading = (line: string) => line.length - line.trimStart().length;
+  const closing = cursor < lines.length ? lines[cursor] : undefined;
+  const indented = indent > 0 && (closing === undefined || leading(closing) >= indent)
+    && body.every((line) => !line.trim() || leading(line) >= indent);
+  const code = indented ? body.map((line) => line.slice(Math.min(indent, leading(line)))) : body;
+  return { code: code.join('\n'), nextCursor: closing === undefined ? cursor : cursor + 1 };
+}
+
+function codeBlock(key: string, language: string, code: string): ReactNode {
+  return (
+    <div key={key} className="my-3 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950 text-zinc-100">
+      {language && <div className="border-b border-slate-800 px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">{language}</div>}
+      <pre className="overflow-x-auto p-3 text-xs leading-relaxed"><code>{code}</code></pre>
+    </div>
+  );
+}
+
 function renderBlocks(text: string): ReactNode[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
@@ -126,20 +161,11 @@ function renderBlocks(text: string): ReactNode[] {
       continue;
     }
     const key = `block-${blockIndex++}`;
-    const fence = lines[cursor].match(/^\s*(```|~~~)(.*)$/);
+    const fence = lines[cursor].match(FENCE);
     if (fence) {
-      const marker = fence[1];
-      const language = fence[2].trim();
-      const code: string[] = [];
-      cursor += 1;
-      while (cursor < lines.length && !lines[cursor].trimStart().startsWith(marker)) code.push(lines[cursor++]);
-      if (cursor < lines.length) cursor += 1;
-      blocks.push(
-        <div key={key} className="my-3 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950 text-zinc-100">
-          {language && <div className="border-b border-slate-800 px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">{language}</div>}
-          <pre className="overflow-x-auto p-3 text-xs leading-relaxed"><code>{code.join('\n')}</code></pre>
-        </div>,
-      );
+      const { code, nextCursor } = readFence(lines, cursor, fence[1].length, fence[2]);
+      blocks.push(codeBlock(key, fence[3].trim(), code));
+      cursor = nextCursor;
       continue;
     }
 
@@ -197,14 +223,26 @@ function renderBlocks(text: string): ReactNode[] {
       continue;
     }
 
-    const list = lines[cursor].match(/^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/);
+    // A step can start with a code block. Show the block inside that step.
+    const itemFence = lines[cursor].match(LIST_ITEM_FENCE);
+    if (itemFence) {
+      const { code, nextCursor } = readFence(lines, cursor, itemFence[1].length, itemFence[3]);
+      const item = <li className="pl-1">{codeBlock(`${key}-code`, itemFence[4].trim(), code)}</li>;
+      blocks.push(itemFence[2] === undefined
+        ? <ul key={key} className="my-3 list-disc space-y-1 pl-6">{item}</ul>
+        : <ol key={key} start={Number(itemFence[2])} className="my-3 list-decimal space-y-1 pl-6">{item}</ol>);
+      cursor = nextCursor;
+      continue;
+    }
+
+    const list = lines[cursor].match(LIST_ITEM);
     if (list) {
       const ordered = Boolean(list[1]);
       const items: string[] = [];
       const start = ordered ? Number(list[1]) : undefined;
       while (cursor < lines.length) {
-        const item = lines[cursor].match(/^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/);
-        if (!item || Boolean(item[1]) !== ordered) break;
+        const item = lines[cursor].match(LIST_ITEM);
+        if (!item || Boolean(item[1]) !== ordered || LIST_ITEM_FENCE.test(lines[cursor])) break;
         items.push(item[3]);
         cursor += 1;
       }

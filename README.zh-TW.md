@@ -2,19 +2,19 @@
 
 [English](./README.md) · **繁體中文** · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [한국어](./README.ko.md)
 
-[從 Chrome 線上應用程式商店安裝](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [官方網站](https://ted-h-com.github.io/multi-ai-chat/?lang=zh-TW) · [v0.5.0 Release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [桌面版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=zh-TW)
+[從 Chrome 線上應用程式商店安裝](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [官方網站](https://ted-h-com.github.io/multi-ai-chat/?lang=zh-TW) · [v0.5.1 Release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1) · [桌面版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=zh-TW)
 
 只問一次，讓四個 AI 一起工作。Multi-AI Chat 是輕量的 Chrome Side Panel，能協調你已登入的 **ChatGPT、Claude、Gemini、Grok** 分頁。它直接使用你原本就能存取的 provider 網頁，不需要模型 API Key，也沒有額外的對話後端。
 
-**目前正式版本：v0.5.0** · Chrome 114+ · Manifest V3 · 五種介面語言 · MIT
+**目前正式版本：v0.5.1** · Chrome 114+ · Manifest V3 · 五種介面語言 · MIT
 
-**v0.5.0 包含實驗性 Meta AI 備用提供者，預設關閉。** 預設仍啟用原本四家。在「**設定 → 備用 AI**」選擇其中一家，即可讓 Meta AI 接替；同時固定啟用四家。啟用 Meta 時會要求 meta.ai 的存取權限，若拒絕則 Meta 維持備用。自由分送目標與工作流角色會同步調整，重開後保留選擇，既有分頁與登入不會被刪除。Meta 訪客使用取決於當下網站／區域，停用或 inert 的輸入框不會被判定為就緒。
+**v0.5.1 包含實驗性 Meta AI 備用提供者，預設關閉。** 預設仍啟用原本四家。在「**設定 → 備用 AI**」選擇其中一家，即可讓 Meta AI 接替；同時固定啟用四家。啟用 Meta 時會要求 meta.ai 的存取權限，若拒絕則 Meta 維持備用。自由分送目標與工作流角色會同步調整，重開後保留選擇，既有分頁與登入不會被刪除。Meta 訪客使用取決於當下網站／區域，停用或 inert 的輸入框不會被判定為就緒。
 
 > Multi-AI Chat 會自動操作第三方網頁介面。Provider 改版可能暫時使頁面 selector 失效，自動化也可能受各服務條款約束。請只使用你有權使用的帳號與內容。
 
 ![Multi-AI Chat 在 Chrome 中執行多 provider workflow](./store/screenshot-1280x800.png)
 
-## v0.5.0 使用指南
+## v0.5.1 使用指南
 
 ### 分頁卡住時，保留草稿再重新連線
 
@@ -55,6 +55,12 @@ npm run benchmark
 背景程式會驗證分頁來源，並依序處理連線切換。舊 ChatGPT 對話會改走 chatgpt.com 並移除舊模型參數。Claude 與 Gemini 的新對話分別從 /new 和 /app 開啟。面板獨立快取 React，等到寫入時才計算紀錄大小。
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## v0.5.1 更新
+
+- **回答。** 被程式碼區塊等內容分開的編號清單會保留原本的編號，巢狀清單後的文字維持原本順序，匯出時步驟中的程式碼區塊仍留在該步驟內。網頁對螢幕閱讀器隱藏的內容不會混入回答。
+- **送出與停止。** ChatGPT 和 Grok 不會覆寫網頁在編輯器取得焦點時還原的草稿。Claude 不會再把引號內容跨行的提示誤判為既有草稿而停止送出。完全透明的控制項和 Claude 隱藏的停止按鈕都會被忽略。提示中的編號清單不是從 1 開始時，Grok 也能確認已送出。
+- **驗證。** CI 會以本機的服務測試頁面在 Chromium 測試發布 ZIP，並在每次變更時執行側邊欄檢查，以及 Gemini、ChatGPT 和 Grok 的頁面檢查。[版本說明](./store/RELEASE-v0.5.1.md)
 
 ## v0.5.0 更新
 
@@ -115,17 +121,17 @@ Chrome 線上應用程式商店與 GitHub 分開發布。商店發布流程上�
 
 GitHub Release ZIP 是手動安裝的備援方案，可以直接當作 unpacked extension 載入，不必建置原始碼。
 
-> 手動安裝請從 [GitHub 發布頁面](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0)下載 v0.5.0。
+> 手動安裝請從 [GitHub 發布頁面](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1)下載 v0.5.1。
 
-1. 下載 [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) 與它的 [checksum 檔](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)。
-2. 驗證壓縮檔；正確的 SHA-256 是 `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`。
+1. 下載 [`multi-ai-chat-store-v0.5.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip) 與它的 [checksum 檔](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip.sha256)。
+2. 驗證壓縮檔；正確的 SHA-256 是 `58d524f472e2e58d9fbfc65a5b98fb1bd16b2da8a9c9461f54db3948da018ce7`。
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.1.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.1.zip
    ```
 
 3. 把 ZIP 解壓縮到固定資料夾；該資料夾根目錄中會有 `manifest.json`。
@@ -168,8 +174,8 @@ npm run verify
 | 存取範圍 | 用途 |
 |---|---|
 | `sidePanel` | 顯示完整控制介面 |
-| `tabs` | 尋找與聚焦 provider 分頁，追蹤載入、導頁、重新整理與關閉狀態；不會用來讀取無關分頁 |
-| `scripting` | Provider 分頁早於外掛重載或 content script 被清除時，只重新注入外掛內建的 script；不執行遠端程式碼 |
+| `tabs` | 尋找與聚焦 provider 分頁，追蹤載入、導頁、重新整理與關閉狀態；其他分頁只比對網址來辨認 provider 分頁，不會讀取內容 |
+| `scripting` | Provider 分頁早於外掛重載或 content script 被清除時，只重新注入外掛內建的 script；也會執行一段只用來辨識 provider 分頁目前頁面的空白 script，並在你啟用 Meta AI 時註冊內建的 Meta script；不執行遠端程式碼 |
 | `storage` | 在你的裝置保存介面設定、最多 30 個本機對話與選填的 HackMD Token |
 | Provider hosts | 在 `chatgpt.com`、`chat.openai.com`、`claude.ai`、`gemini.google.com`、`grok.com` 輸入並送出 prompt，再讀取頁面回答以執行你選擇的 workflow |
 | `meta.ai`, `www.meta.ai` | 啟用實驗性 Meta AI 時才會要求的選用權限 |

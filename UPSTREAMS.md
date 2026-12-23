@@ -23,7 +23,7 @@ sends a note to `https://api.hackmd.io/v1/notes` only on explicit publication.
 
 ## Dependency and PR integration
 
-Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.0 source
+Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.1 source
 build uses TypeScript 7.1.2 and ts-loader 10. The `typescript-legacy` alias
 provides TypeScript 6.0.3 for test fixtures that call `transpileModule`.
 
@@ -61,5 +61,5 @@ is the median for a whole batch. The timings exclude network and model time.
 
 `npm run benchmark` checks three regression budgets in the current checkout.
 The side panel loads React separately so Chrome can cache it independently.
-The production scripts total 338,849 bytes (120,663 for the application and
+The production scripts total 339,758 bytes (121,572 for the application and
 218,186 for React). The combined script at `8a3da45` was 331,551 bytes.

@@ -63,9 +63,16 @@ jobs:
           fi
           echo "path=$archive" >> "$GITHUB_OUTPUT"
 
-      - name: Test the packaged extension against local provider pages
+      - name: Test the release archive against local provider pages
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.archive.outputs.path }}
         run: |
+          set -euo pipefail
           npx playwright install --with-deps chromium
+          # Load the extension from the archive users install, not from dist/.
+          export EXTENSION_DIR="$RUNNER_TEMP/extension"
+          python3 -m zipfile -e "$ARCHIVE" "$EXTENSION_DIR"
           npm run test:browser
 
       - name: Upload unpacked extension
@@ -84,4 +91,50 @@ jobs:
             ${{ steps.archive.outputs.path }}
             ${{ steps.archive.outputs.path }}.sha256
           if-no-files-found: error
+          retention-days: 14
+
+  browser-checks:
+    name: Browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0
+          cache: npm
+
+      - name: Install dependencies and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      # These load the committed dist/, which the Verify job checks is current.
+      - name: Check the side panel in every language
+        env:
+          READINESS_OUTPUT: ${{ runner.temp }}/readiness-ui
+        run: node scripts/check-readiness-ui.cjs
+
+      - name: Check Gemini input handling
+        run: node scripts/check-gemini-input.cjs
+
+      - name: Check ChatGPT composer selection
+        run: node scripts/check-chatgpt-composer.cjs
+
+      - name: Check the Grok sign-up gate
+        run: node scripts/check-grok-auth.cjs
+
+      - name: Upload side panel screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readiness-ui-${{ github.sha }}
+          path: ${{ runner.temp }}/readiness-ui
+          if-no-files-found: ignore
           retention-days: 14

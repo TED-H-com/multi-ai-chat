@@ -113,6 +113,53 @@ test('the Store workflow tests the packaged extension in Chromium before any upl
   assert.ok(smoke < steps.findIndex((step: any) => step.id === 'cws'));
 });
 
+// Runs a workflow's browser smoke step with npx and npm stubbed out, and reports
+// the command it ran and the files of the extension that command would load.
+function runSmokeStep(t: TestContext, step: any) {
+  const { root, pack } = fixture(t);
+  const archive = join(root, 'runner', filename);
+  assert.equal(pack('--output', archive).status, 0);
+  // A build file left out of the archive must not reach the browser either.
+  writeFileSync(join(root, 'dist/unpackaged.js'), 'not shipped');
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'npm'), '#!/bin/sh\n[ -n "$EXTENSION_DIR" ] || exit 3\n'
+    + 'echo "$*" > "$RUNNER_TEMP/npm"\n(cd "$EXTENSION_DIR" && find . -type f | sort) > "$RUNNER_TEMP/loaded"\n', { mode: 0o755 });
+  const result = spawnSync('bash', ['-c', step.run], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, ARCHIVE: archive, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: join(root, 'runner') },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const output = (name: string) => readFileSync(join(root, 'runner', name), 'utf8').trim().split('\n');
+  return { command: output('npm'), loaded: output('loaded') };
+}
+
+test('CI and the Store workflow load the browser smoke extension from the release archive', (t) => {
+  const workflows = [
+    { file: 'ci.yml', job: 'verify', archive: '${{ steps.archive.outputs.path }}' },
+    { file: 'chrome-web-store.yml', job: 'publish', archive: '${{ steps.package.outputs.archive }}' },
+  ];
+  for (const { file, job, archive } of workflows) {
+    const workflow = load(readFileSync(`.github/workflows/${file}`, 'utf8'));
+    const step = workflow.jobs[job].steps.find((candidate: any) => /^\s*npm run test:browser\s*$/m.test(candidate.run ?? ''));
+    assert.ok(step, `${file} has no browser smoke step`);
+    assert.equal(step.env?.ARCHIVE, archive, `${file} must test the archive it built`);
+    assert.deepEqual(runSmokeStep(t, step), { command: ['run test:browser'], loaded: ['./background.js', './manifest.json'] }, file);
+  }
+});
+
+test('CI runs every browser check that needs no prepared profile', () => {
+  const workflow = load(readFileSync('.github/workflows/ci.yml', 'utf8'));
+  const commands = workflow.jobs['browser-checks'].steps.map((step: any) => step.run?.trim());
+  // Every check that drives Chromium, except the installed-extension QA, which
+  // attaches to a Chrome profile prepared by hand.
+  const checks = readdirSync('scripts').filter((name) => /^check-.*\.cjs$/.test(name) && name !== 'check-extension-smoke.cjs'
+    && readFileSync(join('scripts', name), 'utf8').includes("require(process.env.PLAYWRIGHT_MODULE || 'playwright')"));
+  assert.ok(checks.length >= 4);
+  for (const name of checks) assert.ok(commands.includes(`node scripts/${name}`), `${name} is not run in CI`);
+});
+
 test('development source maps avoid eval under MV3 and production keeps source maps off', () => {
   function devtool(mode: string) {
     const config = typeof webpackConfig === 'function' ? webpackConfig({}, { mode }) : webpackConfig;

@@ -1,20 +1,38 @@
 import { createContentScript } from './base';
 import { composerMatchesPrompt, readComposerText } from './composerText';
 
-function isVisible(element: Element): boolean {
+function isLaidOut(element: Element): boolean {
   if (!(element instanceof HTMLElement)) return true;
   const style = window.getComputedStyle(element);
-  return style.display !== 'none' && style.visibility !== 'hidden'
-    && !(style.opacity !== '' && Number(style.opacity) === 0)
-    && element.getClientRects().length > 0;
+  return style.display !== 'none' && style.visibility !== 'hidden' && element.getClientRects().length > 0;
 }
 
+function isVisible(element: Element): boolean {
+  if (!isLaidOut(element)) return false;
+  if (!(element instanceof HTMLElement)) return true;
+  const { opacity } = window.getComputedStyle(element);
+  return opacity === '' || Number(opacity) !== 0;
+}
+
+// The prompt needs a visible composer that accepts text.
 function isUsableClaudeComposer(element: Element): boolean {
+  if (!isClaudeComposer(element) || !isVisible(element)) return false;
+  if ((element as HTMLInputElement).readOnly || element.getAttribute('aria-readonly') === 'true') return false;
+  if ((element as HTMLInputElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
+  return !element.closest('[inert], [aria-hidden="true"]');
+}
+
+// Ownership of controls counts every laid-out composer. One that is fading
+// out, hidden from assistive technology or not taking text still owns them,
+// including a ProseMirror editor that is no longer editable.
+function ownsClaudeControls(element: Element): boolean {
+  return isLaidOut(element) && (isClaudeComposer(element) || element.matches('.ProseMirror'));
+}
+
+function isClaudeComposer(element: Element): boolean {
   const editable = element.getAttribute('contenteditable') === 'true'
     || (element as HTMLElement).isContentEditable;
-  if (!editable || !isVisible(element) || (element as HTMLInputElement).readOnly || element.getAttribute('aria-readonly') === 'true') return false;
-  if ((element as HTMLInputElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
-  if (element.closest('[inert], [aria-hidden="true"]')) return false;
+  if (!editable) return false;
   // Claude's supported composer is ProseMirror. The fieldset fallback covers
   // the normal composer wrapper without accepting an arbitrary page editor.
   return element.matches('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror')
@@ -24,6 +42,15 @@ function isUsableClaudeComposer(element: Element): boolean {
 // Claude labels its send control in the interface language. These are the
 // known labels; an unknown language falls back to Enter in the editor.
 const SEND_LABEL = /^(send( message)?|傳送訊息|送出|发送消息|送信|メッセージを送信|senden|nachricht senden|전송|메시지 보내기|envoyer( le message)?|enviar( mensaje| mensagem)?|invia( messaggio)?|kirim( pesan)?|संदेश भेजें)$/i;
+
+const STOP_BUTTON_SELECTORS = [
+  'button[aria-label="Stop Response"]',
+  'button[aria-label="Stop response"]',
+  'button[aria-label="Stop"]',
+  // 中文介面的 aria-label 不是英文，少了這兩行等於整個串流偵測只剩 data-is-streaming
+  'button[aria-label="停止回應"]',
+  'button[aria-label="停止"]',
+];
 
 function hasSendIdentity(element: Element): boolean {
   return element.getAttribute('data-testid') === 'send-button' || SEND_LABEL.test(element.getAttribute('aria-label') ?? '');
@@ -38,6 +65,24 @@ function opensMenu(element: Element): boolean {
   return Boolean(popup) && popup !== 'false';
 }
 
+function belongsToAnotherFormOrFieldset(element: Element, input: Element): boolean {
+  const fieldset = element.closest('fieldset');
+  const form = (element as HTMLButtonElement).form ?? element.closest('form');
+  return Boolean((fieldset && !fieldset.contains(input)) || (form && !form.contains(input)));
+}
+
+function belongsToAnotherEditor(element: Element, input: Element, editors: readonly Element[]): boolean {
+  // Inside the editor's own form a fieldset can group just the actions. There
+  // only another editor shows that a control belongs to someone else.
+  const form = (element as HTMLButtonElement).form ?? element.closest('form');
+  if (form ? !form.contains(input) : belongsToAnotherFormOrFieldset(element, input)) return true;
+  if (editors.length <= 1) return false;
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (editors.some(editor => parent.contains(editor))) return !parent.contains(input);
+  }
+  return false;
+}
+
 function isClaudeSendControl(element: Element, input: Element): boolean {
   if (!element.matches('button') || !isVisible(element)) return false;
   if (isUnavailable(element)) return false;
@@ -45,9 +90,8 @@ function isClaudeSendControl(element: Element, input: Element): boolean {
   // something else. The form property also follows an explicit form attribute.
   // A button outside any such wrapper is left to the shared ownership check,
   // which rejects only a control that provably belongs to another editor.
+  if (belongsToAnotherFormOrFieldset(element, input)) return false;
   const fieldset = element.closest('fieldset');
-  const form = (element as HTMLButtonElement).form ?? element.closest('form');
-  if ((fieldset && !fieldset.contains(input)) || (form && !form.contains(input))) return false;
   // An unlabelled button in the fieldset is its submit button. The catch-all
   // selector also finds buttons whose label is empty; those must be submit buttons.
   const label = element.getAttribute('aria-label');
@@ -98,9 +142,11 @@ createContentScript({
   // verified editor sends the same prompt.
   enterSendsWithoutControl: (input) => {
     const fieldset = input.closest('fieldset');
+    const editors = Array.from(document.querySelectorAll('.ProseMirror, fieldset div[contenteditable="true"]'))
+      .filter(ownsClaudeControls);
     return !Array.from(document.querySelectorAll('button')).some(button => isUnavailable(button)
-      && (hasSendIdentity(button)
-        || (Boolean(fieldset?.contains(button)) && isVisible(button) && !opensMenu(button))));
+      && isVisible(button) && !belongsToAnotherEditor(button, input, editors)
+      && (hasSendIdentity(button) || (Boolean(fieldset?.contains(button)) && !opensMenu(button))));
   },
 
   responseSelectors: [
@@ -115,13 +161,7 @@ createContentScript({
     '.font-claude-message',
   ],
 
-  stopButtonSelectors: [
-    'button[aria-label="Stop Response"]',
-    'button[aria-label="Stop response"]',
-    'button[aria-label="Stop"]',
-    'button[aria-label="停止回應"]',
-    'button[aria-label="停止"]',
-  ],
+  stopButtonSelectors: STOP_BUTTON_SELECTORS,
 
   loginDetector: () => {
     // Missing markup can mean loading, navigation or usage gating, not logout.
@@ -134,13 +174,7 @@ createContentScript({
     // data-is-streaming="true" on response container (NOT just [data-is-streaming] — "false" also matches)
     if (document.querySelector('[data-is-streaming="true"]')) return true;
     // Stop button visible during generation
-    if (document.querySelector('button[aria-label="Stop Response"]')) return true;
-    if (document.querySelector('button[aria-label="Stop response"]')) return true;
-    if (document.querySelector('button[aria-label="Stop"]')) return true;
-    // 中文介面的 aria-label 不是英文，少了這兩行等於整個串流偵測只剩 data-is-streaming
-    if (document.querySelector('button[aria-label="停止回應"]')) return true;
-    if (document.querySelector('button[aria-label="停止"]')) return true;
-    return false;
+    return STOP_BUTTON_SELECTORS.some(selector => Array.from(document.querySelectorAll(selector)).some(isVisible));
   },
 
   // Custom input for ProseMirror — it needs special handling
