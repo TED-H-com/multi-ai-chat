@@ -36,6 +36,31 @@ test('Markdown display shows code from a numbered step without the step indentat
   assert.match(flat, /<code>  indented<\/code>/);
 });
 
+test('Markdown display keeps the code indentation of answers saved by v0.5.0', () => {
+  const MarkdownText = loadComponent('../src/sidepanel/components/MarkdownText.tsx').default;
+  // v0.5.0 indented only the opening fence of code inside a numbered step.
+  const saved = '1. Create the file:\n\n   ```python\ndef f():\n    return 1\n```\n2. Run it.';
+  const html = renderToStaticMarkup(React.createElement(MarkdownText, { text: saved }));
+  assert.match(html, /<code>def f\(\):\n    return 1<\/code>/);
+  assert.match(html, /<ol start="2"[^>]*><li[^>]*>Run it\.<\/li><\/ol>/);
+  // Code that is all indented past the fence but ends at the margin is old history too.
+  const shifted = '1. Indent:\n\n   ```\n    deep\n```';
+  assert.match(renderToStaticMarkup(React.createElement(MarkdownText, { text: shifted })), /<code>    deep<\/code>/);
+});
+
+test('Markdown display shows a step that starts with code inside the step and keeps the later steps', () => {
+  const MarkdownText = loadComponent('../src/sidepanel/components/MarkdownText.tsx').default;
+  for (const text of [
+    '1. ```bash\n   npm test\n   ```\n2. Then deploy.', // v0.5.1
+    '1. ```bash\nnpm test\n```\n2. Then deploy.', // v0.5.0
+  ]) {
+    const html = renderToStaticMarkup(React.createElement(MarkdownText, { text }));
+    assert.match(html, /<ol start="1"[^>]*><li[^>]*><div[^>]*>(?:(?!<\/li>).)*<pre[^>]*><code>npm test<\/code><\/pre><\/div><\/li><\/ol>/s);
+    assert.match(html, /<ol start="2"[^>]*><li[^>]*>Then deploy\.<\/li><\/ol>/);
+    assert.doesNotMatch(html, /```/);
+  }
+});
+
 function loadComponent(
   relativePath: string,
   reactImpl: typeof React = React,
