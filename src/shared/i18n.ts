@@ -213,6 +213,7 @@ const en: Record<string, string> = {
 };
 
 const zh: Record<string, string> = {
+  ...en,
   "trace.view_full": "查看完整執行紀錄",
   'chat.partial': '已停止，以下是部分回覆。',
   'connection.restore': '重新開啟此對話',
@@ -225,7 +226,6 @@ const zh: Record<string, string> = {
   "trace.empty": "尚無工作流事件。",
   "trace.recovery_hint": "關閉紀錄後即可重試、略過或取消。",
   "trace.scroll_hint": "捲動以閱讀完整紀錄。",
-  ...en,
   'settings.recovery': '自動復原',
   'settings.recovery.help': '只使用有界且以證據為基礎的復原。提交狀態不確定的訊息絕不會自動重送。',
   'settings.recovery.enabled': '啟用',
@@ -300,6 +300,7 @@ const zh: Record<string, string> = {
 };
 
 const ja: Record<string, string> = {
+  ...en,
   "trace.view_full": "実行ログをすべて表示",
   'chat.partial': '停止しました。途中までの回答です。',
   'connection.restore': 'この会話を開き直す',
@@ -312,7 +313,6 @@ const ja: Record<string, string> = {
   "trace.empty": "実行イベントはまだありません。",
   "trace.recovery_hint": "ログを閉じると再試行、スキップ、中止を選べます。",
   "trace.scroll_hint": "スクロールして履歴全体を確認できます。",
-  ...en,
   'settings.recovery': '自動復旧',
   'settings.recovery.help': '根拠が確認できる範囲で、回数を制限して復旧します。送信が不確かなメッセージは自動で再送しません。',
   'settings.recovery.enabled': '有効',
@@ -383,6 +383,7 @@ const ja: Record<string, string> = {
 };
 
 const de: Record<string, string> = {
+  ...en,
   "trace.view_full": "Vollständiges Ablaufprotokoll anzeigen",
   'chat.partial': 'Angehalten. Unvollständige Antwort.',
   'connection.restore': 'Chat erneut öffnen',
@@ -395,7 +396,6 @@ const de: Record<string, string> = {
   "trace.empty": "Noch keine Workflow-Ereignisse.",
   "trace.recovery_hint": "Schließe das Protokoll, um erneut zu versuchen, zu überspringen oder abzubrechen.",
   "trace.scroll_hint": "Scrolle, um den gesamten Verlauf zu lesen.",
-  ...en,
   'settings.recovery': 'Automatische Wiederherstellung',
   'settings.recovery.help': 'Verwendet nur begrenzte, belegbare Wiederherstellung. Nachrichten mit unklarem Sendestatus werden nie automatisch erneut gesendet.',
   'settings.recovery.enabled': 'Aktiviert',
@@ -466,6 +466,7 @@ const de: Record<string, string> = {
 };
 
 const ko: Record<string, string> = {
+  ...en,
   "trace.view_full": "전체 실행 기록 보기",
   'chat.partial': '중지됨. 일부 응답만 표시합니다.',
   'connection.restore': '이 대화 다시 열기',
@@ -478,7 +479,6 @@ const ko: Record<string, string> = {
   "trace.empty": "아직 워크플로 이벤트가 없습니다.",
   "trace.recovery_hint": "기록을 닫으면 재시도, 건너뛰기 또는 취소할 수 있습니다.",
   "trace.scroll_hint": "스크롤하여 전체 기록을 확인하세요.",
-  ...en,
   'settings.recovery': '자동 복구',
   'settings.recovery.help': '근거가 확인된 제한적 복구만 사용합니다. 전송 여부가 불확실한 메시지는 자동으로 다시 보내지 않습니다.',
   'settings.recovery.enabled': '사용',
