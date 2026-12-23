@@ -1271,9 +1271,13 @@ async function checkpointTurnAttempt(
   provider: AIProvider,
   requestId: string,
   attempt: number,
-): Promise<void> {
+): Promise<number> {
   const checkpoint = activeCheckpoint;
-  if (!checkpoint) return;
+  if (!checkpoint) return attempt;
+  // Restore clears current before re-entering the turn loop. Its last failure
+  // still records the attempt that consumed this turn's recovery budget.
+  const previous = checkpoint.failures[checkpoint.failures.length - 1];
+  if (previous?.turnKey === turnKey) attempt = Math.max(attempt, previous.attempt + 1);
   await persistCheckpoint(checkpointTurnStarted(checkpoint, {
     turnKey,
     provider,
@@ -1284,6 +1288,7 @@ async function checkpointTurnAttempt(
     submission: 'uncertain',
     attempt,
   }));
+  return attempt;
 }
 
 async function checkpointContribution(
@@ -1540,9 +1545,14 @@ async function reconcileCheckpointRequest(): Promise<void> {
     rejectResponseWaiter(current.requestId, new Error(reason));
     await responsePromise.catch(() => {});
     checkAborted(checkpoint.workflowId);
+    const evidence = submission();
     await resolveCheckpointFailure(current, new ProviderRequestError(
-      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true, submission(),
-    ));
+      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true, evidence,
+    ), {
+      // The worker may have already recorded this failure before retry backoff.
+      failureAlreadyRecorded: failureAlreadyRecorded && failure.submission === evidence
+        && failure.kind === classifyProviderFailure(reason),
+    });
     return;
   } else if (state === 'idle') {
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
@@ -1819,7 +1829,7 @@ async function runSerialWorkflowTurn(
     },
     onAttempt: async (provider, requestId, attempt) => {
       if (activeTurn?.key !== turn.key || activeTurn.provider !== provider) return;
-      await checkpointTurnAttempt(turn.key, provider, requestId, attempt);
+      attempt = await checkpointTurnAttempt(turn.key, provider, requestId, attempt);
       await sendWorkflowDiagnostic({
         provider,
         turnId: turn.key,

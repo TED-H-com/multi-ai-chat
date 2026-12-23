@@ -16,6 +16,7 @@ export const DEFAULT_AUTONOMOUS_RECOVERY: AutonomousRecoverySettings = {
   policy: 'safe',
 };
 
+// Includes the initial attempt, so a turn gets at most one automatic retry.
 export const MAX_SAFE_RECOVERY_ATTEMPTS = 2;
 
 export function normalizeAutonomousRecoverySettings(value: unknown): AutonomousRecoverySettings {

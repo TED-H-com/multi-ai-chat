@@ -272,3 +272,74 @@ test('a legacy manual insertion failure still needs a decision after reload', as
   assert.equal(recovery(app).failureKind, 'prompt_insertion');
   assert.equal(checkpoint(app).failures.length, 1);
 });
+
+for (const mode of ['coding', 'roundtable'] as const) {
+  for (const restart of [false, true]) {
+    test(`${mode} allows two total insertion attempts ${restart ? 'across a restart' : 'without a restart'}`, async t => {
+      const first = worker({}, false);
+      t.after(first.close);
+      await first.ready;
+      void first.send(mode, undefined, { recovery: { enabled: true, policy: 'safe' } });
+      await waitUntil(() => first.sent.length === 1, 'first attempt');
+      const request = first.sent[0];
+      const turnKey = checkpoint(first).current!.turnKey;
+      const response = `[Error: ${encodeError('error.input_not_found', { provider: request.provider })}]`;
+      assert.equal(checkpoint(first).current?.attempt, 1);
+
+      let app = first;
+      if (restart) {
+        app = worker(first.local, false, {}, [], {
+          session: first.session,
+          resumeSnapshot: { state: 'recoverable_failure', submission: 'not_submitted', response },
+        });
+        t.after(app.close);
+        await app.ready;
+        await app.command(reconnect);
+      } else {
+        first.fail(request, response);
+      }
+      const retryIndex = restart ? 0 : 1;
+      await waitUntil(() => app.sent.length > retryIndex, 'one automatic retry');
+      const retry = app.sent[retryIndex];
+      assert.equal(retry.payload.text, request.payload.text);
+      assert.notEqual(retry.requestId, request.requestId);
+      const attempt = checkpoint(app).current?.attempt;
+      app.fail(retry, response);
+      await waitUntil(() => app.sent.length > retryIndex + 1, 'next turn after the second failure');
+      assert.notEqual(checkpoint(app).current?.turnKey, turnKey);
+      assert.equal(attempt, 2);
+      assert.equal(checkpoint(app).current?.attempt, 1);
+      assert.deepEqual(Array.from(checkpoint(app).failures, failure => failure.attempt), [1, 2]);
+      assert.equal(checkpoint(app).contributions.find(item => item.turnKey === turnKey)?.status, 'unavailable');
+    });
+  }
+}
+
+test('Strict recovery counts a failure only once when the worker restarts during backoff', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding', undefined, { recovery: { enabled: true, policy: 'strict' } });
+  await waitUntil(() => first.sent.length === 1, 'first attempt');
+  const request = first.sent[0];
+  const response = `[Error: ${encodeError('error.input_not_found', { provider: request.provider })}]`;
+  first.fail(request, response);
+  await waitUntil(() => first.broadcasts.some(message => message.payload?.key === 'workflow.recovering'), 'retry backoff');
+  first.close();
+
+  const app = worker(first.local, false, {}, [], {
+    session: first.session,
+    resumeSnapshot: { state: 'recoverable_failure', submission: 'not_submitted', response },
+  });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await waitUntil(() => app.sent.length === 1, 'resumed retry');
+  const delivery = app.broadcasts.find(message => message.payload?.stage === 'delivery_requested');
+  assert.equal(delivery.payload.attempt, 2);
+  app.fail(app.sent[0], response);
+  await waitUntil(() => recovery(app) || app.sent.length > 1, 'Strict recovery after two attempts');
+  assert.equal(app.sent.length, 1);
+  assert.equal(recovery(app).retryAllowed, true);
+  assert.deepEqual(Array.from(checkpoint(app).failures, failure => failure.attempt), [1, 2]);
+});
