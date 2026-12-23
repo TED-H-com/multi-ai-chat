@@ -463,6 +463,8 @@ test('cancellation during absent-receiver repair prevents a delayed repeat send'
     workflowId: app.sent[0].workflowId, sessionId: 'session', clientId: 'client',
   } });
   await running;
+  // The cancelled workflow no longer waits for the transport's repair delay.
+  await waitUntil(() => app.pendingTimerCount() === 0, 'cancelled repair to finish');
   assert.equal(app.sent.length, 1);
   assert.equal(app.pendingResponseCount(), 0);
   assert.equal(app.pendingTimerCount(), 0);

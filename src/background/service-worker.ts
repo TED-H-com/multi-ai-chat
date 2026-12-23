@@ -414,7 +414,9 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         return true;
       }
       const activeTarget = activeCancellationTarget(registered.workflowId, activeWorkflowId);
-      if (activeTarget) void abortWorkflow(activeTarget).then(() => sendResponse({ ok: true }));
+      if (activeTarget) void abortWorkflow(activeTarget)
+        .then(() => sendResponse({ ok: true }))
+        .catch((error) => sendResponse({ ok: false, error: errorMessage(error) }));
       else sendResponse({ ok: true });
       return true;
     }
@@ -936,12 +938,11 @@ async function sendAndWait(
   const submission = () => preserveStrongestSubmissionEvidence(
     pendingResponse?.submission ?? 'not_submitted', submissionEvidenceForRequest(requestId),
   );
-  // Delivery and generation can fail independently while either is pending.
-  void responsePromise.catch(() => {});
   try {
     try {
       const prompt = appendResponseLanguagePolicy(text);
-      await sendToProvider(provider, prompt, requestId, workflowId);
+      // Replies wait for delivery, but cancellation and tab loss must not.
+      await Promise.race([sendToProvider(provider, prompt, requestId, workflowId), responsePromise]);
     } catch (error) {
       // The document probe can fail before dispatch with the same error. Once
       // bound, a lost acknowledgement may hide a successful submission.
@@ -1185,11 +1186,26 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
   for (const { requestId } of activeRequests) rejectResponseWaiter(requestId, abortError);
   stepRecovery.cancel(targetWorkflowId, abortError);
   workflowLifecycle.finish(targetWorkflowId);
-  await Promise.all(activeRequests.map(({ provider, requestId, workflowId, tabId }) => (
-    resetProviderRequest(provider, requestId, workflowId, tabId)
-  )));
-  if (recovering) await resetProviderAfterFailure(recovering.provider, recovering.failedRequestId, recovering.workflowId);
-  await sendWorkflowStatus({ key: '', done: true, cancelled: true }, targetWorkflowId, targetSessionId, targetClientId);
+  // A stalled provider must not hold the workflow or its saved progress open.
+  for (const { provider, requestId, workflowId, tabId } of activeRequests) {
+    void resetProviderRequest(provider, requestId, workflowId, tabId);
+  }
+  if (recovering) void resetProviderAfterFailure(recovering.provider, recovering.failedRequestId, recovering.workflowId);
+  // Revoke write ownership before waiting for earlier writes in the marker gate.
+  releaseWorkflow(targetWorkflowId);
+  try {
+    await clearPersistedWorkflow(targetWorkflowId);
+  } finally {
+    await sendWorkflowStatus({ key: '', done: true, cancelled: true }, targetWorkflowId, targetSessionId, targetClientId);
+  }
+}
+
+function releaseWorkflow(workflowId: string): void {
+  if (activeWorkflowId !== workflowId) return;
+  activeWorkflowId = undefined;
+  activeSessionId = undefined;
+  activeClientId = undefined;
+  if (standbyProvider !== 'meta') trackMetaHostAccess();
 }
 
 function checkAborted(workflowId: string): void {
@@ -1234,23 +1250,17 @@ async function executeWorkflow(params: SendParams): Promise<void> {
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'AbortError')) await sendSystemError(errorMessage(error), workflowId);
   } finally {
-    stepRecovery.cancel(workflowId);
-    const completionClientId = activeWorkflowId === workflowId ? activeClientId : params.clientId;
-    const cancelled = workflowAborted || activeWorkflowId !== workflowId;
-    // Close panel ownership before broadcasting, but keep the active ID until
-    // cleanup so a reconnect cannot restore the still-persisted checkpoint.
-    workflowLifecycle.finish(workflowId);
-    await sendWorkflowStatus({ key: '', done: true, cancelled }, workflowId, params.sessionId, completionClientId);
-    try {
-      await clearPersistedWorkflow(workflowId);
-    } finally {
-      // The panel has been told that the workflow ended. Release it even when
-      // its saved records could not be cleared.
-      if (activeWorkflowId === workflowId) {
-        activeWorkflowId = undefined;
-        activeSessionId = undefined;
-        activeClientId = undefined;
-        if (standbyProvider !== 'meta') trackMetaHostAccess();
+    // Stop already finalized a cancelled workflow.
+    if (workflowLifecycle.current(workflowId)) {
+      stepRecovery.cancel(workflowId);
+      const completionClientId = activeWorkflowId === workflowId ? activeClientId : params.clientId;
+      const cancelled = workflowAborted || activeWorkflowId !== workflowId;
+      workflowLifecycle.finish(workflowId);
+      await sendWorkflowStatus({ key: '', done: true, cancelled }, workflowId, params.sessionId, completionClientId);
+      try {
+        await clearPersistedWorkflow(workflowId);
+      } finally {
+        releaseWorkflow(workflowId);
       }
     }
   }
@@ -1789,7 +1799,11 @@ async function clearPersistedWorkflow(workflowId: string): Promise<void> {
     try {
       const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
       const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
-      if (checkpoint?.workflowId === workflowId) await chrome.storage.local.remove(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+      if (checkpoint?.workflowId === workflowId) {
+        // If removal fails, erase the saved prompt and invalidate restore.
+        await chrome.storage.local.remove(WORKFLOW_CHECKPOINT_STORAGE_KEY)
+          .catch(() => chrome.storage.local.set({ [WORKFLOW_CHECKPOINT_STORAGE_KEY]: null }));
+      }
     } catch (error) {
       failures.push(error);
     }

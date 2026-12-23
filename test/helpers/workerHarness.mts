@@ -51,6 +51,8 @@ export function worker(
   extras: {
     session?: Record<string, unknown>;
     beforeStorageSet?: (area: 'local' | 'session', updates: Record<string, unknown>) => Promise<void> | void;
+    beforeLocalRemove?: (key: string) => Promise<void> | void;
+    beforeStopAcknowledgement?: () => Promise<void>;
     rejectSend?: AIProvider[];
     metaHostPermitted?: boolean;
     panelBehaviorError?: boolean;
@@ -115,7 +117,10 @@ export function worker(
         if (values === local && extras.beforeLocalSet) await extras.beforeLocalSet(updates);
         Object.assign(values, updates);
       },
-      remove: async (key: string) => { delete values[key]; },
+      remove: async (key: string) => {
+        if (values === local && extras.beforeLocalRemove) await extras.beforeLocalRemove(key);
+        delete values[key];
+      },
       setAccessLevel: async () => {},
     };
   }
@@ -170,6 +175,7 @@ export function worker(
         }
         if (message.action === 'QUERY_PROVIDER_REQUEST_STATE') return extras.resumeSnapshot ?? { state: 'idle', submission: 'not_submitted' };
         if (message.action === 'STOP_GENERATION') stops.push({ ...message, tabId: id });
+        if (message.action === 'STOP_GENERATION' && extras.beforeStopAcknowledgement) await extras.beforeStopAcknowledgement();
         return { ok: true };
       },
     },
