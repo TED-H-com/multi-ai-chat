@@ -150,6 +150,7 @@ jobs:
         shell: bash
         env:
           ARCHIVE: ${{ steps.package.outputs.archive }}
+          PUBLISH_MODE: ${{ inputs.publish_mode }}
         run: |
           set -euo pipefail
           python3 scripts/package-extension.py --output "$ARCHIVE"
@@ -160,11 +161,24 @@ jobs:
           sha256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
           printf '%s  %s\n' "$sha256" "$(basename "$ARCHIVE")" > "${ARCHIVE}.sha256"
           release_checksum="store/multi-ai-chat-store-v${{ steps.package.outputs.version }}.zip.sha256"
-          if [[ -e "$release_checksum" || -L "$release_checksum" ]] && ! cmp -s "$release_checksum" "${ARCHIVE}.sha256"; then
-            echo "Built archive does not match the committed release checksum in $release_checksum." >&2
+          if [[ -e "$release_checksum" || -L "$release_checksum" ]]; then
+            if ! cmp -s "$release_checksum" "${ARCHIVE}.sha256"; then
+              echo "Built archive does not match the committed release checksum in $release_checksum." >&2
+              exit 1
+            fi
+          elif [[ "${PUBLISH_MODE:-}" == "staged" || "${PUBLISH_MODE:-}" == "automatic" ]]; then
+            # A release that reaches users must be the archive that was reviewed and tagged.
+            echo "No committed release checksum at $release_checksum. Commit it with the release before publishing." >&2
             exit 1
           fi
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Test the packaged extension against local provider pages
+        if: inputs.publish_mode != 'status-only'
+        id: smoke
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:browser
 
       - name: Upload package artifact
         if: inputs.publish_mode != 'status-only'

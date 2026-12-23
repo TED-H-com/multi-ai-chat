@@ -73,21 +73,44 @@ test('the Store workflow blocks a mismatched release checksum before any upload'
   const archive = join(root, 'runner', filename);
   // macOS supplies shasum instead of the Ubuntu runner's sha256sum.
   const tools = 'command -v sha256sum >/dev/null || sha256sum() { shasum -a 256 "$@"; }\n';
-  const run = () => spawnSync('bash', ['-c', tools + script], {
+  const run = (mode = 'upload-only') => spawnSync('bash', ['-c', tools + script], {
     cwd: root, encoding: 'utf8',
-    env: { ...process.env, ARCHIVE: archive, GITHUB_OUTPUT: join(root, 'output') },
+    env: { ...process.env, ARCHIVE: archive, GITHUB_OUTPUT: join(root, 'output'), PUBLISH_MODE: mode },
   });
   const absent = run();
   assert.equal(absent.status, 0, absent.stderr);
+  // Only a draft upload may proceed without the checksum committed with the release.
+  for (const mode of ['staged', 'automatic']) {
+    const unpinned = run(mode);
+    assert.notEqual(unpinned.status, 0, mode);
+    assert.match(unpinned.stderr, /No committed release checksum/);
+  }
   copyFileSync(`${archive}.sha256`, checksum);
-  const matching = run();
-  assert.equal(matching.status, 0, matching.stderr);
+  for (const mode of ['upload-only', 'staged', 'automatic']) {
+    const matching = run(mode);
+    assert.equal(matching.status, 0, matching.stderr);
+  }
   writeFileSync(source, 'different build');
   // A fresh runner has no sidecar of its own to catch the mismatch.
   rmSync(`${archive}.sha256`);
-  const mismatch = run();
-  assert.notEqual(mismatch.status, 0);
-  assert.match(mismatch.stderr, /checksum/i);
+  for (const mode of ['upload-only', 'staged', 'automatic']) {
+    const mismatch = run(mode);
+    assert.notEqual(mismatch.status, 0, mode);
+    assert.match(mismatch.stderr, /does not match the committed release checksum/);
+  }
+});
+
+test('the Store workflow tests the packaged extension in Chromium before any upload', () => {
+  const workflow = load(readFileSync('.github/workflows/chrome-web-store.yml', 'utf8'));
+  const steps = workflow.jobs.publish.steps;
+  const smoke = steps.findIndex((step: any) => /^\s*npm run test:browser\s*$/m.test(step.run ?? ''));
+  assert.ok(smoke >= 0, 'browser smoke step is missing');
+  // Every mode that uploads must pass it; only the read-only status check skips it.
+  assert.equal(steps[smoke].if, "inputs.publish_mode != 'status-only'");
+  assert.equal(steps[smoke]['continue-on-error'], undefined);
+  assert.ok(smoke > steps.findIndex((step: any) => step.id === 'bundle'));
+  assert.ok(smoke < steps.findIndex((step: any) => step.id === 'auth'));
+  assert.ok(smoke < steps.findIndex((step: any) => step.id === 'cws'));
 });
 
 test('development source maps avoid eval under MV3 and production keeps source maps off', () => {
