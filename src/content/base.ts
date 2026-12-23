@@ -1191,6 +1191,8 @@ function composerTextMatches(input: Element, expected: string): boolean {
 function defaultInjectInput(input: Element, text: string): void {
   const element = input as HTMLElement;
   focusWithoutScroll(element);
+  // Let the shared prompt verification check any draft restored on focus.
+  if (getExactInputText(input).trim()) return;
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     const prototype = input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, text);

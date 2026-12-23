@@ -685,3 +685,43 @@ test('a confirmed ChatGPT turn with no answer ends with a provider error and con
   assert.equal(diagnostics.currentResponseLength, 0);
   assert.doesNotMatch(JSON.stringify(states), /sensitive/);
 });
+
+test('Grok preserves a textarea draft restored synchronously on focus', async t => {
+  const app = page(t, 'grok');
+  const editor = app.body.append(new app.Textarea({ 'aria-label': 'Ask Grok anything' }));
+  const send = app.body.add('button', { 'data-testid': 'chat-submit' });
+  const focus = editor.focus.bind(editor);
+  editor.focus = () => { focus(); editor.value = 'restored draft'; };
+  await app.send();
+  await app.advance(2000);
+  assert.equal(editor.value, 'restored draft');
+  assert.equal(send.clicks, 0);
+  assert.match(app.done()[0], /error.existing_draft/);
+});
+
+test('ChatGPT preserves a rich editor draft restored synchronously on focus', async t => {
+  const app = page(t, 'chatgpt');
+  app.body.add('button', { 'aria-label': 'Open profile menu' });
+  const editor = app.body.add('div', { id: 'prompt-textarea', contenteditable: 'true' });
+  const send = app.body.add('button', { 'data-testid': 'send-button' });
+  const focus = editor.focus.bind(editor);
+  editor.focus = () => { focus(); editor.textContent = 'restored draft'; };
+  await app.send();
+  await app.advance(2000);
+  assert.equal(editor.textContent, 'restored draft');
+  assert.equal(send.clicks, 0);
+  assert.match(app.done()[0], /error.existing_draft/);
+});
+
+for (const provider of ['grok', 'chatgpt'] as const) {
+  test(`${provider} can send an identical prompt restored on focus without rewriting it`, async t => {
+    const app = page(t, provider);
+    const form = composer(app, provider);
+    const editor = form.querySelector('textarea') as InstanceType<typeof app.Textarea>;
+    const focus = editor.focus.bind(editor);
+    editor.focus = () => { focus(); editor.value = 'prompt'; };
+    await app.start();
+    assert.equal(editor.events.length, 0);
+    assert.equal(form.querySelector('button')?.clicks, 1);
+  });
+}

@@ -121,6 +121,10 @@ createContentScript({
   injectInput: async (el: Element, text: string, isActive: () => boolean = () => true) => {
     const editor = el as HTMLElement;
     focusWithoutScroll(editor);
+    if (readGrokComposerText(el).trim()) {
+      if (grokComposerMatches(el, text)) return;
+      throw new Error('live editor contains different text');
+    }
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
       const prototype = el instanceof HTMLTextAreaElement
         ? window.HTMLTextAreaElement.prototype
@@ -133,7 +137,6 @@ createContentScript({
       }));
       return;
     }
-    if (readGrokComposerText(el).trim()) throw new Error('live editor contains different text');
     const selection = window.getSelection();
     if (!selection || typeof document.execCommand !== 'function') {
       throw new Error('native contenteditable insertion unavailable');
