@@ -158,3 +158,69 @@ test('a stalled tab query shares the readiness deadline and can still populate a
   await app.send('free', ['claude']);
   assert.deepEqual(app.sent.map(message => message.provider), ['claude']);
 });
+
+test('a pending switch keeps Debate saved and silent until a later reconnect after navigation', async t => {
+  const checkpoint = debate();
+  const marker = { ...reconnect.payload, workflowId: checkpoint.workflowId, startedAt: checkpoint.createdAt };
+  const app = worker({ multiAiWorkflowCheckpoint: checkpoint, pendingConversationSwitch: 'session' }, true, {}, [], {
+    session: { multiAiActiveWorkflow: marker },
+  });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await setImmediate();
+  assert.equal(app.sent.length, 0);
+  assert.equal(app.broadcasts.some(message => message.action === 'WORKFLOW_STATUS' || message.provider === 'system'), false);
+  assert.deepEqual(app.local.multiAiWorkflowCheckpoint, checkpoint);
+  assert.deepEqual(app.session.multiAiActiveWorkflow, marker);
+
+  const switched = await app.command({ action: 'RESET_PROVIDER_SESSIONS' });
+  assert.equal(switched.ok, true);
+  app.local.pendingConversationSwitch = null;
+  for (const tabId of app.navigated) {
+    app.setDocumentId(tabId, `new-${tabId}`);
+    app.updateTab(tabId, { status: 'complete' });
+  }
+  await app.command(reconnect);
+  await waitUntil(() => !app.local.multiAiWorkflowCheckpoint, 'resumed Debate completion');
+  assert.deepEqual(app.sent.map(message => message.provider), debateProviders);
+  assert.ok(app.sent.every(message => message.documentId === `new-${message.tabId}`));
+});
+
+test('restore rechecks a switch saved while waiting for the workflow start gate', async t => {
+  const creation = Promise.withResolvers<void>();
+  const checkpoint = debate();
+  const app = worker({ multiAiWorkflowCheckpoint: checkpoint }, true, {}, [], {
+    async beforeCreate(tab) {
+      await creation.promise;
+      tab.status = 'complete';
+    },
+  });
+  t.after(() => { creation.resolve(); app.close(); });
+  await app.ready;
+  const opening = app.command({ action: 'OPEN_LOGIN', provider: 'claude', payload: { fresh: true } });
+  await waitUntil(() => app.created.length === 1, 'tab creation inside the gate');
+  await app.command(reconnect);
+  await setImmediate();
+  app.local.pendingConversationSwitch = checkpoint.sessionId;
+  creation.resolve();
+  assert.equal((await opening).ok, true);
+  await setImmediate();
+  assert.equal(app.sent.length, 0);
+  assert.equal(app.broadcasts.some(message => message.action === 'WORKFLOW_STATUS'), false);
+  assert.deepEqual(app.local.multiAiWorkflowCheckpoint, checkpoint);
+
+  app.local.pendingConversationSwitch = null;
+  await app.command(reconnect);
+  await waitUntil(() => !app.local.multiAiWorkflowCheckpoint, 'completion after clearing the switch');
+  assert.deepEqual(app.sent.map(message => message.provider), debateProviders);
+});
+
+test('a switch in another session does not block this Debate', async t => {
+  const app = worker({ multiAiWorkflowCheckpoint: debate(), pendingConversationSwitch: 'other' });
+  t.after(app.close);
+  await app.command(reconnect);
+  await waitUntil(() => !app.local.multiAiWorkflowCheckpoint, 'unrelated session completion');
+  assert.deepEqual(app.sent.map(message => message.provider), debateProviders);
+  assert.equal(app.local.pendingConversationSwitch, 'other');
+});

@@ -1469,12 +1469,13 @@ async function notifyInterruptedWorkflow(target?: { clientId?: string; sessionId
   }
   if (target?.clientId && target.sessionId) {
     const restoreTarget = { clientId: target.clientId, sessionId: target.sessionId };
-    const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+    const checkpointStored = await chrome.storage.local.get([WORKFLOW_CHECKPOINT_STORAGE_KEY, 'pendingConversationSwitch']);
     if (activeWorkflowId || restoreInFlight) return;
     const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
     if (checkpoint && checkpoint.sessionId === target.sessionId
       && (checkpoint.mode === 'roundtable' || checkpoint.mode === 'debate'
         || checkpoint.mode === 'consult' || checkpoint.mode === 'coding')) {
+      if (checkpointStored.pendingConversationSwitch === target.sessionId) return;
       restoreInFlight = restoreCheckpointedWorkflow(checkpoint, restoreTarget)
         .finally(() => { restoreInFlight = undefined; });
       await restoreInFlight;
@@ -1509,6 +1510,9 @@ async function initializeCheckpointRestore(
 ): Promise<WorkflowCheckpoint | undefined> {
   await providerSelectionReady;
   if (activeWorkflowId || checkpoint.sessionId !== target.sessionId) return undefined;
+  // The panel may have started switching while restore waited for the start gate.
+  const stored = await chrome.storage.local.get('pendingConversationSwitch');
+  if (stored.pendingConversationSwitch === target.sessionId) return undefined;
   if (!workflowLifecycle.register({ workflowId: checkpoint.workflowId, sessionId: checkpoint.sessionId, clientId: target.clientId })) return undefined;
   activeWorkflowId = checkpoint.workflowId;
   activeSessionId = checkpoint.sessionId;
