@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 interface TurnModule {
   runCheckpointedRecoverableTurn: (turn: unknown, prompt: string, workflowId: string, dependencies: unknown) => Promise<string>;

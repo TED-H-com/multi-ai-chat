@@ -2,6 +2,7 @@
 // Observes runtime events and reads Meta DOM metadata; never sends/clicks/types.
 // Visible composers record matched selectors, container test ids, roles, aria-labels, and lengths.
 // Finish with: copy(JSON.stringify(await metaStep3Probe.stop(), null, 2))
+// oxlint-disable-next-line typescript/no-floating-promises -- The script returns this promise so DevTools callers can await listener registration.
 (async () => {
   if (!globalThis.chrome?.runtime?.onMessage || !chrome.scripting?.executeScript) {
     throw new Error('Run this snippet in the unpacked extension service-worker DevTools.');
@@ -145,7 +146,7 @@
     async stop() {
       stopped = true;
       chrome.runtime.onMessage.removeListener(onMessage);
-      await Promise.allSettled([...pending]);
+      await Promise.allSettled(pending);
       return snapshot();
     },
   };

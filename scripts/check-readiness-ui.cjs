@@ -177,6 +177,7 @@ async function run(browser) {
     try {
       const assets = {
         '/sidepanel.html': ['text/html', 'sidepanel.html'],
+        '/react.js': ['application/javascript', 'react.js'],
         '/sidepanel.js': ['application/javascript', 'sidepanel.js'],
         '/sidepanel.css': ['text/css', 'sidepanel.css'],
       };

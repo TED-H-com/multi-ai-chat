@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 function modules() {
   const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));

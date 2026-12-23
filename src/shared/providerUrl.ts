@@ -13,8 +13,9 @@ const PROVIDER_BY_HOSTNAME: Readonly<Record<string, AIProvider>> = {
 export function getProviderFromUrl(value: string): AIProvider | null {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:') return null;
-    return PROVIDER_BY_HOSTNAME[url.hostname] ?? null;
+    if (url.protocol !== 'https:' || url.port || url.username || url.password) return null;
+    return Object.prototype.hasOwnProperty.call(PROVIDER_BY_HOSTNAME, url.hostname)
+      ? PROVIDER_BY_HOSTNAME[url.hostname] : null;
   } catch {
     return null;
   }

@@ -67,13 +67,13 @@ export function currentSemanticResponseText<T>(
   responses: readonly T[],
   baseline: SemanticResponseBaseline,
   readText: (response: T) => string | null,
-  currentTurnConfirmed = true,
+  currentTurnConfirmed = responses.length > baseline.count,
 ): string | null {
   // A failed request can keep streaming after STOP_GENERATION has reset local state. Its
   // assistant turn may be appended after the Retry baseline, so count growth alone is not
   // proof that a response belongs to Retry. Strong-tracking providers first require the new
   // matching user turn that the site renders for the accepted send.
-  if (!currentTurnConfirmed) return null;
+  if (!currentTurnConfirmed || !responses.length) return null;
 
   // Never fall through to an older non-empty answer while the newly appended assistant turn
   // is still an empty shell. Only elements beyond the captured turn count belong to it.
@@ -81,10 +81,9 @@ export function currentSemanticResponseText<T>(
     return latestNonEmptyText(responses.slice(baseline.count), readText);
   }
 
-  // Grok can recycle its last assistant container instead of appending one. Element identity
-  // then stays unchanged. currentTurnConfirmed prevents a failed request's late stream from
-  // being attributed to Retry before Retry has a matching user turn.
-  const latestText = latestNonEmptyText(responses, readText);
+  // For a reused slot or shorter history, only the independently confirmed
+  // last reply is eligible. Never fall back to an earlier historical reply.
+  const latestText = readText(responses[responses.length - 1]);
   return latestText && latestText !== baseline.latestText ? latestText : null;
 }
 

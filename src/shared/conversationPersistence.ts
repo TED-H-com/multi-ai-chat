@@ -6,6 +6,7 @@ const MAX_CONVERSATION_STORAGE_BYTES = 7_500_000;
 export interface ConversationPersistPayload {
   conversations: Conversation[];
   activeConversationId: string;
+  pendingConversationSwitch?: string | null;
 }
 
 export interface ConversationPersistInputs {
@@ -19,9 +20,10 @@ export interface ConversationPersistInputs {
 
 export interface ConversationPersister {
   track(payload: ConversationPersistPayload | null): void;
-  enable(): void;
+  enable(storedRevision?: unknown): void;
+  cleanRevision(): number | undefined;
   debounce(): void;
-  flush(): void;
+  flush(): Promise<boolean>;
   peek(): ConversationPersistPayload | null;
 }
 
@@ -67,17 +69,20 @@ export function usableConversations(raw: unknown): Conversation[] {
   const usable: Conversation[] = [];
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-    const conversation = entry as Conversation;
+    let conversation = entry as Conversation;
     if (typeof conversation.id !== 'string' || !conversation.id) continue;
-    if (conversation.messages == null) {
-      usable.push(conversation);
-      continue;
+    if (typeof conversation.title !== 'string') conversation = { ...conversation, title: '' };
+    if (!['free', 'debate', 'consult', 'coding', 'roundtable'].includes(conversation.mode)) {
+      conversation = { ...conversation, mode: 'free', roles: undefined };
     }
+    if (conversation.messages == null) conversation = { ...conversation, messages: [] };
     if (!Array.isArray(conversation.messages)) continue;
     const messages = conversation.messages.filter((message): message is ChatMessage => (
       Boolean(message)
       && typeof message === 'object'
-      && typeof (message as ChatMessage).id === 'string'
+      && typeof message.id === 'string'
+      && typeof message.content === 'string'
+      && (message.role === 'user' || message.role === 'ai')
     ));
     if (messages.length === conversation.messages.length) usable.push(conversation);
     else usable.push({ ...conversation, messages });
@@ -109,7 +114,12 @@ export function commitActiveConversation(
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
-  if (existing && sameConversationContent(existing, next)) return conversations;
+  if (existing && sameConversationContent(existing, next)) {
+    if (existing.title === next.title && JSON.stringify(existing.roles) === JSON.stringify(next.roles)) return conversations;
+    // Selecting a chat can repair standby roles or regenerate the title.
+    // Keep such metadata updates in place so they cannot bypass the history budget.
+    return conversations.map(item => item === existing ? { ...next, updatedAt: existing.updatedAt } : item);
+  }
   return [next, ...conversations.filter((conversation) => conversation.id !== active.id)]
     .sort((first, second) => second.updatedAt - first.updatedAt)
     .slice(0, MAX_CONVERSATIONS);
@@ -118,11 +128,15 @@ export function commitActiveConversation(
 export function toPersistPayload(
   conversations: Conversation[],
   activeConversationId: string,
+  pendingConversationSwitch: string | null = null,
 ): ConversationPersistPayload {
-  return {
-    conversations: fitConversationsForStorage(conversations),
-    activeConversationId,
-  };
+  const fitted = fitConversationsForStorage(conversations);
+  // Browsing an older chat must never displace more recent durable history.
+  // Refuse the write so the panel can offer export and retry.
+  if (fitted.length < conversations.length && !fitted.some(item => item.id === activeConversationId)) {
+    throw new RangeError('Selected conversation exceeds the history budget');
+  }
+  return { conversations: fitted, activeConversationId, pendingConversationSwitch };
 }
 
 export function payloadFromInputs(
@@ -131,41 +145,45 @@ export function payloadFromInputs(
   now = Date.now(),
 ): ConversationPersistPayload | null {
   if (!inputs.activeConversationId) return null;
-  return toPersistPayload(commitActiveConversation(inputs.conversations, {
+  const conversations = commitActiveConversation(inputs.conversations, {
     id: inputs.activeConversationId,
     messages: inputs.messages,
     mode: inputs.mode,
     roles: inputs.roles,
     providerUrls: inputs.providerUrls,
-  }, untitled, now), inputs.activeConversationId);
+  }, untitled, now);
+  return { conversations, activeConversationId: inputs.activeConversationId };
 }
 
 export function fitConversationsForStorage(conversations: Conversation[]): Conversation[] {
-  const persisted = [...conversations];
   const encoder = new TextEncoder();
+  const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
+  let size = 2; // Array brackets
+  for (let index = 0; index < conversations.length; index++) {
+    const conversation = conversations[index];
+    size += bytes(conversation) + (index ? 1 : 0);
+    if (size <= MAX_CONVERSATION_STORAGE_BYTES) continue;
+    if (index) return conversations.slice(0, index);
 
-  let currentSize = encoder.encode(JSON.stringify(persisted)).byteLength;
-  while (persisted.length > 1 && currentSize > MAX_CONVERSATION_STORAGE_BYTES) {
-    const removed = persisted.pop();
-    currentSize -= encoder.encode(JSON.stringify(removed)).byteLength + 1; // +1 for the comma (approximate)
-  }
-
-  if (persisted.length === 1) {
-    currentSize = encoder.encode(JSON.stringify(persisted)).byteLength;
-    if (currentSize > MAX_CONVERSATION_STORAGE_BYTES) {
-      const conversation = { ...persisted[0], messages: [...persisted[0].messages] };
-      while (conversation.messages.length > 2 && currentSize > MAX_CONVERSATION_STORAGE_BYTES) {
-        const removed = conversation.messages.shift();
-        currentSize -= encoder.encode(JSON.stringify(removed)).byteLength + 1;
-      }
-      persisted[0] = conversation;
+    const messages = conversation.messages ?? [];
+    let start = 0;
+    while (messages.length - start > 2 && size > MAX_CONVERSATION_STORAGE_BYTES) {
+      size -= bytes(messages[start++]) + 1;
     }
+    return [{ ...conversation, messages: messages.slice(start) }];
   }
-  return persisted;
+  return conversations.slice();
+}
+
+function sameSnapshot(snapshot: ConversationPersistPayload, saved: ConversationPersistPayload | null): boolean {
+  return snapshot.conversations === saved?.conversations
+    && snapshot.activeConversationId === saved.activeConversationId
+    && (snapshot.pendingConversationSwitch ?? null) === (saved.pendingConversationSwitch ?? null);
 }
 
 export function createConversationPersister(options: {
-  write: (payload: ConversationPersistPayload) => void | Promise<void>;
+  write: (payload: ConversationPersistPayload, nextRevision: number) => void | Promise<void>;
+  onFailureChange?: (failed: boolean) => void;
   delayMs?: number;
   schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   cancel?: (id: ReturnType<typeof setTimeout>) => void;
@@ -173,48 +191,83 @@ export function createConversationPersister(options: {
   const delayMs = options.delayMs ?? 350;
   const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
   const cancelTimer = options.cancel ?? ((id) => clearTimeout(id));
-  let enabled = false;
+  let revision = 0;
+  let base: { revision: number; saved: ConversationPersistPayload | null } | undefined;
+  let inFlight: { revision: number; snapshot: ConversationPersistPayload; result: Promise<boolean> }[] = [];
   let latest: ConversationPersistPayload | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function track(payload: ConversationPersistPayload | null): void {
-    latest = payload;
+    // Transcript updates (including pagehide) don't resolve navigation.
+    latest = payload && payload.pendingConversationSwitch === undefined
+      && latest?.pendingConversationSwitch === payload.activeConversationId
+      ? { ...payload, pendingConversationSwitch: payload.activeConversationId }
+      : payload;
   }
 
-  function enable(): void {
-    enabled = true;
+  function enable(storedRevision: unknown = 0): void {
+    base = { revision: typeof storedRevision === 'number' ? storedRevision : 0, saved: latest };
+    inFlight = [];
+  }
+
+  function cleanRevision(): number | undefined {
+    if (!base || !latest || inFlight.length || !sameSnapshot(latest, base.saved)) return undefined;
+    return base.revision;
   }
 
   function debounce(): void {
-    if (!enabled || !latest) return;
+    if (!base || !latest) return;
     if (timer !== undefined) cancelTimer(timer);
     timer = schedule(() => {
       timer = undefined;
-      flush();
+      void flush();
     }, delayMs);
   }
 
-  function flush(): void {
+  function flush(): Promise<boolean> {
     if (timer !== undefined) {
       cancelTimer(timer);
       timer = undefined;
     }
-    if (!enabled || !latest) return;
+    if (!base || !latest || cleanRevision() !== undefined) return Promise.resolve(true);
+    const previous = inFlight[inFlight.length - 1];
+    if (previous && sameSnapshot(latest, previous.snapshot)) return previous.result;
+
+    const snapshot = latest;
+    const hydrated = base;
+    const nextRevision = (previous?.revision ?? base.revision) + 1;
+    const current = ++revision;
+    const finish = (success: boolean) => {
+      if (base !== hydrated) return success;
+      // A newer successful write supersedes all earlier snapshots. A failure
+      // leaves the last saved revision available for retry.
+      inFlight = inFlight.filter(write => success ? write.revision > nextRevision : write.revision !== nextRevision);
+      if (success && nextRevision > hydrated.revision) {
+        hydrated.revision = nextRevision;
+        hydrated.saved = snapshot;
+      }
+      if (current === revision) options.onFailureChange?.(!success);
+      return success;
+    };
     try {
-      const result = options.write(latest);
-      if (result && typeof result.then === 'function') void result.catch(() => {});
+      // pagehide can destroy the panel before any asynchronous work runs.
+      const write = options.write(snapshot, nextRevision);
+      if (!write) return Promise.resolve(finish(true));
+      const result = write.then(() => finish(true), () => finish(false));
+      inFlight.push({ revision: nextRevision, snapshot, result });
+      return result;
     } catch {
-      // Quota / shutdown failures must not surface as unhandled rejections.
+      return Promise.resolve(finish(false));
     }
   }
 
-  return { track, enable, debounce, flush, peek: () => latest };
+  return { track, enable, cleanRevision, debounce, flush, peek: () => latest };
 }
 
 function sameConversationContent(existing: Conversation, next: Conversation): boolean {
-  return existing.title === next.title
-    && existing.mode === next.mode
-    && JSON.stringify(existing.roles) === JSON.stringify(next.roles)
-    && JSON.stringify(existing.messages) === JSON.stringify(next.messages)
+  return existing.mode === next.mode
+    && existing.messages?.length === next.messages.length
+    && existing.messages.every((message, index) => message === next.messages[index]
+      || JSON.stringify(message) === JSON.stringify(next.messages[index]))
     && JSON.stringify(existing.providerUrls ?? {}) === JSON.stringify(next.providerUrls ?? {});
 }

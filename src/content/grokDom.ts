@@ -80,16 +80,6 @@ export function isGrokGenerationActive<T>(
   return signals.streaming || signals.thinkingTexts.some(isActiveThinkingText);
 }
 
-export function updateGrokTextControl(
-  control: { value: string },
-  text: string,
-  setNativeValue: (value: string) => void,
-  dispatchInput: (value: string) => void,
-): void {
-  setNativeValue(text);
-  dispatchInput(text);
-}
-
 /**
  * Read the same visual/editor content used for send verification. ProseMirror
  * renders paragraphs as DOM blocks: textContent concatenates them while
@@ -106,6 +96,8 @@ export function readGrokComposerText(input: Element): string {
 export function grokComposerMatches(input: Element, expected: string): boolean {
   const normalizeEndings = (value: string) => value.replace(/\r\n?/g, '\n');
   const visual = normalizeEndings(readGrokComposerText(input));
+  // A textarea's textContent is its default, even after the user edits the value.
+  if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') return visual === normalizeEndings(expected);
   const raw = normalizeEndings(input.textContent ?? '');
   return normalizedComposerText(visual) === normalizedComposerText(expected)
     || normalizedComposerText(raw) === normalizedComposerText(expected);

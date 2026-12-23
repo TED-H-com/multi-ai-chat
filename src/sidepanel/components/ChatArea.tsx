@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ChatMessage, ChatMode } from '../../shared/types';
 import { AI_PROVIDERS } from '../../shared/constants';
 import { t } from '../../shared/i18n';

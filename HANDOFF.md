@@ -1,76 +1,38 @@
-# Multi AI Chat 遷移與接手索引
+# Multi-AI Chat v0.5.0 交接索引
 
-更新日期：2026-10-19。本 workspace 是 Chrome Side Panel extension，程式版本為 **0.4.0**。本次已同步 master、核對交接資料與封存改動；現有備份沒有需要直接套回這個 repo 的 patch。
+Multi-AI Chat 是以 TypeScript 和 React 開發的 Chrome 側邊面板擴充功能，採用 Manifest V3。它直接操作已登入的 ChatGPT、Claude、Gemini 和 Grok 分頁，支援自由分送、四方辯證、多方諮詢、Coding 和道理辯證。不需要模型 API 金鑰，也沒有獨立的對話伺服器。
 
-後續已完成 [2026-10-19 issues、PR 與 webchat 測試](store/WEBCHAT-QC-2026-10-19.zh-TW.md)：ChatGPT 修正由 PR 77 提供；PR 71 已完成短視窗、復原與 Grok 登入阻擋修正，並整合 React／React DOM、Webpack、PostCSS 更新。Node 22 的 450 項測試與五語 100 組 UI 檢查通過，新版 Gemini 訪客收發也通過。先前排隊的 GitHub CI／CodeQL 已全部通過；其他 provider 的限制與實測範圍見報告。
+## 程式與文件
 
-[v0.4.0 已在 GitHub 發布](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.4.0)，發布 commit 為 `2dc49c31009f5f5db22505a24880560de4196215`，升版 PR 82 的 CI／CodeQL 通過。ZIP 與 checksum 已下載回驗，runtime bundles 與已驗證候選相同。Chrome Web Store [自動送審流程](https://github.com/TED-H-com/multi-ai-chat/actions/runs/39303848603)已啟動，需經既有 environment 人工核准後才會上傳及送審；不能把 GitHub 發布當成商店已上架。詳見[發布說明](store/RELEASE-v0.4.0.md)。
-
-## 目前程式基準
-
-| 項目 | 整理結果 |
+| 位置 | 用途 |
 | --- | --- |
-| Repository | `https://github.com/TED-H-com/multi-ai-chat.git` |
-| 本機位置 | `/home/thuang/projects/multi-ai-chat` |
-| 同步基準 | `c8205af2519ef9dfdfac565b7c8518efeef6a952`，2026-10-19 fetch 後的 `origin/master` |
-| 本次同步 | 從 `92fdbdf` fast-forward 12 個 commits；包含網站圖解、文件、組織連結及 lockfile 更新 |
-| Worktree 與 stash | 一個主 worktree，沒有本地 stash；同步前工作目錄乾淨 |
-| 技術版本 | `package.json` 宣告 React 19、Tailwind CSS 4、TypeScript 6、Webpack 5，Node 要求 `>=22.18.0` |
+| [public/manifest.json](public/manifest.json) | 擴充功能版本、權限、側邊面板與背景服務程式的進入點 |
+| [src/background/](src/background/) | `service-worker.ts` 管理分頁、分派請求，並依儲存的進度復原工作流程 |
+| [src/content/](src/content/) | `base.ts` 處理輸入、送出與擷取回答，各家 AI 的檔案負責辨識網頁元素 |
+| [src/sidepanel/](src/sidepanel/) | `App.tsx` 管理介面、對話切換與歷史記錄，`replay.ts` 追蹤各家 AI 是否需要先前的回答 |
+| [src/shared/](src/shared/) | 共用型別、五語介面文字、對話儲存與復原規則 |
+| [test/](test/)、[scripts/](scripts/) | `test/` 收錄回歸、瀏覽器與效能測試。`scripts/` 提供版本檢查、打包和商店發布工具 |
+| [store/](store/) | [版本說明](store/RELEASE-v0.5.0.md)、[商店文案](store/SUBMISSION.md)、[隱私權政策](store/PRIVACY.md)與 [Meta AI 實測清單](store/META-AI-SMOKE.md) |
+| [site/](site/)、[.github/workflows/](.github/workflows/) | `site/` 包含官網靜態檔案與五語文案。工作流程分別負責 CI、Pages 部署和商店發布 |
 
-上述 SHA 是同步程式碼的基準，本次交接文件由後續本機 docs commit 保存。再次接手時，先以 `git status --short --branch` 與 `git log -1` 確認當下狀態。
+## 本機驗證
 
-## 交接資料從哪裡讀
+使用 Node.js 22.18 以上版本，先在專案根目錄執行 `npm ci`。測試需要 Bash、jq 和 Python 3。商店發布工具需要 Bash 3.2 以上版本、curl 和 jq。瀏覽器測試另需 OpenSSL 和 Playwright 的 Chromium。
 
-| 資料 | 用途與時效 |
-| --- | --- |
-| 本檔 | 遷移結果、patch 處理決定及後續接手入口 |
-| [v0.3.0 發布交接](store/V0.3.0-HANDOFF.zh-TW.md) | 2026-09-24 的發布背景、Meta 刻意保留的行為及發布流程；其中依賴升級待辦已過時 |
-| [PR 42 交接](store/PR42-HANDOFF.zh-TW.md) | 2026-09-20 的實作與測試證據；當時的 draft、0.2.3 與未合併狀態已被後續提交取代 |
-| [目前本機 session 摘要](.claude-memory/session.md) | 此機的接手提示，受 Git ignore 保護 |
-| [原始 session 筆記封存](.claude-memory/archive/session-2026-09-20.md) | 舊 `.claude-memory/session.md` 完整原文，逐位元組保存 |
-| [舊 worktree 封存說明](.claude-memory/qa/grok-sweep/ARCHIVED.md) | 2026-09-30 的六組 worktree 處理決定 |
-| [本機備份清單](.claude-memory/migration-2026-10-19.json) | session 與封存檔案的位置、大小、SHA-256、可讀性及缺少的 rollout |
+1. `npm run verify` 依序檢查型別、建置正式版、執行回歸測試，並比對套件、鎖定檔與兩份資訊清單的版本。
+2. `npm run test:browser` 載入 `dist/`，在四個本機模擬網站檢查草稿保留、兩輪提問與串流回答，再確認重新載入面板後能讀回全部 10 則完整訊息。Linux 可先執行 `npx playwright install --with-deps chromium`。
+3. `npm run benchmark` 檢查對話儲存、整理對話摘錄和更新串流回答的效能。
 
-`.claude-memory/` 與 `~/migrate-castle1/` 是本機資料，不會隨 clone 帶到另一台機器。舊筆記中的 `/home/ted-h/` 是原機路徑；歷史 `/tmp/` 證據路徑不代表此機已有對應檔案。
+## 三個發布管道
 
-## Patch 與 worktree 的處理結果
+- **GitHub Releases**　確認版本一致後，執行 `python3 scripts/package-extension.py`，將產生於 `store/` 的 ZIP 和 SHA-256 檔附到 [v0.5.0 發布頁面](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0)。[CI](.github/workflows/ci.yml) 會重新打包，若版本庫中已有對應的 `.sha256` 檔，就會比對雜湊值。打包時若要覆寫不同的雜湊值，須指定 `--overwrite-checksum`。
+- **GitHub Pages**　推送到 `master` 的變更若包含 `site/` 或 [pages.yml](.github/workflows/pages.yml)，就會部署官網。也可以手動執行。
+- **Chrome 線上應用程式商店**　請參閱[發布與復原程序](store/PUBLISHING-RECOVERY.md)，在 `master` 手動執行[商店工作流程](.github/workflows/chrome-web-store.yml)。先用 `status-only` 檢查權限，再填入 `public/manifest.json` 的版本並選擇 `automatic`。流程確認上傳版本後才會送審，Google 核准後就會自動發布給所有使用者。商店可能暫時顯示舊版。
 
-`~/migrate-castle1/multi-ai-chat/` 在本次盤點時不存在。這個 repo 的舊改動實際保存在 `.claude-memory/qa/grok-sweep/`，每組都有 `worktree-final.patch`；部分另有 `worktree-untracked.tgz`。
+## 已知限制
 
-| 封存目錄 | Patch | 未追蹤檔封存 | 處理決定 |
-| --- | --- | --- | --- |
-| `meta/` | 15,295 bytes | 無 | 保留；Meta 改動已有整合紀錄 |
-| `persistence/` | 21,769 bytes | 有 | 保留；保存與 replay 修正已有整合紀錄，後續測試納入 PR 60 |
-| `workflow/` | 41,935 bytes | 無 | 保留；workflow 修正已整合，run marker 與回歸測試由 PR 60 收尾 |
-| `ui/` | 35,896 bytes | 有 | 保留；UI 修正已整合，執行中角色按鈕與長標籤由 PR 61 收尾 |
-| `release_audit/` | 空檔 | 有 | 保留；封存的是 release review 文件，不是待套的程式修改 |
-| `extension_qc/` | 空檔 | 有 | 保留；封存說明將舊測試 harness 與 fixture 文件列為已淘汰項目 |
-
-封存說明記載主要修正整合於 `d2f776b`；PR 60 合併點 `fd7e4fe`、PR 61 合併點 `dfdbcfd` 也都已是目前 master 的祖先。這些 patch 用於追查歷史，不整包重套。若日後發現仍有缺漏，針對具體行為與現行程式逐項比對。
-
-`~/migrate-castle1/multi-ai-chat-app/` 是另一個 **AI Sister 網頁專案**。其中 `wip-tracked.patch`、`castle1-stash0.patch`、`wip-untracked.tgz`、`untracked-web-dist-prev-NOT-APPLIED.tgz` 留給該 workspace 的 session 判斷；其 `server/`、`web/` 改動不適用於本 extension。`multi-ai-chat-desktop` 則是獨立的 Tauri 專案。
-
-## Session 備份完整度
-
-備份位置為 `~/migrate-castle1/codex-sessions/multi-ai-chat/`。`threads.tsv` 有四筆索引，實際找到兩份 JSONL 對話檔，兩份皆可完整解析。
-
-| Thread ID | 備份狀態 |
-| --- | --- |
-| `01a0bdbe-f6bc-7600-8deb-957d08483bfc` | 有，位於 `sessions/2026/09/20/` |
-| `01a0c441-1345-7960-a39d-375cf9e22d30` | 有，位於 `sessions/2026/09/21/` |
-| `019f261b-aaa9-70b1-aacb-d6dbd3ae16d6` | 僅索引；備份與此機 `.codex/sessions`、`.codex/archived_sessions` 未找到對話檔 |
-| `019f262b-3f6b-7143-9b1b-30e4346cb9d5` | 僅索引；原位置是 `.bat-worktrees/b5f13988`，相同範圍未找到對話檔 |
-
-這個缺口不影響目前程式與 patch 的處理決定；若要還原完整早期對話，仍需從原機或其他備份找回這兩份 rollout。
-
-## 舊待辦如何解讀
-
-- **PR 42 已合併，source 已是 0.3.0。** 其發布背景見 v0.3.0 交接；舊 session 的 0.2.3、draft 與尚未發版敘述只適用於當時。
-- **依賴升級與掃描收尾已有提交。** React 19、Tailwind 4 分別經 PR 59、PR 62 合併；PR 60、PR 61 已處理封存說明列出的程式與 UI 剩餘項目。
-- **Meta 實機證據需依具體候選版判讀。** PR 42 交接曾引用 Conductor 對較早版本 Steps 2–3 的 PASS 回報；v0.3.0 交接則記載未完成登入後實機驗證。這些歷史敘述不能合併成目前版本的完整 VM PASS。後續需要實測時，使用 [Meta smoke 清單](store/META-AI-SMOKE.md)、[Step3](store/META-AI-STEP3.md) 與 [UX QC](store/META-AI-UX-QC.md)，留下實際 SHA 與觀察結果。
-
-## 驗證與後續工作
-
-本次檢查了同步前後 Git 狀態、提交祖先關係、四份 tgz 的可讀性、兩份 session JSONL 的格式，以及 package／manifest 的 0.3.0 版號一致性。所有原始備份保留；沒有套用 patch 或重新啟動舊工作流。
-
-遷移盤點本身未執行完整程式驗證。後續維護任務已安裝依賴並完成 master、PR 71 與依賴組合的 `npm run verify`，另做 Chromium 與公開頁面測試；完整結果與限制見上方測試報告。登入後 Meta 驗證仍待補齊。
+- 目前只用本機模擬網站驗證收發流程，尚未登入各家服務實測。Meta AI 仍為實驗性功能，預設關閉。啟用時須授權存取網站，並將原本的一家 AI 改為待命。
+- 重新開啟對話時，服務可能會將分頁導向其他網址。開啟途中若按「上一頁」，或在「要離開網站嗎？」的提示選擇留下，分頁會停在當時顯示的頁面。面板顯示「就緒」只表示網頁可用，送出前請確認對話內容。
+- 每家 AI 只使用一個分頁。使用中的分頁若關閉或離開該服務的網站，擴充功能會改用同一家 AI 其他已開啟的分頁，裡面可能是另一段對話，下一次提問會附上先前的對話內容。建議每家 AI 只保留一個分頁。
+- 若有任一家 AI 需要先前的回答（更換對象、改用其他分頁、重新開啟對話，或漏掉一輪），這次提問的所有對象都可能收到相同的對話摘錄。處理敏感內容時，請先開啟「新對話」再更換傳送對象。
+- 閒置的面板重新顯示或取得焦點時會檢查對話記錄是否有變動。兩個面板同時編輯時，以最後儲存的內容為準，請一次只用一個面板。

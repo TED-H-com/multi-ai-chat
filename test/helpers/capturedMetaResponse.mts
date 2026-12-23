@@ -48,7 +48,8 @@ class FixtureNode {
   }
   contains(other: FixtureNode): boolean { return this === other || this.childNodes.some(child => child.contains(other)); }
   closest(selector: string): FixtureNode | null {
-    for (let node: FixtureNode | undefined = this; node; node = node.parentElement) if (node.matches(selector)) return node;
+    if (this.matches(selector)) return this;
+    for (let node = this.parentElement; node; node = node.parentElement) if (node.matches(selector)) return node;
     return null;
   }
   querySelectorAll(selector: string): FixtureNode[] {

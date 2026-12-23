@@ -1,11 +1,12 @@
 const path = require('path');
-const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
-module.exports = {
+module.exports = (_env, { mode } = {}) => ({
+  devtool: mode === 'development' ? 'cheap-module-source-map' : false,
   entry: {
-    sidepanel: './src/sidepanel/index.tsx',
+    react: ['react', 'react-dom/client', 'react/jsx-runtime'],
+    sidepanel: { import: './src/sidepanel/index.tsx', dependOn: 'react' },
     background: './src/background/service-worker.ts',
     'content/chatgpt': './src/content/chatgpt.ts',
     'content/claude': './src/content/claude.ts',
@@ -39,13 +40,9 @@ module.exports = {
     },
   },
   plugins: [
-    new HtmlWebpackPlugin({
-      template: './src/sidepanel/index.html',
-      filename: 'sidepanel.html',
-      chunks: ['sidepanel'],
-    }),
     new CopyWebpackPlugin({
       patterns: [
+        { from: "src/sidepanel/index.html", to: "sidepanel.html" },
         { from: 'public', to: '.' },
       ],
     }),
@@ -56,4 +53,4 @@ module.exports = {
   optimization: {
     splitChunks: false,
   },
-};
+});

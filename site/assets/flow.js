@@ -669,12 +669,12 @@
     if (!raw) return;
     var model;
     try { model = readModel(fig); }
-    catch (err) { return; }
+    catch { return; }
     if (!model.spec.columns) return;
     fig.__fdLive = true;
     var drawn;
     try { drawn = plan(model.spec, model.titles, model.notes, model.tones); }
-    catch (err) { fig.__fdLive = false; return; }
+    catch { fig.__fdLive = false; return; }
     model.drawn = drawn;
     var tick = draw(fig, model);
     var status = document.createElement("p");
@@ -710,7 +710,7 @@
         requestAnimationFrame(function () {
           if (!fig.getAnimations) return;
           fig.getAnimations({ subtree: true }).forEach(function (anim) {
-            try { anim.currentTime = hold; anim.pause(); } catch (err) { /* seeking is best-effort */ }
+            try { anim.currentTime = hold; anim.pause(); } catch { /* seeking is best-effort */ }
           });
         });
       });

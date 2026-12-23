@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test, { type TestContext } from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 // Run the actual content engine with a controllable clock and provider DOM.
 // The busy signal remains true while answer text arrives, just like Meta's Stop.

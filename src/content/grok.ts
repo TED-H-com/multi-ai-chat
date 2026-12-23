@@ -16,7 +16,6 @@ import {
   grokResponseContentRoot,
   isGrokAssistantResponseCandidate,
   grokSessionReady,
-  updateGrokTextControl,
 } from './grokDom';
 import { readGrokUserMessageText } from './grokUserMessage';
 
@@ -126,17 +125,12 @@ createContentScript({
       const prototype = el instanceof HTMLTextAreaElement
         ? window.HTMLTextAreaElement.prototype
         : window.HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-      updateGrokTextControl(
-        el,
-        text,
-        (value) => setter ? setter.call(el, value) : (el.value = value),
-        (value) => el.dispatchEvent(new InputEvent('input', {
-          bubbles: true,
-          inputType: 'insertText',
-          data: value,
-        })),
-      );
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value');
+      if (descriptor?.set) descriptor.set.call(el, text);
+      else el.value = text;
+      el.dispatchEvent(new InputEvent('input', {
+        bubbles: true, inputType: 'insertText', data: text,
+      }));
       return;
     }
     if (readGrokComposerText(el).trim()) throw new Error('live editor contains different text');

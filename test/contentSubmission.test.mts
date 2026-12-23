@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test, { type TestContext } from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 import { appendResponseLanguagePolicy } from '../src/shared/promptLanguage.ts';
 
 function content(t: TestContext, options: {
@@ -15,6 +15,7 @@ function content(t: TestContext, options: {
   inputMatchesPrompt?: (editor: any, text: string) => boolean;
   initialThinking?: boolean;
   draft?: string;
+  defaultValue?: string;
   inputAvailable?: boolean;
   sendAvailable?: boolean;
   disabled?: boolean;
@@ -22,9 +23,19 @@ function content(t: TestContext, options: {
   deferFirstInjection?: boolean;
   injectMismatch?: boolean;
   useGrokAdapter?: boolean;
+  useChatGptAdapter?: boolean;
+  trackUserMessages?: boolean;
   loggedOut?: boolean;
   useGeminiAdapter?: boolean;
   useClaudeAdapter?: boolean;
+  otherClaudeForm?: boolean;
+  // Label the Claude send control instead of giving it the known test id.
+  claudeSendLabel?: string;
+  // Put the Claude editor and its buttons in one fieldset.
+  claudeFieldset?: boolean;
+  // Add a disabled menu button to that fieldset.
+  claudeDisabledMenu?: boolean;
+  sendLayout?: 'other' | 'shared' | 'nested' | 'own' | 'single' | 'inactive' | 'helper';
   formatInjectedText?: (text: string) => string;
   grokPromptMarkdown?: boolean;
   prepareResponse?: (response: any) => boolean;
@@ -80,8 +91,13 @@ function content(t: TestContext, options: {
     tagName = 'DIV';
     disabled = false;
     isConnected = true;
+    parentElement: Element | null = null;
+    contains(node: Element): boolean {
+      return node === this || Boolean(node.parentElement && this.contains(node.parentElement));
+    }
     focus() { document.activeElement = this; }
-    closest() { return null; }
+    closest(this: void, _selector: string): unknown { return null; }
+    matches(_selector: string) { return false; }
     getAttribute() { return null; }
     hasAttribute() { return false; }
     getClientRects() { return [{}]; }
@@ -90,18 +106,64 @@ function content(t: TestContext, options: {
   }
   class Textarea extends Element { value = ''; get innerText() { return this.value; } }
   let input = Object.assign(new Textarea(), { value: options.draft ?? '' });
+  if (options.useGrokAdapter) {
+    input.tagName = 'TEXTAREA';
+    input.textContent = options.defaultValue ?? '';
+  }
   const send = Object.assign(new Element(), {
     disabled: options.disabled ?? false,
     click() { clicks++; if (options.clearOnClick) input.value = ''; },
   });
+  const claudeSendSelector = 'button[data-testid="send-button"]';
+  const claudeLabelled = options.claudeSendLabel !== undefined;
+  const claudeButtons = [send];
+  if (options.useClaudeAdapter) {
+    const form = {
+      contains: (candidate: Element) => candidate === input || candidate === send,
+      querySelectorAll: (selector: string) => selector === claudeSendSelector ? [send]
+        : selector.includes('ProseMirror') ? [input] : [],
+    };
+    const owns = (owner: object) => (selector: string) =>
+      selector.includes('form') || (options.claudeFieldset && selector === 'fieldset') ? owner : null;
+    input.closest = owns(form);
+    const button = (owner: object) => ({
+      form: owner,
+      closest: owns(owner),
+      matches: (selector: string) => selector === 'button',
+      getAttribute: (name: string) => claudeLabelled
+        ? (name === 'aria-label' ? options.claudeSendLabel : null)
+        : (name === 'data-testid' ? 'send-button' : null),
+    });
+    Object.assign(send, button(form));
+    if (options.otherClaudeForm) {
+      claudeButtons.push(Object.assign(new Element(), button({ contains: () => false }), { click() { clicks++; } }));
+    }
+    if (options.claudeDisabledMenu) {
+      const menu = Object.assign(new Element(), button(form), {
+        disabled: true,
+        getAttribute: (name: string) => name === 'aria-haspopup' ? 'menu' : name === 'aria-label' ? 'Modèle' : null,
+      });
+      form.contains = (candidate: Element) => candidate === input || candidate === send || candidate === menu;
+      claudeButtons.push(menu);
+    }
+  }
   const stop = Object.assign(new Element(), { click() { stopClicks++; stopAvailable = false; } });
   const users: Element[] = [];
   const responses: Element[] = [];
+  const editors = [input];
+  const editorSelector = options.useChatGptAdapter ? '.ProseMirror[contenteditable="true"]' : '.input-area [contenteditable="true"]';
+  const sendSelector = options.useChatGptAdapter ? '[data-testid="send-button"]' : 'button.send-button';
   const document = {
     body: {}, activeElement: input as Element,
     querySelectorAll(selector: string) {
+      if (options.sendLayout && selector.split(', ').includes(editorSelector)) return editors;
+      if (options.sendLayout && selector === sendSelector) return [send];
       if (selector === '#input') return inputAvailable ? [input] : [];
       if (selector === '#send') return sendAvailable ? [send] : [];
+      if (selector === claudeSendSelector) return claudeLabelled ? [] : claudeButtons;
+      if (claudeLabelled && selector === `button[aria-label="${options.claudeSendLabel}"]`) return claudeButtons;
+      if (claudeLabelled && options.claudeFieldset && selector === 'fieldset button[aria-label]') return claudeButtons;
+      if (selector === 'button') return options.useClaudeAdapter ? claudeButtons : [];
       if (selector === '#stop') return stopAvailable ? [stop] : [];
       if (selector === '#user') return users;
       if (selector === '#answer') return responses;
@@ -113,6 +175,57 @@ function content(t: TestContext, options: {
       return [];
     },
   };
+  if (options.sendLayout) {
+    const wrap = (...children: Element[]) => {
+      const parent = new Element();
+      for (const child of children) child.parentElement = parent;
+      return Object.assign(parent, {
+        querySelectorAll: (selector: string) => document.querySelectorAll(selector).filter(node => parent.contains(node)),
+      });
+    };
+    const local = (editor: Textarea) => {
+      const container = wrap(editor);
+      Object.assign(editor, {
+        isContentEditable: true,
+        closest: (selector: string) => selector.includes('[data-testid*="composer"]') || selector.includes('.input-area')
+          ? container : null,
+      });
+      return container;
+    };
+    Object.assign(send, {
+      tagName: 'BUTTON',
+      getAttribute: (name: string) => options.useChatGptAdapter && name === 'data-testid' ? 'send-button' : null,
+      matches: (selector: string) => selector.split(', ').includes(sendSelector),
+    });
+    const own = local(input);
+    const actions = wrap(send);
+    if (options.sendLayout === 'single') {
+      wrap(own, actions);
+    } else if (options.sendLayout === 'helper') {
+      // Rich-text editors keep a second editable, used for paste handling,
+      // inside the same composer as the editor people type in.
+      const helper = Object.assign(new Textarea(), { isContentEditable: true, closest: input.closest, parentElement: own });
+      editors.push(helper);
+      wrap(own, actions);
+    } else {
+      const other = new Textarea();
+      editors.push(other);
+      const unrelated = local(other);
+      if (options.sendLayout === 'other') wrap(own, wrap(unrelated, actions));
+      if (options.sendLayout === 'nested') {
+        const outer = wrap(own, wrap(unrelated, actions));
+        input.closest = selector => selector.includes('[inert]') ? null : outer;
+      }
+      if (options.sendLayout === 'own') wrap(wrap(own, actions), unrelated);
+      if (options.sendLayout === 'shared') wrap(own, unrelated, actions);
+      if (options.sendLayout === 'inactive') {
+        other.disabled = true;
+        const hidden = Object.assign(new Textarea(), { getClientRects: () => [] });
+        editors.push(hidden);
+        wrap(own, unrelated, local(hidden), actions);
+      }
+    }
+  }
   const window = { ...timers, getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) } as any;
   const context = vm.createContext({
     window, document, ...timers, Date: class extends Date { static now() { return now; } },
@@ -149,6 +262,11 @@ function content(t: TestContext, options: {
     load(fileURLToPath(new URL('../src/content/grok.ts', import.meta.url)));
     captureAdapter = false;
   }
+  if (options.useChatGptAdapter) {
+    captureAdapter = true;
+    load(fileURLToPath(new URL('../src/content/chatgpt.ts', import.meta.url)));
+    captureAdapter = false;
+  }
   if (options.useGeminiAdapter) {
     captureAdapter = true;
     load(fileURLToPath(new URL('../src/content/gemini.ts', import.meta.url)));
@@ -159,24 +277,27 @@ function content(t: TestContext, options: {
     load(fileURLToPath(new URL('../src/content/claude.ts', import.meta.url)));
     captureAdapter = false;
   }
-  const singleMode = Boolean(options.single || options.useGeminiAdapter || options.useClaudeAdapter);
+  const singleMode = Boolean(options.single || options.useGeminiAdapter || options.useClaudeAdapter || options.useChatGptAdapter);
   load(fileURLToPath(new URL('../src/content/base.ts', import.meta.url))).createContentScript({
     ...adapterConfig,
-    provider: 'grok', inputSelectors: ['#input'], sendButtonSelectors: ['#send'],
-    userMessageSelectors: ['#user'], userMessageTracking: 'semantic-count',
+    provider: 'grok', inputSelectors: options.sendLayout ? adapterConfig.inputSelectors : ['#input'],
+    sendButtonSelectors: options.useClaudeAdapter || options.sendLayout ? adapterConfig.sendButtonSelectors : ['#send'],
+    userMessageSelectors: options.trackUserMessages === false ? undefined : ['#user'],
+    userMessageTracking: options.useChatGptAdapter ? adapterConfig.userMessageTracking : 'semantic-count',
     sendConfirmation: options.useGrokAdapter || options.useClaudeAdapter ? adapterConfig.sendConfirmation
       : singleMode ? 'single-activation' : options.strict === false ? 'heuristic' : 'matching-user-message',
     userMessageText: options.useGrokAdapter ? adapterConfig.userMessageText : undefined,
     preserveExistingDraft: options.preserveExistingDraft ?? (options.useClaudeAdapter ? adapterConfig.preserveExistingDraft : undefined),
-    readInputText: options.readInputText ?? (options.useClaudeAdapter ? adapterConfig.readInputText : undefined),
-    inputMatchesPrompt: options.inputMatchesPrompt ?? (options.useClaudeAdapter ? adapterConfig.inputMatchesPrompt : undefined),
+    readInputText: options.readInputText ?? (options.useClaudeAdapter || options.useGrokAdapter ? adapterConfig.readInputText : undefined),
+    inputMatchesPrompt: options.inputMatchesPrompt ?? (options.useClaudeAdapter || options.useGrokAdapter ? adapterConfig.inputMatchesPrompt : undefined),
     requireSameComposerForClearConfirmation: true,
     responseSelectors: options.useClaudeAdapter ? adapterConfig.responseSelectors : ['#answer'], responseTracking: 'semantic-latest',
     prepareResponse: options.prepareResponse,
     stopButtonSelectors: ['#stop'], stopButtonFilter: () => true,
     requireMatchingUserMessageForGenerationSignals: !singleMode,
     anchorSemanticResponsesAfterMatchingUserMessage: !singleMode,
-    inputFilter: () => true, sendButtonFilter: () => true, isThinking: () => thinking,
+    inputFilter: options.sendLayout ? adapterConfig.inputFilter : () => true,
+    sendButtonFilter: options.useClaudeAdapter || options.sendLayout ? adapterConfig.sendButtonFilter : () => true, isThinking: () => thinking,
     loginDetector: () => true,
     loggedOutDetector: () => loggedOut,
     injectInput: (editor: Textarea, text: string, isActive?: () => boolean) => {
@@ -187,7 +308,7 @@ function content(t: TestContext, options: {
         return new Promise<void>(resolve => { releaseInjection = resolve; });
       }
     },
-    doneDelay: 1000, chunkDebounce: 0,
+    doneDelay: options.useChatGptAdapter ? adapterConfig.doneDelay : 1000, chunkDebounce: 0,
   });
   t.after(() => window.__multiAiChat_grok.dispose());
   const command = (message: any): Promise<any> => new Promise(resolve => listener(message, {}, resolve));
@@ -218,6 +339,8 @@ function content(t: TestContext, options: {
     stopClicks: () => stopClicks,
     accepted(text = 'prompt') {
       const user = Object.assign(new Element(), { textContent: text });
+      const earlier = new Set(responses);
+      user.compareDocumentPosition = (candidate?: Element) => candidate && earlier.has(candidate) ? 2 : 4;
       if (options.grokPromptMarkdown) {
         const promptMarkdown = Object.assign(new Element(), {
           textContent: text,
@@ -229,6 +352,7 @@ function content(t: TestContext, options: {
       users.push(user); mutation();
     },
     answer(text: string, notify = true) { responses.push(Object.assign(new Element(), { textContent: text })); if (notify) mutation(); },
+    unmountLastAnswer() { responses.pop(); mutation(); },
     remountAnswers() {
       const texts = responses.map((response) => response.textContent);
       responses.splice(0, responses.length, ...texts.map((textContent) => Object.assign(new Element(), { textContent })));
@@ -280,6 +404,127 @@ test('a prepared fresh answer replaces a longer cached rendering with transient 
   await app.advance(1000);
   assert.equal(app.done()[0]?.payload, 'function add(a, b) { return a + b; }');
   assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+});
+
+for (const provider of ['ChatGPT', 'Gemini']) {
+  const adapter = { useChatGptAdapter: provider === 'ChatGPT', useGeminiAdapter: provider === 'Gemini' };
+  for (const [sendLayout, location] of [
+    ['other', 'in another composer'],
+    ['nested', 'in a nested second composer'],
+  ] as const) {
+    test(`${provider} rejects Send ${location}`, async t => {
+      const app = content(t, { ...adapter, sendLayout });
+      await app.send(); await app.advance(2000);
+      assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+      assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+    });
+  }
+  for (const [sendLayout, condition] of [
+    ['single', 'for a single composer'],
+    ['own', 'for the selected composer of two'],
+    ['inactive', 'despite hidden and disabled editors'],
+    ['helper', 'when the composer holds a second helper editable'],
+    ['shared', 'when it shares its nearest wrapper with another editor'],
+  ] as const) {
+    test(`${provider} clicks Send outside the local container ${condition}`, async t => {
+      const app = content(t, { ...adapter, sendLayout });
+      await app.send(); await app.advance(2000);
+      assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+      assert.equal((await app.queryRequest()).state, 'submission_pending');
+    });
+  }
+}
+
+test('Claude never clicks another form when only its Send button is enabled', async t => {
+  const app = content(t, { useClaudeAdapter: true, otherClaudeForm: true, disabled: true, draft: 'prompt' });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 0 });
+  assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+});
+
+test('Claude presses Enter once in its own editor when its send control has an unknown label', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Envoyer un message à Claude' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(5000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+  app.accepted(); app.answer('reply');
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+  assert.equal(app.done()[0]?.payload, 'reply');
+});
+
+test('an Enter that Claude does not confirm is reported as uncertain and never repeated', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Envoyer un message à Claude' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(60000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+  assert.match(app.done()[0]?.payload, /error.send_unconfirmed/);
+  assert.equal((await app.queryRequest()).submission, 'uncertain');
+});
+
+test('Claude still clicks a send control labelled in a known language', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Send message' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(800);
+  app.accepted(); app.answer('reply');
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+});
+
+test('Claude refuses without pressing Enter while its recognized send control is disabled', async t => {
+  for (const claudeSendLabel of [undefined, 'Send message']) {
+    const app = content(t, { useClaudeAdapter: true, disabled: true, claudeSendLabel });
+    await app.send();
+    await app.advance(15000);
+    assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+    assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+    assert.equal((await app.queryRequest()).submission, 'not_submitted');
+  }
+});
+
+test('Claude refuses without pressing Enter while a control it cannot name is disabled in its composer', async t => {
+  const app = content(t, {
+    useClaudeAdapter: true, claudeFieldset: true, disabled: true, claudeSendLabel: 'Envoyer un message à Claude',
+  });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+  assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
+  assert.equal((await app.queryRequest()).submission, 'not_submitted');
+});
+
+test('a disabled menu in the composer does not stop Claude from pressing Enter once', async t => {
+  const app = content(t, {
+    useClaudeAdapter: true, claudeFieldset: true, claudeDisabledMenu: true, claudeSendLabel: 'Envoyer un message à Claude',
+  });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(5000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+});
+
+test('Claude does not click a composer button with an empty label', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeFieldset: true, claudeSendLabel: '' });
+  assert.equal((await app.send()).ok, true);
+  await app.advance(5000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 1, injections: 1 });
+});
+
+test('Claude does not press Enter for a prompt while it is still answering', async t => {
+  const app = content(t, { useClaudeAdapter: true, claudeSendLabel: 'Envoyer un message à Claude' });
+  assert.equal((await app.send()).ok, true);
+  app.thinking(true);
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+  assert.match(app.done()[0]?.payload, /error.response_in_progress/);
+});
+
+test('a provider without the Enter option still refuses when its send control is missing', async t => {
+  const app = content(t, { single: true, sendAvailable: false });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+  assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
 });
 
 test('Claude submits its own paragraph-formatted workflow prompt once after insertion', async t => {
@@ -574,6 +819,81 @@ test('an orphan response during awaited single-mode insertion cannot finish or r
   assert.equal(app.chunks().some((message) => message.payload === 'orphan during injection'), false);
 });
 
+test('ChatGPT delivers only C when history shrinks from A and B to A after Send', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.answer('A'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.unmountLastAnswer();
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+  app.answer('B'); app.answer('C');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks().map(message => message.payload), ['C']);
+  assert.deepEqual(app.done().map(message => message.payload), ['C']);
+});
+
+test('ChatGPT delivers C after the new prompt when both earlier answers unmount', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.accepted('first'); app.answer('A');
+  app.accepted('second'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.accepted();
+  app.unmountLastAnswer(); app.unmountLastAnswer();
+  app.answer('C');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks().map(message => message.payload), ['C']);
+  assert.deepEqual(app.done().map(message => message.payload), ['C']);
+});
+
+test('ChatGPT ignores a shorter history ending before the new prompt', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.answer('A'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.unmountLastAnswer(); app.accepted();
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+});
+
+test('a shorter history cannot supply an answer without user message tracking', async t => {
+  const app = content(t, { single: true, trackUserMessages: false });
+  app.answer('A'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.accepted();
+  app.unmountLastAnswer(); app.unmountLastAnswer();
+  app.answer('C');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+});
+
+test('a same-count replacement must follow the new matching user turn', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.answer('old answer');
+  await app.send(); await app.advance(800);
+  app.unmountLastAnswer(); app.answer('old answer with restored formatting');
+  assert.deepEqual(app.chunks(), []);
+  app.accepted();
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+  app.unmountLastAnswer(); app.answer('current answer');
+  await app.advance(3500);
+  assert.deepEqual(app.done().map(message => message.payload), ['current answer']);
+});
+
+test('remounting a previous copy of the ChatGPT prompt cannot confirm a changed historical answer', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.accepted(); app.answer('old answer');
+  await app.send(); await app.advance(800);
+  app.remountUser({ textContent: 'prompt', isConnected: true, compareDocumentPosition: () => 4 });
+  app.unmountLastAnswer(); app.answer('old answer with restored formatting');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+});
+
 test('semantic single-mode tracking ignores a remount of the same old response after Send', async t => {
   const app = content(t, { single: true });
   app.answer('old response');
@@ -617,6 +937,30 @@ test('injection guard captures the request generation across an awaited cancella
   assert.equal(app.draft(), 'new prompt');
 });
 
+test('a cancelled injection cannot read or reclassify a newer pending submission with the same id', async t => {
+  let reads = 0;
+  const app = content(t, {
+    single: true, preserveExistingDraft: true, deferFirstInjection: true,
+    readInputText: editor => { reads++; return editor.value; },
+  });
+  const old = app.send('same-id', 'old prompt'); await app.flush();
+  assert.equal((await app.stop('same-id')).ok, true);
+  app.clearComposer();
+  assert.equal((await app.send('same-id', 'new prompt')).ok, true);
+  await app.advance(800);
+  assert.equal((await app.queryRequest('same-id')).state, 'submission_pending');
+  const readsBeforeRelease = reads;
+  app.releaseInjection();
+  assert.equal((await old).ok, false);
+  const current = await app.queryRequest('same-id');
+  assert.equal(current.state, 'submission_pending');
+  assert.equal(current.submission, 'uncertain');
+  assert.equal(reads, readsBeforeRelease);
+  assert.equal(app.draft(), 'new prompt');
+  assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 2 });
+  assert.deepEqual(app.done(), []);
+});
+
 test('the Grok adapter waits for a genuine reply instead of emitting its submitted prompt Markdown', async t => {
   const app = content(t, { useGrokAdapter: true, grokPromptMarkdown: true });
   await app.send('grok', 'A long prompt with workflow instructions and response language policy');
@@ -648,6 +992,15 @@ test('Grok reacquires a remounted accepted user turn after its ordered list beco
   await app.advance(15000);
   assert.equal(app.done()[0]?.payload, 'Genuine test report');
   assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+});
+
+test('Grok leaves a private live draft untouched when the textarea default matches the prompt', async t => {
+  const app = content(t, { useGrokAdapter: true, draft: 'private draft', defaultValue: 'prompt' });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 0 });
+  assert.equal(app.draft(), 'private draft');
+  assert.match(app.done()[0]?.payload, /error.existing_draft/);
 });
 
 test('Grok preserves a different existing draft without activating submission', async t => {
@@ -847,4 +1200,46 @@ test('a partially applied native edit becomes an existing draft without a second
   assert.match(app.done()[0]?.payload, /error.existing_draft/);
   await app.advance(20000);
   assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 1 });
+});
+
+function contentAt(t: TestContext, href: string) {
+  const contexts = t.mock.method(vm, 'createContext');
+  const app = content(t, { single: true });
+  const page = contexts.mock.calls[0].result!;
+  contexts.mock.restore();
+  const location = { href };
+  page.location = page.window.location = location;
+  return { app, location };
+}
+
+test('the completed request keeps its own URL after switching chats in the same page', async t => {
+  const { app, location } = contentAt(t, 'https://grok.com/');
+  await app.send();
+  await app.advance(800);
+  app.accepted();
+  const thread = 'https://grok.com/c/original';
+  location.href = thread;
+  app.answer('original answer');
+  await app.advance(15000);
+  assert.equal(app.done()[0]?.payload, 'original answer');
+
+  location.href = 'https://grok.com/c/unrelated';
+  const snapshot = await app.queryRequest();
+  assert.equal(snapshot.state, 'response_complete');
+  assert.equal(snapshot.response, 'original answer');
+  assert.equal(snapshot.url, thread);
+  assert.equal((await app.queryRequest('other')).url, undefined);
+});
+
+test('a live request reports its current URL and a failed request supplies no link', async t => {
+  const { app, location } = contentAt(t, 'https://grok.com/c/active');
+  await app.send();
+  await app.advance(800);
+  const live = await app.queryRequest();
+  assert.equal(live.state, 'submission_pending');
+  assert.equal(live.url, location.href);
+  await app.advance(15000);
+  const failed = await app.queryRequest();
+  assert.equal(failed.state, 'uncertain_submission');
+  assert.equal(failed.url, undefined);
 });

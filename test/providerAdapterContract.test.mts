@@ -4,17 +4,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 
 interface AdapterConfig {
   provider: string;
+  preserveExistingDraft?: boolean;
+  sendConfirmation?: string;
+  immediateSendAfterInsertion?: boolean;
+  responseTracking?: string;
   inputSelectors: string[];
   sendButtonSelectors: string[];
   responseSelectors: string[];
   loginDetector: () => boolean | null;
   isThinking?: () => boolean;
   inputFilter?: (element: Element) => boolean;
-  sendButtonFilter?: (element: Element) => boolean;
+  sendButtonFilter?: (element: Element, input: Element) => boolean;
   stopButtonSelectors?: string[];
 }
 
@@ -60,23 +64,39 @@ test('every provider adapter implements the shared send, response, and readiness
   }
 });
 
-test('Claude rejects unrelated editors and send buttons outside its composer scope', () => {
+test('Claude rejects unrelated editors and send buttons that belong to another form or fieldset', () => {
   const config = captureAdapter('claude');
-  const element = (options: { prose?: boolean; fieldset?: boolean; button?: boolean; label?: string } = {}) => ({
+  const own = { contains: () => true };
+  const foreign = { contains: () => false };
+  const element = (options: {
+    prose?: boolean; fieldset?: object; form?: object; owner?: object; button?: boolean; label?: string;
+  } = {}) => ({
     isContentEditable: true,
     disabled: false,
+    form: options.owner,
     getAttribute: (name: string) => name === 'contenteditable' ? 'true'
       : name === 'aria-label' ? options.label ?? null : null,
     matches: (selector: string) => options.button ? selector === 'button'
       : Boolean(options.prose && selector.includes('ProseMirror')),
-    closest: (selector: string) => selector === 'fieldset' && options.fieldset ? {} : null,
+    closest: (selector: string) => selector === 'fieldset' ? options.fieldset ?? null
+      : selector === 'form' ? options.form ?? null : null,
   }) as unknown as Element;
   assert.equal(config.inputFilter?.(element({ prose: true })), true);
-  assert.equal(config.inputFilter?.(element({ fieldset: true })), true);
+  assert.equal(config.inputFilter?.(element({ fieldset: own })), true);
   assert.equal(config.inputFilter?.(element()), false);
-  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true })), true);
-  assert.equal(config.sendButtonFilter?.(element({ button: true, label: 'Send message' })), true);
-  assert.equal(config.sendButtonFilter?.(element({ button: true })), false);
+  const input = element({ fieldset: own });
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: own }), input), true);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: own, label: 'Attach files' }), input), false);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: own, label: 'Send message' }), input), true);
+  assert.equal(config.sendButtonFilter?.(element({ button: true }), input), false);
+  // Send is not required to sit inside the editor's own wrapper.
+  assert.equal(config.sendButtonFilter?.(element({ button: true, label: 'Send message' }), input), true);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, label: 'Send message' }), element({ prose: true })), true);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, form: own, label: 'Send message' }), input), true);
+  // A control inside another fieldset or form, or bound to one by its form attribute, is not ours.
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: foreign, label: 'Send message' }), input), false);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, form: foreign, label: 'Send message' }), input), false);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: own, owner: foreign, label: 'Send message' }), input), false);
 });
 
 test('Gemini sends its verified first click without a background-tab timer, while ChatGPT tracks remounted responses semantically', () => {
@@ -95,5 +115,13 @@ test('multi-provider API abstraction ensures required properties are present', (
     assert.ok(config.sendButtonSelectors, `${provider} sendButtonSelectors is missing`);
     assert.ok(config.responseSelectors, `${provider} responseSelectors is missing`);
     assert.ok(config.loginDetector, `${provider} loginDetector is missing`);
+  }
+});
+
+test('ChatGPT and Meta preserve existing drafts and never retry an ambiguous click', () => {
+  for (const provider of ['chatgpt', 'meta']) {
+    const config = captureAdapter(provider);
+    assert.equal(config.preserveExistingDraft, true);
+    assert.equal(config.sendConfirmation, 'single-activation');
   }
 });

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 import { captureSemanticResponseBaseline, currentSemanticResponseText } from '../src/content/responseTracking.ts';
 import { extractResponseContent } from '../src/content/responseSerializer.ts';
 
@@ -14,7 +14,7 @@ function inputHarness() {
   const events: any[] = [];
   const commands: Array<{ command: string; showUi: boolean; text: string }> = [];
   const selected: unknown[] = [];
-  let activeElement: Editor | null = null;
+  const focusState = { activeElement: null as Editor | null };
   let selectedEditor: Editor | null = null;
   let selectionAvailable = true;
   let redirectedSelection: Editor | null = null;
@@ -34,7 +34,7 @@ function inputHarness() {
     onEvent: (event: any) => void = () => {};
     get textContent() { return this.childNodes.map(child => child.textContent).join(''); }
     get innerText() { return this.childNodes.map(child => readInline(child)).join('\n'); }
-    focus() { activeElement = this; }
+    focus() { focusState.activeElement = this; }
     contains(node: unknown) { return node === this; }
     getClientRects() { return this.visible ? [{}] : []; }
     getAttribute(name: string) { return name === 'contenteditable' ? 'true' : null; }
@@ -76,7 +76,7 @@ function inputHarness() {
       getSelection: () => selectionAvailable ? selection : null,
     },
     document: {
-      get activeElement() { return activeElement; },
+      get activeElement() { return focusState.activeElement; },
       createRange: () => {
         let selectedNode: unknown;
         return {
@@ -110,7 +110,7 @@ function inputHarness() {
     config, Editor, events, commands, selected,
     selectionTarget: () => selectedEditor,
     setExecCommand: (handler: (command: string, showUi: boolean, text: string) => boolean) => { onExecCommand = handler; },
-    setActiveElement: (element: Editor | null) => { activeElement = element; },
+    setActiveElement: (element: Editor | null) => { focusState.activeElement = element; },
     setSelectionAvailable: (available: boolean) => { selectionAvailable = available; },
     redirectSelectionTo: (element: Editor | null) => { redirectedSelection = element; },
   };
@@ -334,6 +334,24 @@ test('Gemini serializer preserves inline breaks, blank paragraphs, CRLF and lite
   assert.equal(app.config.inputMatchesPrompt(editor, expected.replace('a  b', 'a b')), false);
   assert.equal(app.config.inputMatchesPrompt(editor, expected.replace('\n\n', '\n')), false);
 });
+
+for (const nested of [false, true]) {
+  test(`Gemini preserves a ${nested ? 'nested' : 'direct'} BR before a DIV block`, () => {
+    const app = inputHarness();
+    const editor = new app.Editor();
+    const inline = [
+      { nodeType: 3, textContent: 'A' },
+      { nodeType: 1, tagName: 'BR', textContent: '', childNodes: [] },
+      { nodeType: 3, textContent: 'B' },
+    ];
+    const prefix = nested ? [{ nodeType: 1, tagName: 'SPAN', textContent: 'AB', childNodes: inline }] : inline;
+    editor.childNodes = [...prefix, { ...paragraph('C'), tagName: 'DIV' }];
+    assert.equal(app.config.readInputText(editor), 'A\nB\nC');
+    assert.equal(app.config.inputMatchesPrompt(editor, 'A\nB\nC'), true);
+    assert.equal(app.config.inputMatchesPrompt(editor, 'AB\nC'), false);
+    assert.equal(app.config.inputMatchesPrompt(editor, 'A\nBC'), false);
+  });
+}
 
 test('Gemini adapter uses visible usable composers and one activation without draft-clear confirmation', () => {
   const app = inputHarness();

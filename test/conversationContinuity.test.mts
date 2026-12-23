@@ -4,9 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 import { ERROR_MARKER } from '../src/shared/errors.ts';
-import type { ChatMessage } from '../src/shared/types.ts';
+import { getProviderReadiness } from '../src/shared/providerReadiness.ts';
+import { planReplay, replayAfterDiagnostic } from '../src/sidepanel/replay.ts';
+import { interruptResponses, shouldInterruptResponses, updateResponse } from '../src/sidepanel/responseMessages.ts';
+import type { AIProvider, ChatMessage } from '../src/shared/types.ts';
 
 // Production modules import extensionless paths for webpack. Load this one the
 // same way the service-worker harness does, so the test runs the real guard.
@@ -142,4 +145,46 @@ test('replay is empty when every row is dropped by the guard', () => {
     msg('only-streaming', 'ai', 'partial', { provider: 'grok' }),
     msg('only-error', 'ai', '[Error: closed]'),
   ]), undefined);
+});
+
+test('non-cancelled completion stops typing and excludes an unmatched partial from replay', () => {
+  const question = msg('q', 'user', 'Explain');
+  const stream = updateResponse([question], 'chatgpt', 'r', 'partial text', false);
+  const messages = updateResponse(stream, 'system' as AIProvider, 'system:error', 'Error: tab closed', true);
+  const finish = (done: boolean) => shouldInterruptResponses({ done, cancelled: false })
+    ? interruptResponses(messages, `${ERROR_MARKER} Interrupted`)
+    : messages;
+  assert.equal(finish(false), messages);
+  const finished = finish(true);
+  assert.equal(finished[2], messages[2]);
+  const restored: ChatMessage[] = JSON.parse(JSON.stringify(finished));
+  assert.equal(restored[1].id, 'r-interrupted');
+  assert.match(restored[1].content, /partial text/);
+  assert.equal(restored[2].content, 'Error: tab closed');
+  assert.equal(buildConversationReplayContext(restored), buildConversationReplayContext([question]));
+  assert.equal(updateResponse(restored, 'chatgpt', 'r', 'final', true)[1].content, 'final');
+});
+
+test('a partial Free turn preserves assistant replay for the provider still checking', () => {
+  const messages = [msg('q', 'user', 'question'), msg('a', 'ai', 'prior answer', { provider: 'claude' })];
+  const selected: AIProvider[] = ['chatgpt', 'claude'];
+  const first = getProviderReadiness('free', selected, { claude: { status: 'connected' }, chatgpt: { status: 'checking' } });
+  const second = getProviderReadiness('free', selected, { claude: { status: 'connected' }, chatgpt: { status: 'connected' } });
+  let pending: AIProvider[] = ['chatgpt'];
+  const context = (ready: AIProvider[]) => buildConversationReplayContext(messages, {
+    includeAssistant: planReplay(pending, ready, selected).includeAssistant,
+  })!;
+  const submitted = { stage: 'provider_submission_accepted', submission: 'submitted' } as const;
+  const firstContext = context(first.ready);
+  assert.deepEqual(planReplay(pending, first.ready, selected).targets, ['claude']);
+  assert.deepEqual(planReplay(pending, second.ready, selected).targets, selected);
+  assert.equal(planReplay(pending, second.ready).targets, undefined);
+  pending = replayAfterDiagnostic(pending, { ...submitted, provider: 'claude' });
+  assert.match(context(second.ready), /prior answer/);
+  assert.doesNotMatch(firstContext, /prior answer/);
+  pending = replayAfterDiagnostic(pending, { provider: 'chatgpt', stage: 'response_error', submission: 'not_submitted' });
+  assert.match(context(second.ready), /prior answer/);
+  pending = replayAfterDiagnostic(pending, { ...submitted, provider: 'chatgpt' });
+  assert.doesNotMatch(context(second.ready), /prior answer/);
+  assert.match(context(second.ready), /question/);
 });

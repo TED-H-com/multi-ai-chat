@@ -2,24 +2,66 @@
 
 **English** · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [한국어](./README.ko.md)
 
-[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Official website](https://ted-h-com.github.io/multi-ai-chat/) · [v0.4.1 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.4.1) · [Desktop edition](https://ted-h-com.github.io/multi-ai-chat-desktop/)
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Official website](https://ted-h-com.github.io/multi-ai-chat/) · [v0.5.0 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [Desktop edition](https://ted-h-com.github.io/multi-ai-chat-desktop/)
 
 Ask once and put four AIs to work. Multi-AI Chat is a lightweight Chrome Side Panel that coordinates your signed-in **ChatGPT, Claude, Gemini, and Grok** tabs. It uses the provider pages you already have access to. There are no model API keys and no separate chat backend.
 
-**Current release: v0.4.1** · Chrome 114+ · Manifest V3 · Five interface languages · MIT
+**Current release: v0.5.0** · Chrome 114+ · Manifest V3 · Five interface languages · MIT
 
-**v0.4.1 includes experimental Meta AI as a standby provider that stays off by default.** The original four remain active by default. In **Settings → Standby provider**, choose one of them to activate Meta AI in its place; exactly four providers stay active. Activating Meta asks for access to meta.ai, and declining keeps Meta on standby. Targets and workflow roles follow the selection, which persists across restarts. Existing tabs and sign-ins are preserved. Meta guest access depends on the current site/region, and an inert or disabled composer is not treated as ready.
+**v0.5.0 includes experimental Meta AI as a standby provider that stays off by default.** The original four remain active by default. In **Settings → Standby provider**, choose one of them to activate Meta AI in its place; exactly four providers stay active. Activating Meta asks for access to meta.ai, and declining keeps Meta on standby. Targets and workflow roles follow the selection, which persists across restarts. Existing tabs and sign-ins are preserved. Meta guest access depends on the current site/region, and an inert or disabled composer is not treated as ready.
 
 > Multi-AI Chat automates third-party web interfaces. A provider redesign can temporarily break page selectors, and automated use may be governed by each provider's terms. Use only accounts and content you are authorized to use.
 
 ![Multi-AI Chat running a multi-provider workflow in Chrome](./store/screenshot-1280x800.png)
 
-## What changed in v0.4.1
+## Using v0.5.0
 
-- **Workflow handoffs.** New chat preserves the selected mode and roles. Coding and Roundtable reject missing text, retain accepted-send evidence across recovery, and preserve complete code and reference handoffs.
-- **Provider compatibility.** Improve ChatGPT and Claude response extraction, Gemini send acknowledgement, Grok native editing, and Meta code expansion while protecting existing drafts and avoiding ambiguous resends.
-- **Security and performance.** Restrict panel commands to trusted contexts, avoid raw error-object logging, reduce conversation/storage overhead, and update vulnerable build dependencies.
-- **Panel and verification.** Localize the complete workflow log in five languages, support keyboard navigation, and verify production bundles with isolated browser fixtures. Fresh authenticated Coding/Roundtable completion remains unverified; Meta stays experimental and off by default. See the [release notes](./store/RELEASE-v0.4.1.md).
+### Reconnect without losing a draft
+
+A provider tab has stopped responding. Let the current run finish or stop it before switching tabs.
+
+1. **AI connections** Select the provider to focus its tab. Sign in if asked.
+2. **Use new tab** If the page is stuck, open a fresh chat. Your draft stays in the original tab. The saved link stays available until the extension captures a new thread URL.
+3. **Check the model** Choose an available model on the provider page and wait for Ready.
+4. **Continue** Check the last message on the site before sending again.
+
+- Save drafts first. **Reopen this conversation** opens the saved links in the connected tabs. A provider may redirect you to sign-in, its home page or a different URL. **Ready** means the page appears usable. Check which thread opened.
+- If the panel cannot record or complete a switch, **Send** stays disabled until you retry successfully. If the panel saved the pending switch, reopening it won’t enable Send.
+- If a local save fails, retry or export before closing. Selecting an older chat cannot evict newer history to make it fit.
+- After Stop, an error or a worker interruption, partial answers stay visible and are excluded from follow-ups. A recovered final answer can replace its partial once. Step recovery removes the failed request’s partial.
+- Meta AI requires site access. HackMD publishing times out after 20 seconds, rejects redirects and checks the note link.
+
+### Run the local Chromium test
+
+Use Node.js 22.18 or later. Publishing tests need a POSIX shell with Bash and jq. Packaging needs Python 3. `npm run verify` checks types, builds the extension, runs tests and checks versions. On Linux, install OpenSSL and run these commands from the project root. Chromium checks the draft, both prompts and streamed replies on four local pages, then reloads all ten finished messages.
+
+```sh
+npm ci
+npm run verify
+npx playwright install --with-deps chromium
+npm run test:browser
+npm run benchmark
+```
+
+Local work only. Median time before and after the changes over nine runs on Node.js 24.22.1, following four warm-ups. The outputs matched.
+
+| | 8a3da45 | 2c4cfd2 |
+|---|---:|---:|
+| Fit 30 chats | 91.77 ms | 20.54 ms |
+| Build replay × 1,000 | 92.41 ms | 4.57 ms |
+| Update last reply × 5,000 | 50.77 ms | 5.24 ms |
+| Compare history × 100 | 215.23 ms | 2.55 ms |
+
+The worker verifies tab origins and serializes connection changes. Old ChatGPT links move to chatgpt.com without the legacy model parameter. Fresh Claude and Gemini sessions start at /new and /app. The panel caches React separately and sizes history on write.
+
+[UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## What changed in v0.5.0
+
+- **Connections.** After confirmed submission, the saved link follows the thread URL even if the reply fails. A partial reply or error alone saves no link.
+- **Sending.** Grok and Gemini check native input. The adapters protect drafts and avoid repeating uncertain sends.
+- **History.** An idle panel reloads changed history when it regains focus or becomes visible. Closing it starts any pending save immediately. Use one panel at a time. With simultaneous edits, the last save wins.
+- **Verification.** Chromium tests two turns with local fixtures. Live signed-in flows remain unverified. Meta AI is experimental and off by default. [Release notes](./store/RELEASE-v0.5.0.md)
 
 ## Choose your edition
 
@@ -49,13 +91,17 @@ Both editions use the providers' web sessions and do not require model API keys.
 | **Coding** | Eight steps covering specification, review, implementation, testing, revision, and acceptance |
 | **Roundtable** | Five rounds × four AIs = twenty contributions |
 
-If a provider fails during Roundtable or Debate, the workflow pauses and offers **Retry**, **Skip this turn**, or **Cancel**. Retry uses a fresh request ID. Skip marks the contribution as unavailable in the remaining context; it does not invent a response or change the assigned provider. Provider error text is excluded from subsequent prompts.
+Roundtable lets you skip a contribution or cancel. Retry uses a new request ID and is disabled if the send succeeded or is uncertain. In manual recovery you have four minutes to decide.
 
-The interface language is separate from the requested answer language. Workflow instructions honor explicit language or translation requests, then applicable preferences from the same conversation, then the user's task language. Quoted text and previous AI replies remain source material. Conversation replay is bounded, so older messages and long excerpts can be omitted.
+Automatic recovery allows at most two attempts per turn, including the first, even across service-worker restarts. If saving progress at startup or restore fails, or cleanup fails, the run ends and you can change connections again.
 
-Grok submission requires a matching new user message on the provider page. If acceptance cannot be confirmed, check that conversation before choosing Retry: an uncertain send may already have reached the provider. The extension does not automatically repeat an uncertain send, overwrite a different existing draft, or bypass provider usage limits.
+All five providers need an enabled Send button. The extension skips buttons clearly tied to another editor, allows shared layouts, clicks once and checks for confirmation. Only in Claude, if the Send button is not recognized, it presses Enter once instead. Nothing is sent twice.
 
-Gemini uses the editor's native text insertion and verifies the full prompt, including line breaks and significant whitespace, before one Send activation. A different draft, editor rollback, disabled Send, or uncertain acceptance stops the turn for recovery. It does not patch editor-owned DOM or repeat an ambiguous send.
+The interface language is separate from the answer language. Instructions prioritize explicit language or translation requests, then applicable preferences from this conversation, then the language of your task. Quotes and earlier AI replies are reference material. Replay may omit older messages and shorten long ones.
+
+Grok confirms submission only when a new user message matches the prompt. An uncertain send may already have reached Grok. Check the provider conversation before asking again. The extension does not automatically repeat an uncertain send, overwrite a different draft or bypass usage limits.
+
+Gemini uses native text insertion and checks the full prompt, including line breaks and whitespace, before one Send activation. A different draft, editor rollback, disabled Send or uncertain acceptance stops the attempt. The extension never patches the editor’s DOM or repeats an ambiguous send.
 
 ## Install
 
@@ -63,34 +109,34 @@ Gemini uses the editor's native text insertion and verifies the full prompt, inc
 
 [Install Multi-AI Chat from the Chrome Web Store](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah). Chrome installs approved updates automatically, so this is the best option for regular use.
 
-The Chrome Web Store listing is **v0.3.0** (updated 2026-09-23) and includes experimental Meta AI. Chrome rolls updates out gradually, so a given user may not have v0.3.0 yet.
+The Chrome Web Store updates separately from GitHub, after the Store workflow uploads the package and Google approves it. The listing may show an older version (v0.3.0 at the time of writing). [Publishing procedure](./store/PUBLISHING-RECOVERY.md)
 
 ### Manual or developer install
 
 The GitHub Release ZIP is a manual backup that can be loaded as an unpacked extension; no source build is required.
 
-> v0.4.1 is available on GitHub. The ZIP and checksum below are its official release files. Chrome Web Store availability follows its separate submission and review process.
+> Use the [GitHub v0.5.0 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) for manual installation.
 
-1. Download [`multi-ai-chat-store-v0.4.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip) and its [checksum file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip.sha256).
-2. Verify the archive. The expected SHA-256 is `4255487cbcdd08c9028ddf3079bc5851b951ed124e10b695d8981144e5606edc`.
+1. Download [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) and its [checksum file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256).
+2. Verify the archive. The expected SHA-256 is `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.4.1.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.4.1.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
    ```
 
 3. Extract the ZIP to a permanent folder. Its root contains `manifest.json`.
 4. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select that extracted folder.
-5. Pin **Multi-AI Chat**, click its icon to open the Side Panel, then open and sign in to each provider once. A provider becomes **Ready** after its composer is detected.
+5. Pin **Multi-AI Chat**, open the Side Panel and visit each provider. Sign in if asked. Ready reflects signals on the page. Grok can show Ready from generation controls alone. Meta AI can show Ready with an enabled guest composer. You may still need to sign in.
 
-When updating, extract the new release to its own folder, point **Load unpacked** to that folder, and remove the older unpacked copy after confirming the new version works.
+For updates, export important conversations first. Replace the contents of the same folder and click Reload on the existing entry in `chrome://extensions`. The manifest has no fixed key. Loading a different folder creates a different extension ID. History, settings and the HackMD token do not carry over. Removing the old entry deletes its storage.
 
 ### Build from source
 
-Requirements: Chrome 114+, Node.js 22.18+, npm, and Git.
+Use Chrome 114+, Node.js 22.18 or later, npm and Git. Publishing tests require a POSIX shell with Bash and jq. Packaging requires Python 3. The Store client uses Bash 3.2+, curl and jq.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git
@@ -106,7 +152,7 @@ Then load the generated `dist/` folder from `chrome://extensions`. During develo
 1. Choose a workflow card.
 2. In Free mode, keep all four providers selected or turn off any you do not need.
 3. Expand **AI connections** and open or sign in to missing providers.
-4. Enter a question and press Enter or **Send**.
+4. Type your question in the Side Panel and press Enter or click **Send**.
 5. Follow the workflow status; press **Stop** at any time.
 6. Continue the conversation after completion, or use the menu to start a **New chat**.
 
@@ -115,6 +161,7 @@ Keep the Side Panel open while a serial workflow is running.
 ## Known limitation
 
 - **Microsoft Edge + Claude:** Edge may prevent the extension from running on `claude.ai`, leaving the Claude card at **Open** with “This extension is not allowed on this site” and no usable site-access control. ChatGPT, Gemini, and Grok are unaffected. The same build works in Google Chrome, which is the current workaround for Claude.
+- **One tab per AI service:** The extension works with one tab of each service. If that tab is closed or leaves the service’s site, the extension moves to another open tab of the same service. That tab may show a different chat, and your next prompt then carries the earlier conversation into it. Keep a single tab per service, or check which chat is open before sending.
 
 ## Permissions and privacy
 
@@ -125,9 +172,14 @@ Keep the Side Panel open while a serial workflow is running.
 | `scripting` | Re-injects only the extension's packaged content scripts when a provider tab predates an extension reload or its script was evicted; no remote code is executed |
 | `storage` | Stores interface settings, up to 30 local conversations, and an optional HackMD token on your device |
 | Provider hosts | On `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, and `grok.com`, types prompts, sends them, and reads on-page responses for the selected workflow |
+| `meta.ai`, `www.meta.ai` | Optional access when you activate experimental Meta AI |
 | `api.hackmd.io` | Contacted only after you explicitly choose **Publish**, using your token to create a guest-readable note |
 
-Prompts go directly to the provider pages you select. There is **no Multi-AI Chat server, analytics, tracking, advertising, telemetry, or model API credential**. The optional HackMD token is restricted to trusted extension contexts, so provider content scripts cannot read it. Local data remains in Chrome until you clear it or remove the extension; removing the extension deletes its local storage. Provider and HackMD privacy policies still apply to content you choose to send them.
+Prompts go directly to provider pages. There is **no Multi-AI Chat server, analytics, tracking, advertising, telemetry or model API key**. Only trusted extension contexts can read the optional HackMD token. Provider and HackMD privacy policies apply.
+
+Follow-ups can include earlier messages you wrote. After a recipient change, a fresh or different tab, a reopened chat or a turn a provider missed, the panel tracks which providers still need earlier answers. If one does, all providers receiving that prompt can see the same excerpt, including other AIs’ answers. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
+
+New chat keeps the previous conversation in history. Select it and choose Delete to remove it. Chrome stores up to 30 chats locally. To stay within a 7,500,000-byte budget, the extension automatically drops older chats or trims the oldest messages if the newest chat alone is too large.
 
 Read the complete [privacy policy](./store/PRIVACY.md).
 
@@ -143,10 +195,11 @@ npm audit
 
 ### Core Modules
 
-- `src/background/`: Contains the service worker (`service-worker.ts`) and scripts for workflow orchestration, request isolation, cancellation, tab recovery, and messaging.
-- `src/content/`: Injected into provider pages. `base.ts` handles the verified input, send, and response engine. `*.ts` files contain provider-specific selectors and editor strategies.
-- `src/sidepanel/`: The React-based Chrome Side Panel interface, managing local sessions, Markdown rendering, themes, and localization.
-- `src/shared/`: Shared types, constants, and utilities (such as autonomous recovery, error definitions, and i18n) used across the background, content, and sidepanel scripts.
+- `src/background/service-worker.ts` Workflow orchestration, request isolation, cancellation and tab recovery
+- `src/content/base.ts` Input verification, sending and response tracking
+- `src/content/*.ts` Provider selectors and editor behavior
+- `src/sidepanel/` React panel, local sessions, Markdown, themes and localization
+- `src/shared/` Shared types, constants, recovery policies, errors and translations
 
 Please run `npm run verify` before opening a pull request. For a provider-page breakage, [open an issue](https://github.com/TED-H-com/multi-ai-chat/issues) with the provider and browser version, but remove prompts, responses, account details, and tokens from screenshots or logs.
 
@@ -164,4 +217,4 @@ Special thanks to [@DaveTseng2019](https://github.com/DaveTseng2019) for substan
 
 ## Provider Architecture Documentation
 
-For more detailed information on provider integration setup, environment variable requirements for testing, and the error fallback architecture, please refer to the [Provider Architecture Documentation](./docs/provider-architecture.md).
+The [provider architecture guide](./docs/provider-architecture.md) covers provider setup, test environment variables and recovery after errors.

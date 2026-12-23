@@ -58,6 +58,45 @@ interface ExtensionMessage {
 }
 ```
 
+### OPEN_LOGIN
+
+Call this from the extension panel. Omit `payload` to focus the linked tab
+or open the sign-in page. Pass `fresh: true` to open the provider's chat
+entry point in a separate tab and leave the previous tab untouched. The panel
+keeps the saved link until it captures a replacement thread URL.
+
+```typescript
+import type { ExtensionMessage } from '../shared/types'
+
+const request: ExtensionMessage = {
+  action: 'OPEN_LOGIN',
+  provider: 'claude',
+  payload: { fresh: true },
+}
+const result = await chrome.runtime.sendMessage(request)
+if (!result?.ok) throw new Error(result?.error ?? 'Could not open Claude')
+```
+
+The worker rejects fresh tabs while a workflow is active. An `ok` result
+acknowledges the tab operation. Readiness arrives separately through
+`GET_CONNECTIONS` and `CONNECTIONS_UPDATE`. Wait for `status: 'connected'`
+before sending. An ordinary web page cannot issue this command.
+
+### Switching a conversation
+
+| Action | Payload | Effect |
+|---|---|---|
+| `RESET_PROVIDER_SESSIONS` | `{ providers: ['gemini', 'grok'] }` | Navigate linked active targets to their chat entry points. |
+| `RESTORE_PROVIDER_SESSIONS` | `{ urls: { chatgpt: 'https://chatgpt.com/c/example' } }` | Navigate linked tabs for all active providers. Missing or mismatched URLs use the provider entry point. |
+
+Both return `{ ok: true }` or `{ ok: false, error?: string }`. Save drafts
+before navigating. Open missing tabs separately. A successful operation
+can still lead to a redirect. Even `connected` only describes page readiness.
+If recording the switch or navigating fails, the panel disables Send until
+a successful retry. A stored pending switch survives reopening the panel.
+The panel discards results for older
+conversation revisions. New chat keeps the selected mode and roles.
+
 ### WorkflowStatusPayload
 Used for communicating the progress of a workflow run.
 ```typescript

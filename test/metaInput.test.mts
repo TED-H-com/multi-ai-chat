@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 import { appendResponseLanguagePolicy } from '../src/shared/promptLanguage.ts';
 
 // Exercise the real injector against an editor that commits its state on the
@@ -13,9 +13,17 @@ function inputHarness() {
   const events: any[] = [];
   const selected: unknown[] = [];
   let selectionObserved = false;
+  const focusState = { activeElement: null as Editor | null };
+  let selectionTarget: Editor | null = null;
   class Editor {
     textContent = 'existing draft';
-    focus() {}
+    isConnected = true;
+    isContentEditable = true;
+    disabled = false;
+    closest() { return null; }
+    getClientRects() { return [{}]; }
+    contains(node: unknown) { return node === this; }
+    focus() { focusState.activeElement = this; }
     onEvent: (event: any) => void = () => {};
     dispatchEvent(event: any) { events.push(event); this.onEvent(event); return !event.defaultPrevented; }
     replaceChildren() { throw new Error('must not mutate editor-owned DOM'); }
@@ -43,15 +51,28 @@ function inputHarness() {
     clipboardData: Transfer;
     constructor(type: string, options: any) { super(type, options); this.clipboardData = options.clipboardData; }
   }
+  const selection = {
+    removeAllRanges() { selectionTarget = null; },
+    addRange(range: { commonAncestorContainer: Editor }) {
+      selectionTarget = range.commonAncestorContainer;
+      setTimeout(() => { selectionObserved = true; }, 0);
+    },
+    get rangeCount() { return selectionTarget ? 1 : 0; },
+    getRangeAt() { return { commonAncestorContainer: selectionTarget }; },
+  };
   const context = vm.createContext({
     HTMLInputElement: Input, HTMLTextAreaElement: Textarea,
     DataTransfer: Transfer, InputEvent, ClipboardEvent, setTimeout,
-    window: { getSelection: () => ({
-      removeAllRanges() {},
-      addRange() { setTimeout(() => { selectionObserved = true; }, 0); },
-    }) },
+    window: {
+      getSelection: () => selection,
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    },
     document: {
-      createRange: () => ({ selectNodeContents: (editor: unknown) => selected.push(editor) }),
+      get activeElement() { return focusState.activeElement; },
+      createRange: () => ({
+        commonAncestorContainer: null as Editor | null,
+        selectNodeContents(editor: Editor) { this.commonAncestorContainer = editor; selected.push(editor); },
+      }),
       execCommand() { throw new Error('must not replay an edit with execCommand'); },
     },
   });
@@ -71,8 +92,64 @@ function inputHarness() {
   return {
     injectMetaInput, readMetaComposerText, metaComposerMatches,
     Editor, Input, Textarea, events, selected, selectionObserved: () => selectionObserved,
+    setSelectionTarget(target: Editor | null) { selectionTarget = target; },
   };
 }
+
+test('Meta cancellation during selection settlement prevents the pending paste', async () => {
+  const app = inputHarness();
+  const editor = new app.Editor();
+  editor.textContent = '';
+  let active = true;
+  const pending = app.injectMetaInput(editor, 'prompt', () => active);
+  assert.deepEqual(app.selected, [editor]);
+  active = false;
+  const error = await pending.catch((reason: Error) => reason);
+  assert.deepEqual(app.events, []);
+  assert.match(error.message, /cancelled/);
+});
+
+test('Meta skips composer readback when cancelled during reconciliation', async () => {
+  const app = inputHarness();
+  const editor = new app.Textarea();
+  let active = true;
+  const pending = app.injectMetaInput(editor, 'old prompt', () => active);
+  active = false;
+  let reads = 0;
+  Object.defineProperty(editor, 'value', { get() { reads++; return 'new prompt'; } });
+  const error = await pending.catch((reason: Error) => reason);
+  assert.equal(reads, 0);
+  assert.match(error.message, /cancelled/);
+});
+
+test('Meta preserves a draft restored while the Lexical selection settles', async () => {
+  const app = inputHarness();
+  const editor = new app.Editor();
+  editor.textContent = '';
+  editor.onEvent = event => { editor.textContent = event.clipboardData.getData('text/plain'); };
+  const pending = app.injectMetaInput(editor, 'prompt', () => true);
+  editor.textContent = 'private draft';
+  const error = await pending.catch((reason: Error) => reason);
+  assert.equal(editor.textContent, 'private draft');
+  assert.deepEqual(app.events, []);
+  assert.match(error.message, /draft/);
+});
+
+test('Meta skips paste if the focused editor or selection changes during settlement', async () => {
+  for (const change of ['disconnect', 'disabled', 'focus', 'selection', 'cleared']) {
+    const app = inputHarness();
+    const editor = new app.Editor();
+    editor.textContent = '';
+    const pending = app.injectMetaInput(editor, 'prompt', () => true);
+    if (change === 'disconnect') editor.isConnected = false;
+    if (change === 'disabled') editor.disabled = true;
+    if (change === 'focus') new app.Editor().focus();
+    if (change === 'selection') app.setSelectionTarget(new app.Editor());
+    if (change === 'cleared') app.setSelectionTarget(null);
+    await assert.rejects(pending, /editor|selection/, change);
+    assert.deepEqual(app.events, [], change);
+  }
+});
 
 test('Meta replaces a rich-editor draft through one plain-text paste and awaits its commit', async () => {
   const app = inputHarness();
@@ -196,10 +273,10 @@ for (const kind of ['Input', 'Textarea'] as const) {
     const app = inputHarness();
     const control = new app[kind]();
     const prototype = Object.getPrototypeOf(control);
-    const nativeGetter = Object.getOwnPropertyDescriptor(prototype, 'value')!.get!;
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value')!;
     // React may install an own setter to track programmatic value changes.
     Object.defineProperty(control, 'value', {
-      get() { return nativeGetter.call(this); },
+      get() { return descriptor.get!.call(this); },
       set() { throw new Error('must use the native value setter'); },
     });
     let committed = '';
@@ -218,9 +295,9 @@ test('Meta Textarea keeps multiline Unicode and blank lines in the native value'
   const control = new app.Textarea();
   const text = '第一行 ✓\n\n**粗體** 與 `code`\n👩‍💻';
   const prototype = Object.getPrototypeOf(control);
-  const nativeGetter = Object.getOwnPropertyDescriptor(prototype, 'value')!.get!;
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value')!;
   Object.defineProperty(control, 'value', {
-    get() { return nativeGetter.call(this); },
+    get() { return descriptor.get!.call(this); },
     set() { throw new Error('must use the native value setter'); },
   });
   await app.injectMetaInput(control, text);

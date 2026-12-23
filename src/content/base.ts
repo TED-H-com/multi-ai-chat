@@ -36,7 +36,12 @@ export interface ContentScriptConfig {
   requireVisibleInput?: boolean;
   inputFilter?: (element: Element) => boolean;
   sendButtonSelectors: string[];
-  sendButtonFilter?: (element: Element) => boolean;
+  sendButtonFilter?: (element: Element, input: Element) => boolean;
+  // Single activation only. Lets one Enter press in the verified editor stand
+  // in for a send control this adapter cannot identify, such as one labelled
+  // in an unknown interface language. Asked just before the dispatch, with the
+  // verified editor. Return false while the page shows sending is unavailable.
+  enterSendsWithoutControl?: (input: Element) => boolean;
   userMessageSelectors?: string[];
   userMessageTracking?: 'element-identity' | 'semantic-count';
   userMessageText?: (element: Element) => string;
@@ -103,6 +108,7 @@ interface CompletedContentRequest {
   requestId: string;
   workflowId: string;
   text: string;
+  url?: string;
   completedAt: number;
 }
 
@@ -371,6 +377,7 @@ export function createContentScript(config: ContentScriptConfig): void {
       assertInputLanded(input, text);
       reportRequestState('prompt_inserted', 'not_submitted');
     } catch (error) {
+      if (!isActiveRequest(requestId, generation)) throw error;
       // A native rich-text edit can partially land even when the exact readback
       // fails (notably ProseMirror). Retrying that request into the nonempty
       // editor would collide with its draft. Classify it as an existing draft
@@ -500,8 +507,10 @@ export function createContentScript(config: ContentScriptConfig): void {
       if (queryInput() !== input || !inputTextMatches(input, text)) {
         return { ok: false, path: 'button-click', errorKey: 'error.send_unconfirmed' };
       }
-      if (!sendButton) return { ok: false, path: 'button-click', errorKey: 'error.send_action_unavailable' };
-      if (isDisabled(sendButton)) return { ok: false, path: 'button-click', errorKey: 'error.send_action_disabled' };
+      if (!sendButton && !(sendConfirmation === 'single-activation' && config.enterSendsWithoutControl?.(input))) {
+        return { ok: false, path: 'button-click', errorKey: 'error.send_action_unavailable' };
+      }
+      if (sendButton && isDisabled(sendButton)) return { ok: false, path: 'button-click', errorKey: 'error.send_action_disabled' };
       if (sendConfirmation === 'single-activation') {
         if (isThinking()) return { ok: false, path: 'button-click', errorKey: 'error.response_in_progress' };
         // Ignore any orphan turns that appeared during lookup or editor insertion.
@@ -516,6 +525,11 @@ export function createContentScript(config: ContentScriptConfig): void {
       }
       reportRequestState('submission_pending', 'uncertain');
       sendDispatched = true;
+      if (!sendButton) {
+        // Still one activation: the confirmation deadline follows, never a second try.
+        const ok = dispatchEnter(input);
+        return { ok, path: 'enter-key', detail: ok ? undefined : 'Enter dispatch failed' };
+      }
       const ok = clickElement(sendButton);
       return { ok, path: 'button-click', detail: ok ? undefined : 'send control could not be activated' };
     }
@@ -554,12 +568,28 @@ export function createContentScript(config: ContentScriptConfig): void {
   }
 
   function querySendButton(input: Element): Element | null {
+    const inputs = Array.from(document.querySelectorAll(inputSelectors.join(', ')))
+      .filter(editor => (!requireVisibleInput || isVisible(editor)) && inputFilter(editor));
+    if (!inputs.includes(input)) return null;
+    const matches = (button: Element) => {
+      if (config.sendButtonFilter && !config.sendButtonFilter(button, input)) return false;
+      if (inputs.length === 1) return true;
+      // With several editors on the page, the nearest ancestor of the control
+      // that holds any editor shows whose control it is. Reject the control
+      // only when that ancestor does not hold this editor. Sharing it with
+      // another editor is not proof of foreign ownership: rich-text editors
+      // keep a hidden helper editable next to the real one.
+      for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+        if (inputs.some(editor => parent.contains(editor))) return parent.contains(input);
+      }
+      return true;
+    };
     const container = input.closest?.('form, fieldset, [data-testid*="composer"], [class*="composer"], [class*="input-area"]');
     if (container) {
-      const local = queryFirst(config.sendButtonSelectors, container, true, config.sendButtonFilter);
+      const local = queryFirst(config.sendButtonSelectors, container, true, matches);
       if (local) return local;
     }
-    return queryFirst(config.sendButtonSelectors, document, true, config.sendButtonFilter);
+    return queryFirst(config.sendButtonSelectors, document, true, matches);
   }
 
   function queryUserMessages(): Element[] {
@@ -574,9 +604,9 @@ export function createContentScript(config: ContentScriptConfig): void {
     return (element as HTMLElement).innerText || element.textContent || '';
   }
 
-  function hasNewMatchingUserMessage(): boolean {
+  function hasNewMatchingUserMessage(requireLiveAnchor = anchorSemanticResponsesAfterMatchingUserMessage): boolean {
     if (sawMatchingUserMessage) {
-      if (!anchorSemanticResponsesAfterMatchingUserMessage || matchingUserMessageElement?.isConnected) {
+      if (!requireLiveAnchor || matchingUserMessageElement?.isConnected) {
         return true;
       }
       // React may remount the confirmed user bubble. Reacquire the actual live element so
@@ -671,17 +701,22 @@ export function createContentScript(config: ContentScriptConfig): void {
 
   function getLatestResponseText(): string | null {
     if (sendConfirmation === 'single-activation' && !sendDispatched) return null;
-    const currentTurnConfirmed = !requireMatchingUserMessageForGenerationSignals
-      || hasNewMatchingUserMessage();
+    if (requireMatchingUserMessageForGenerationSignals && !hasNewMatchingUserMessage()) return null;
     if (responseTracking === 'semantic-latest') {
+      const responses = querySemanticResponses();
+      // The site may reuse a slot or unmount older turns. Without count
+      // growth, the last reply must follow the new matching user message.
+      const currentTurnConfirmed = responses.length > semanticResponseBaseline.count
+        || (responses.length > 0
+          && hasNewMatchingUserMessage(true) && matchingUserMessageElement !== undefined
+          && responsesFollowingAnchor(responses.slice(-1), matchingUserMessageElement).length > 0);
       return currentSemanticResponseText(
-        querySemanticResponses(),
+        responses,
         semanticResponseBaseline,
         extractResponseText,
         currentTurnConfirmed,
       );
     }
-    if (!currentTurnConfirmed) return null;
     const responses = queryResponses();
     for (let index = responses.length - 1; index >= 0; index -= 1) {
       const response = responses[index];
@@ -848,7 +883,7 @@ export function createContentScript(config: ContentScriptConfig): void {
     const requestId = activeRequestId;
     const workflowId = activeWorkflowId;
     if (requestId && workflowId) {
-      recentCompletedRequest = { requestId, workflowId, text, completedAt: Date.now() };
+      recentCompletedRequest = { requestId, workflowId, text, url: window.location?.href, completedAt: Date.now() };
       reportRequestState('response_complete', 'submitted');
     }
     resetResponseState();
@@ -1064,13 +1099,13 @@ export function createContentScript(config: ContentScriptConfig): void {
       if (waitingForResponse && requestId === activeRequestId && workflowId === activeWorkflowId) {
         const state: ProviderRequestState = lastReportedRequestState ?? (lastResponseText ? 'generating'
           : sendDispatched ? 'submission_pending' : 'prompt_inserting');
-        sendResponse({ state, submission: submissionEvidenceForState(state) });
+        sendResponse({ state, submission: submissionEvidenceForState(state), url: window.location?.href });
         return true;
       }
       if (recentCompletedRequest
         && recentCompletedRequest.requestId === requestId
         && recentCompletedRequest.workflowId === workflowId) {
-        sendResponse({ state: 'response_complete', submission: 'submitted', response: recentCompletedRequest.text });
+        sendResponse({ state: 'response_complete', submission: 'submitted', response: recentCompletedRequest.text, url: recentCompletedRequest.url });
         return true;
       }
       if (failedRequestTombstone
@@ -1157,8 +1192,7 @@ function defaultInjectInput(input: Element, text: string): void {
   focusWithoutScroll(element);
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     const prototype = input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-    setter?.call(input, text);
+    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, text);
     input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
     return;
   }
@@ -1200,7 +1234,9 @@ function isDisabled(element: Element): boolean {
 
 function dispatchEnter(input: Element): boolean {
   focusWithoutScroll(input as HTMLElement);
-  const target = document.activeElement ?? input;
+  // Focus can stay elsewhere. Never send the key to a different editor.
+  const active = document.activeElement;
+  const target = active && input.contains(active) ? active : input;
   const options = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
   try {
     target.dispatchEvent(new KeyboardEvent('keydown', options));

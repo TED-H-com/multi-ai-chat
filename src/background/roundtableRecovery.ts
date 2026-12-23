@@ -243,6 +243,7 @@ export async function runRecoverableWorkflowStep(
     const requestId = dependencies.createRequestId(participant, workflowId);
     attempt += 1;
     await dependencies.onAttempt?.(participant, requestId, attempt);
+    dependencies.checkAborted(workflowId);
     await dependencies.sendRoleAssignment(participant, labelKey, requestId);
     dependencies.checkAborted(workflowId);
     try {

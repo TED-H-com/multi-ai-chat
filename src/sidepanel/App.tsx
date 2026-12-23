@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   AIProvider,
   AIConnection,
@@ -59,6 +59,9 @@ import {
   activeWorkflowAfterStatus,
   shouldClearStepRecovery,
 } from './stepRecoveryMessages';
+import { interruptResponses, resumeResponse, shouldInterruptResponses, updateResponse } from './responseMessages';
+import { mergeProviderUrls, type ProviderTabVersions } from './providerUrls';
+import { planReplay, replayAfterDiagnostic } from './replay';
 import ConnectionBar from './components/ConnectionBar';
 import ModeSelector from './components/ModeSelector';
 import RoleConfig from './components/RoleConfig';
@@ -78,6 +81,22 @@ interface TraceEntry {
   id: string;
   text: string;
   timestamp: number;
+}
+
+function conversationRoles(conversation: Conversation, standby: AIProvider): ModeRoles {
+  const fallback = conversation.mode === 'free' ? DEFAULT_DEBATE_ROLES : DEFAULT_ROLES[conversation.mode];
+  const saved = conversation.roles;
+  const valid = saved && Object.keys(saved).length === Object.keys(fallback).length
+    && Object.keys(fallback).every(key => ALL_PROVIDERS.includes((saved as unknown as Record<string, AIProvider>)[key]));
+  return repairRoles(valid ? saved : fallback, standby);
+}
+
+async function savePreference(change: Record<string, unknown>): Promise<void> {
+  try {
+    await chrome.storage.local.set(change);
+  } catch {
+    alert(t('settings.save_failed'));
+  }
 }
 
 function emptyConnections(): Record<AIProvider, AIConnection> {
@@ -127,7 +146,7 @@ function buildMarkdown(messages: ChatMessage[], mode: ChatMode): { title: string
 }
 
 function formatWorkflowStatus(status: WorkflowStatusPayload): string {
-  const params = { ...(status.params ?? {}) };
+  const params = { ...status.params };
   if (typeof params.actionKey === 'string') params.action = t(params.actionKey);
   if (typeof params.labelKey === 'string') params.label = t(params.labelKey);
   return t(status.key, params);
@@ -138,6 +157,13 @@ export default function App() {
   const [mode, setMode] = useState<ChatMode>('free');
   const [roles, setRoles] = useState<ModeRoles>(DEFAULT_DEBATE_ROLES);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Requests whose saved partial reply may still be streaming after a reload.
+  const resumableRequestIdsRef = useRef(new Set<string>());
+  const interruptStreams = useCallback(() => {
+    const warning = `${ERROR_MARKER} ${t('chat.partial')}`;
+    resumableRequestIdsRef.current.clear();
+    setMessages(current => interruptResponses(current, warning));
+  }, []);
   const [standbyProvider, setStandbyProvider] = useState<AIProvider>(DEFAULT_STANDBY_PROVIDER);
   const standbyProviderRef = useRef(DEFAULT_STANDBY_PROVIDER);
   const providers = activeProviders(standbyProvider);
@@ -153,14 +179,29 @@ export default function App() {
   const [showRoleConfig, setShowRoleConfig] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
-  const [pendingRoles, setPendingRoles] = useState<Record<string, string>>({});
   const [locale, setLocale] = useState<Locale>(getLocale());
   const [theme, setTheme] = useState<ThemeMode>('system');
   const [autonomousRecovery, setAutonomousRecovery] = useState<AutonomousRecoverySettings>(DEFAULT_AUTONOMOUS_RECOVERY);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState('');
   const [providerUrls, setProviderUrls] = useState<Partial<Record<AIProvider, string>>>({});
-  const [contextNeedsReplay, setContextNeedsReplay] = useState(false);
+  const providerTabVersionsRef = useRef<ProviderTabVersions>({});
+  const [replayProviders, setReplayProviders] = useState<AIProvider[]>([]);
+  const providerTabIdsRef = useRef<Partial<Record<AIProvider, number>>>({});
+  const applyConnections = useCallback((next: Record<AIProvider, AIConnection>) => {
+    // A provider that moved to another tab has not seen this chat there.
+    const seen = providerTabIdsRef.current;
+    const moved = PROVIDERS.filter((provider) => {
+      const tabId = next[provider]?.tabId;
+      if (tabId === undefined) return false;
+      const changed = seen[provider] !== undefined && seen[provider] !== tabId;
+      seen[provider] = tabId;
+      return changed;
+    });
+    if (moved.length) setReplayProviders(current => [...new Set([...current, ...moved])]);
+    setConnections(next);
+  }, []);
+  const replayWorkflowIdRef = useRef<string | undefined>(undefined);
   const [conversationDrawerOpen, setConversationDrawerOpen] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(true);
   const [isOpeningUnready, setIsOpeningUnready] = useState(false);
@@ -187,14 +228,17 @@ export default function App() {
     roles: DEFAULT_DEBATE_ROLES,
     providerUrls: {},
   });
+  const [saveFailed, setSaveFailed] = useState(false);
   const persisterRef = useRef<ConversationPersister | null>(null);
   if (!persisterRef.current) {
     persisterRef.current = createConversationPersister({
-      write: (payload) => { void chrome.storage.local.set(payload).catch(() => {}); },
+      write: ({ conversations, activeConversationId, pendingConversationSwitch }, conversationRevision) => chrome.storage.local.set({
+        ...toPersistPayload(conversations, activeConversationId, pendingConversationSwitch), conversationRevision,
+      }),
+      onFailureChange: setSaveFailed,
     });
   }
-  const persistEnabledRef = useRef(false);
-  const skipHydratePersistRef = useRef(true);
+  const hydrationRef = useRef<{ revision: unknown; pendingConversationSwitch: string | null } | null>(null);
 
   persistInputsRef.current = {
     conversations,
@@ -213,12 +257,8 @@ export default function App() {
     const nextRoles = repairRoles(persistInputsRef.current.roles, next, previous);
     setRoles(nextRoles);
     persistInputsRef.current = { ...persistInputsRef.current, roles: nextRoles };
-    if (next !== previous) setContextNeedsReplay(true);
+    if (next !== previous) setReplayProviders(PROVIDERS);
   }, []);
-
-  useEffect(() => {
-    pendingRolesRef.current = pendingRoles;
-  }, [pendingRoles]);
 
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
@@ -241,10 +281,18 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    if (hydrated) return;
+    // A send or edit can land after the revision read but before the render
+    // that disables input for a reload. Keep saving that local work.
+    if (activeConversationId && (isProcessing || persisterRef.current?.cleanRevision() === undefined)) {
+      setHydrated(true);
+      return;
+    }
+    if (isProcessing) return;
     let cancelled = false;
     let retryTimer: number | undefined;
     let attempt = 0;
-    const keys = ['language', 'theme', 'conversations', 'activeConversationId', 'freeTargets', 'standbyProvider', 'autonomousRecovery'];
+    const keys = ['language', 'theme', 'conversations', 'activeConversationId', 'conversationRevision', 'pendingConversationSwitch', 'freeTargets', 'standbyProvider', 'autonomousRecovery'];
     const load = () => {
       chrome.storage.local.get(keys, (stored) => {
         if (cancelled) return;
@@ -270,17 +318,26 @@ export default function App() {
           ?? newConversation();
         const initial = savedConversations.length ? savedConversations : [selected];
         const savedTargets = selectedActiveTargets(stored.freeTargets, standby);
-        const nextRoles = repairRoles(
-          selected.roles ?? (selected.mode === 'free' ? DEFAULT_DEBATE_ROLES : DEFAULT_ROLES[selected.mode] ?? DEFAULT_DEBATE_ROLES),
-          standby,
-        ) ?? DEFAULT_DEBATE_ROLES;
-        const nextMessages = Array.isArray(selected.messages) ? selected.messages : [];
+        const nextRoles = conversationRoles(selected, standby);
+        const savedMessages = Array.isArray(selected.messages) ? selected.messages : [];
+        // A reply saved mid-stream never finishes if its workflow ended while
+        // no panel was listening. Show it as partial until a chunk says otherwise.
+        const nextMessages = interruptResponses(savedMessages, `${ERROR_MARKER} ${t('chat.partial')}`);
+        resumableRequestIdsRef.current = new Set(savedMessages.flatMap(message => (
+          message.requestId && message.id === `${message.requestId}-streaming` ? [message.requestId] : []
+        )));
         const nextUrls = selected.providerUrls && typeof selected.providerUrls === 'object' && !Array.isArray(selected.providerUrls)
           ? selected.providerUrls
           : {};
         standbyProviderRef.current = standby;
         setStandbyProvider(standby);
         setFreeTargets(savedTargets.length ? savedTargets : activeProviders(standby));
+        const refreshing = Boolean(activeConversationIdRef.current);
+        // Another panel changed the active conversation. The trace on screen
+        // describes the conversation this panel showed before.
+        if (refreshing && activeConversationIdRef.current !== selected.id) setTrace([]);
+        conversationRevisionRef.current += 1;
+        activeWorkflowIdRef.current = undefined;
         setConversations(initial);
         setActiveConversationId(selected.id);
         activeConversationIdRef.current = selected.id;
@@ -288,7 +345,7 @@ export default function App() {
         setRoles(nextRoles);
         setMessages(nextMessages);
         setProviderUrls(nextUrls);
-        setContextNeedsReplay(Boolean(nextMessages.length));
+        setReplayProviders(refreshing || nextMessages.length ? PROVIDERS : []);
         persistInputsRef.current = {
           conversations: initial,
           activeConversationId: selected.id,
@@ -297,10 +354,10 @@ export default function App() {
           roles: nextRoles,
           providerUrls: nextUrls,
         };
-        persisterRef.current?.track(toPersistPayload(initial, selected.id));
-        persisterRef.current?.enable();
-        persistEnabledRef.current = true;
-        skipHydratePersistRef.current = true;
+        const pendingConversationSwitch = stored.pendingConversationSwitch === selected.id ? selected.id : null;
+        // oxlint-disable-next-line react/immutability -- This effect's storage callback runs after render initializes the session state hook.
+        setSessionState(pendingConversationSwitch ? 'failed' : 'idle');
+        hydrationRef.current = { revision: stored.conversationRevision, pendingConversationSwitch };
         setHydrated(true);
       });
     };
@@ -309,7 +366,7 @@ export default function App() {
       cancelled = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, []);
+  }, [activeConversationId, hydrated, isProcessing]);
 
   useEffect(() => startWorkerConnection(chrome.runtime), []);
 
@@ -325,31 +382,34 @@ export default function App() {
           break;
         }
         case 'CONNECTIONS_UPDATE':
-          setConnections(message.payload as Record<AIProvider, AIConnection>);
+          applyConnections(message.payload as Record<AIProvider, AIConnection>);
           break;
         case 'ROLE_ASSIGNMENT': {
           const { labelKey, sessionId, clientId } = message.payload as { labelKey: string; sessionId?: string; clientId?: string };
           if (clientId !== clientIdRef.current || sessionId !== activeConversationIdRef.current || message.workflowId !== activeWorkflowIdRef.current) break;
           if (message.provider && (!message.requestId || !ignoredRequestIdsRef.current.has(message.requestId))) {
             const roleKey = message.requestId ?? message.provider;
-            setPendingRoles((current) => {
-              const next = { ...current, [roleKey]: labelKey };
-              pendingRolesRef.current = next;
-              return next;
-            });
+            pendingRolesRef.current[roleKey] = labelKey;
           }
           break;
         }
         case 'RESPONSE_CHUNK':
-          if (!message.provider || !acceptWorkflowResponse(message.workflowId, activeWorkflowIdRef.current, ignoredWorkflowIdsRef.current)) break;
-          if (message.requestId && ignoredRequestIdsRef.current.has(message.requestId)) break;
-          setMessages((current) => upsertStreamingMessage(current, message.provider!, message.requestId, String(message.payload ?? ''), pendingRolesRef, setPendingRoles));
+        case 'RESPONSE_DONE': {
+          const { provider, requestId } = message;
+          if (!provider || !acceptWorkflowResponse(message.workflowId, activeWorkflowIdRef.current, ignoredWorkflowIdsRef.current)) break;
+          if (requestId && ignoredRequestIdsRef.current.has(requestId)) break;
+          const key = requestId && pendingRolesRef.current[requestId] ? requestId : provider;
+          const role = pendingRolesRef.current[key];
+          delete pendingRolesRef.current[key];
+          const done = message.action === 'RESPONSE_DONE';
+          const text = String((message.payload as string | undefined) ?? '');
+          const content = done ? humanizeError(text) : text;
+          const resumed = requestId && resumableRequestIdsRef.current.delete(requestId) && !done ? requestId : undefined;
+          setMessages(current => updateResponse(
+            resumed ? resumeResponse(current, provider, resumed) : current, provider, requestId, content, done, role,
+          ));
           break;
-        case 'RESPONSE_DONE':
-          if (!message.provider || !acceptWorkflowResponse(message.workflowId, activeWorkflowIdRef.current, ignoredWorkflowIdsRef.current)) break;
-          if (message.requestId && ignoredRequestIdsRef.current.has(message.requestId)) break;
-          setMessages((current) => finalizeMessage(current, message.provider!, message.requestId, humanizeError(String(message.payload ?? '')), pendingRolesRef, setPendingRoles));
-          break;
+        }
         case 'STEP_RECOVERY_REQUIRED': {
           const recovery = acceptStepRecoveryMessage(message, {
             clientId: clientIdRef.current,
@@ -363,7 +423,7 @@ export default function App() {
           if (!recovery) break;
           activeWorkflowIdRef.current = recovery.workflowId;
           ignoreRequest(recovery.failedRequestId, ignoredRequestIdsRef);
-          discardPendingRole(recovery.failedRequestId, pendingRolesRef, setPendingRoles);
+          delete pendingRolesRef.current[recovery.failedRequestId];
           setMessages((current) => current.filter((entry) => entry.requestId !== recovery.failedRequestId));
           stepRecoveryRef.current = recovery;
           setStepRecovery(recovery);
@@ -384,6 +444,7 @@ export default function App() {
           if (!status || status.clientId !== clientIdRef.current || status.sessionId !== activeConversationIdRef.current || !status.workflowId) break;
           if (ignoredWorkflowIdsRef.current.has(status.workflowId)) break;
           if (activeWorkflowIdRef.current && activeWorkflowIdRef.current !== status.workflowId) break;
+          if (shouldInterruptResponses(status)) interruptStreams();
           if (status.done) {
             completeWorkflow(status.workflowId, completedWorkflowIdsRef);
             setStepRecovery((current) => {
@@ -395,7 +456,7 @@ export default function App() {
             resolvingRecoveryRef.current = false;
             setIsResolvingRecovery(false);
             if (status.cancelled) {
-              clearPendingRoles(pendingRolesRef, setPendingRoles);
+              pendingRolesRef.current = {};
               ignoreWorkflow(status.workflowId, ignoredWorkflowIdsRef);
             }
             activeWorkflowIdRef.current = activeWorkflowAfterStatus(activeWorkflowIdRef.current, status);
@@ -403,11 +464,13 @@ export default function App() {
             setIsProcessing(false);
             if (!status.cancelled) {
               const revision = conversationRevisionRef.current;
+              const requested = providerTabVersionsRef.current;
               chrome.runtime.sendMessage({ action: 'GET_PROVIDER_URLS' })
                 // 背景只回這輪用過的 provider，要疊加而不是覆蓋，否則同一個對話先前記過的網址會掉
                 .then((urls) => {
                   if (conversationRevisionRef.current !== revision || activeConversationIdRef.current !== status.sessionId) return;
-                  setProviderUrls((current) => ({ ...current, ...(urls as Partial<Record<AIProvider, string>>) }));
+                  const latest = providerTabVersionsRef.current;
+                  setProviderUrls(current => mergeProviderUrls(current, urls, requested, latest));
                 })
                 .catch(() => {});
             }
@@ -425,6 +488,9 @@ export default function App() {
           if (!diagnostic || diagnostic.clientId !== clientIdRef.current || diagnostic.sessionId !== activeConversationIdRef.current
             || diagnostic.workflowId !== activeWorkflowIdRef.current || diagnostic.provider !== message.provider) break;
           const providerName = AI_PROVIDERS[diagnostic.provider].name;
+          if (diagnostic.workflowId === replayWorkflowIdRef.current && !completedWorkflowIdsRef.current.has(diagnostic.workflowId)) {
+            setReplayProviders(current => replayAfterDiagnostic(current, diagnostic));
+          }
           const role = diagnostic.role ? ` · ${t(`role.${diagnostic.role}`)}` : '';
           const attempt = diagnostic.attempt ? ` · attempt ${diagnostic.attempt}` : '';
           const length = diagnostic.responseLength === undefined ? '' : ` · ${diagnostic.responseLength} chars`;
@@ -442,7 +508,7 @@ export default function App() {
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
-  }, [applyProviderSelection]);
+  }, [applyConnections, applyProviderSelection, interruptStreams]);
 
   useEffect(() => {
     if (!hydrated || !activeConversationId) return;
@@ -450,9 +516,11 @@ export default function App() {
     // to replay a pending recovery. Otherwise an immediately replayed message
     // can be dropped during a side-panel remount.
     chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS', payload: { clientId: clientIdRef.current, sessionId: activeConversationId } }, (response) => {
-      if (response) setConnections(response as Record<AIProvider, AIConnection>);
+      if (!chrome.runtime.lastError && response && PROVIDERS.every(provider => response[provider]?.provider === provider)) {
+        applyConnections(response);
+      }
     });
-  }, [activeConversationId, hydrated]);
+  }, [activeConversationId, applyConnections, hydrated]);
 
   // Persist the expanded trace after a run finishes. A controlled `open`
   // attribute tied only to isProcessing made completed failure details close on
@@ -461,7 +529,8 @@ export default function App() {
     if (isProcessing) setTraceOpen(true);
   }, [isProcessing]);
 
-  useEffect(() => {
+  // Track each committed render before focus or pagehide can observe it.
+  useLayoutEffect(() => {
     if (!hydrated || !activeConversationId) return;
     const next = commitActiveConversation(conversations, {
       id: activeConversationId,
@@ -479,21 +548,21 @@ export default function App() {
       roles,
       providerUrls,
     };
-    persisterRef.current?.track(toPersistPayload(next, activeConversationId));
-    if (skipHydratePersistRef.current) {
-      skipHydratePersistRef.current = false;
+    const hydration = hydrationRef.current;
+    persisterRef.current?.track({ conversations: next, activeConversationId, pendingConversationSwitch: hydration?.pendingConversationSwitch });
+    if (hydration) {
+      // Title and role repairs made while loading belong to the clean snapshot.
+      persisterRef.current?.enable(hydration.revision);
+      hydrationRef.current = null;
       return;
     }
     persisterRef.current?.debounce();
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Depending on conversations would re-run this effect on its own list updates and restart the save timer.
   }, [activeConversationId, hydrated, messages, mode, providerUrls, roles]);
 
   useEffect(() => {
     const flush = () => {
-      if (!persistEnabledRef.current) return;
-      const payload = payloadFromInputs(persistInputsRef.current, t('session.untitled'));
-      if (!payload) return;
-      persisterRef.current?.track(payload);
-      persisterRef.current?.flush();
+      void persisterRef.current?.flush();
     };
     // Closing a panel destroys its document without a React unmount. Flush the
     // latest committed snapshot so mode/roles/active id agree with Free targets.
@@ -503,7 +572,7 @@ export default function App() {
 
   const changeMode = (nextMode: ChatMode) => {
     if (!hydrated || isProcessing) return;
-    setContextNeedsReplay(Boolean(messages.length));
+    setReplayProviders(messages.length ? PROVIDERS : []);
     setMode(nextMode);
     setShowRoleConfig(false);
     const nextRoles = nextMode !== 'free'
@@ -523,7 +592,14 @@ export default function App() {
     if (activeWorkflowIdRef.current) ignoreWorkflow(activeWorkflowIdRef.current, ignoredWorkflowIdsRef);
     const workflowScope = createWorkflowScope(activeConversationId, clientIdRef.current);
     activeWorkflowIdRef.current = workflowScope.workflowId;
-    const context = buildConversationReplayContext(messages, { includeAssistant: contextNeedsReplay });
+    // The worker fans out one shared context and reports submission per provider.
+    // oxlint-disable-next-line react/immutability -- Send runs after render has computed readiness.
+    const { includeAssistant, targets } = planReplay(replayProviders, readiness.ready, mode === 'free' ? freeTargets : undefined);
+    // A provider that does not confirm this turn has missed it. Keep it marked
+    // so the next turn it joins carries the answers it never saw.
+    replayWorkflowIdRef.current = workflowScope.workflowId;
+    setReplayProviders(PROVIDERS);
+    const context = buildConversationReplayContext(messages, { includeAssistant });
     setMessages((current) => [...current, { id: `user-${crypto.randomUUID()}`, role: 'user', content: text, timestamp: Date.now() }]);
     setIsProcessing(true);
     setWorkflowStatus(null);
@@ -531,8 +607,7 @@ export default function App() {
     setStepRecovery(null);
     resolvingRecoveryRef.current = false;
     setIsResolvingRecovery(false);
-    clearPendingRoles(pendingRolesRef, setPendingRoles);
-    setContextNeedsReplay(false);
+    pendingRolesRef.current = {};
     chrome.runtime.sendMessage({
       action: 'SEND_MESSAGE',
       payload: {
@@ -541,36 +616,41 @@ export default function App() {
         context,
         mode,
         roles: mode === 'free' ? undefined : roles,
-        targets: mode === 'free' ? freeTargets : undefined,
+        targets,
         recovery: autonomousRecovery,
       },
     }).then((response: { ok?: boolean; error?: string } | undefined) => {
-      if (response?.ok === false) throw new Error(response.error ?? 'The workflow was not accepted');
+      if (response?.ok !== true) throw new Error(response?.error ?? t('error.worker_stopped'));
     }).catch((error) => {
       if (conversationRevisionRef.current !== revision || activeWorkflowIdRef.current !== workflowScope.workflowId
         || activeConversationIdRef.current !== workflowScope.sessionId) return;
       activeWorkflowIdRef.current = undefined;
-      setContextNeedsReplay(true);
+      setReplayProviders(PROVIDERS);
+      interruptStreams();
       setMessages((current) => [...current, { id: `system-${crypto.randomUUID()}`, role: 'ai', provider: 'system' as AIProvider, content: `${ERROR_MARKER} ${String(error)}`, timestamp: Date.now() }]);
       setIsProcessing(false);
     });
-  }, [activeConversationId, autonomousRecovery, contextNeedsReplay, freeTargets, isProcessing, messages, mode, roles]);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Track the inputs to readiness (including connections and standbyProvider) since ready is a new array every render.
+  }, [interruptStreams, activeConversationId, autonomousRecovery, connections, freeTargets, isProcessing, messages, mode, replayProviders, roles, standbyProvider]);
 
   const stopWorkflow = useCallback(() => {
+    interruptStreams();
     conversationRevisionRef.current += 1;
     const workflowId = activeWorkflowIdRef.current;
     if (workflowId) ignoreWorkflow(workflowId, ignoredWorkflowIdsRef);
     activeWorkflowIdRef.current = undefined;
     const cancellation = createWorkflowCancellation(activeConversationIdRef.current, clientIdRef.current, workflowId);
-    if (cancellation) chrome.runtime.sendMessage({ action: 'CANCEL_WORKFLOW', payload: cancellation }).catch(() => {});
+    if (cancellation) chrome.runtime.sendMessage({ action: 'CANCEL_WORKFLOW', payload: cancellation })
+      .then(response => response?.error && activeConversationIdRef.current === cancellation.sessionId
+        && setMessages(current => updateResponse(current, 'system' as AIProvider, undefined, `${ERROR_MARKER} ${response.error}`, true))).catch(() => {});
     setWorkflowStatus(null);
     stepRecoveryRef.current = null;
     setStepRecovery(null);
     resolvingRecoveryRef.current = false;
     setIsResolvingRecovery(false);
-    clearPendingRoles(pendingRolesRef, setPendingRoles);
+    pendingRolesRef.current = {};
     setIsProcessing(false);
-  }, []);
+  }, [interruptStreams]);
 
   const resolveStepRecovery = useCallback(async (action: StepRecoveryAction) => {
     const recovery = stepRecovery;
@@ -616,14 +696,84 @@ export default function App() {
     }, t('session.untitled'));
   };
 
-  const persistNow = (nextConversations: Conversation[], nextActiveId: string) => {
+  const persistNow = (nextConversations: Conversation[], nextActiveId: string, pendingConversationSwitch?: string | null) => {
     persistInputsRef.current = { ...persistInputsRef.current, conversations: nextConversations, activeConversationId: nextActiveId };
-    persisterRef.current?.track(toPersistPayload(nextConversations, nextActiveId));
-    persisterRef.current?.flush();
+    persisterRef.current?.track({ conversations: nextConversations, activeConversationId: nextActiveId, pendingConversationSwitch });
+    return persisterRef.current?.flush();
+  };
+
+  const [sessionState, setSessionState] = useState<'idle' | 'switching' | 'failed'>('idle');
+  useLayoutEffect(() => {
+    if (!hydrated || isProcessing || sessionState === 'switching') return;
+    let cancelled = false;
+    const refresh = async () => {
+      const revision = persisterRef.current?.cleanRevision();
+      if (revision === undefined) return;
+      const turn = conversationRevisionRef.current;
+      try {
+        const stored = await chrome.storage.local.get('conversationRevision');
+        // A turn, switch or edit may have started while the read was pending.
+        if (cancelled || conversationRevisionRef.current !== turn || persisterRef.current?.cleanRevision() !== revision) return;
+        if ((stored.conversationRevision ?? 0) !== revision) setHydrated(false);
+      } catch {
+        // Keep the current history and try again on the next focus.
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [hydrated, isProcessing, sessionState]);
+
+  const switchProviderSessions = async (urls: Partial<Record<AIProvider, string>>) => {
+    const revision = conversationRevisionRef.current;
+    const current = persistInputsRef.current;
+    const id = current.activeConversationId;
+    setReplayProviders(PROVIDERS);
+    setFailedOpenProviders([]);
+    setSessionState('switching');
+    try {
+      const saved = await persistNow(current.conversations, id, id);
+      if (revision !== conversationRevisionRef.current) return;
+      if (!saved) {
+        setSessionState('failed');
+        return;
+      }
+      const response = await chrome.runtime.sendMessage(Object.keys(urls).length
+        ? { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } }
+        : { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } });
+      if (revision !== conversationRevisionRef.current) return;
+      if (response?.ok === true) {
+        const cleared = await persistNow(persistInputsRef.current.conversations, id, null);
+        if (revision !== conversationRevisionRef.current || activeConversationIdRef.current !== id) return;
+        if (!cleared) {
+          setSessionState('failed');
+          return;
+        }
+        setSessionState('idle');
+        // Retry keeps the same conversation, so the hydration effect won't reconnect it.
+        chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS', payload: { clientId: clientIdRef.current, sessionId: id } }, (response) => {
+          if (!chrome.runtime.lastError && revision === conversationRevisionRef.current
+            && response && PROVIDERS.every(provider => response[provider]?.provider === provider)) {
+            applyConnections(response);
+          }
+        });
+      } else {
+        setSessionState('failed');
+      }
+    } catch {
+      if (revision === conversationRevisionRef.current) setSessionState('failed');
+    }
   };
 
   const startNewConversation = () => {
-    if (!hydrated || isProcessing) return;
+    if (!hydrated || isProcessing || openingUnreadyRef.current) return;
     conversationRevisionRef.current += 1;
     if (activeWorkflowIdRef.current) ignoreWorkflow(activeWorkflowIdRef.current, ignoredWorkflowIdsRef);
     activeWorkflowIdRef.current = undefined;
@@ -646,7 +796,7 @@ export default function App() {
     activeConversationIdRef.current = conversation.id;
     setMessages([]);
     setProviderUrls({});
-    setContextNeedsReplay(false);
+    setReplayProviders([]);
     setMode(nextMode);
     setRoles(nextRoles);
     setTrace([]);
@@ -655,27 +805,29 @@ export default function App() {
     setStepRecovery(null);
     resolvingRecoveryRef.current = false;
     setIsResolvingRecovery(false);
-    clearPendingRoles(pendingRolesRef, setPendingRoles);
+    pendingRolesRef.current = {};
     closeDrawer();
     setConnectionsOpen(true);
-    persistNow(nextConversations, conversation.id);
     // A cancelled or rejected send may have changed a provider conversation even
     // when it never produced an app transcript entry.
-    chrome.runtime.sendMessage({ action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } }).catch(() => {});
+    void switchProviderSessions({});
   };
 
   const selectConversation = (conversation: Conversation) => {
-    if (isProcessing) return;
+    if (isProcessing || openingUnreadyRef.current) return;
     if (conversation.id === persistInputsRef.current.activeConversationId) return;
     conversationRevisionRef.current += 1;
     if (activeWorkflowIdRef.current) ignoreWorkflow(activeWorkflowIdRef.current, ignoredWorkflowIdsRef);
     activeWorkflowIdRef.current = undefined;
     const committed = commitCurrentConversation();
-    const nextRoles = repairRoles(conversation.roles ?? (conversation.mode === 'free' ? DEFAULT_DEBATE_ROLES : DEFAULT_ROLES[conversation.mode]), standbyProvider);
+    const nextRoles = conversationRoles(conversation, standbyProvider);
+    // No workflow can still be writing a reply saved mid-stream in another chat.
+    const nextMessages = interruptResponses(conversation.messages ?? [], `${ERROR_MARKER} ${t('chat.partial')}`);
+    resumableRequestIdsRef.current.clear();
     persistInputsRef.current = {
       conversations: committed,
       activeConversationId: conversation.id,
-      messages: conversation.messages ?? [],
+      messages: nextMessages,
       mode: conversation.mode,
       roles: nextRoles,
       providerUrls: conversation.providerUrls ?? {},
@@ -683,21 +835,17 @@ export default function App() {
     setConversations(committed);
     setActiveConversationId(conversation.id);
     activeConversationIdRef.current = conversation.id;
-    setMessages(conversation.messages ?? []);
+    setMessages(nextMessages);
     setProviderUrls(conversation.providerUrls ?? {});
-    setContextNeedsReplay(Boolean(conversation.messages?.length));
+    setReplayProviders(nextMessages.length ? PROVIDERS : []);
     setMode(conversation.mode);
     setRoles(nextRoles);
     setTrace([]);
-    persistNow(committed, conversation.id);
-    const action = conversation.providerUrls && Object.keys(conversation.providerUrls).length
-      ? { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls: conversation.providerUrls } }
-      : { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } };
-    chrome.runtime.sendMessage(action).catch(() => {});
+    void switchProviderSessions(conversation.providerUrls ?? {});
   };
 
   const deleteConversation = (id: string) => {
-    if (isProcessing) return;
+    if (isProcessing || openingUnreadyRef.current) return;
     const remaining = commitCurrentConversation().filter((conversation) => conversation.id !== id);
     setConversations(remaining);
     setDeleteTargetId('');
@@ -707,7 +855,7 @@ export default function App() {
       activeConversationId: id === persistInputsRef.current.activeConversationId ? '' : persistInputsRef.current.activeConversationId,
     };
     if (id !== activeConversationId) {
-      persistNow(remaining, activeConversationId);
+      void persistNow(remaining, activeConversationId);
       return;
     }
     if (remaining.length) selectConversation(remaining[0]);
@@ -717,18 +865,18 @@ export default function App() {
   const changeLocale = (nextLocale: Locale) => {
     setActiveLocale(nextLocale);
     setLocale(nextLocale);
-    void chrome.storage.local.set({ language: nextLocale });
+    void savePreference({ language: nextLocale });
   };
 
   const changeTheme = (nextTheme: ThemeMode) => {
     setTheme(nextTheme);
-    void chrome.storage.local.set({ theme: nextTheme });
+    void savePreference({ theme: nextTheme });
   };
 
   const changeAutonomousRecovery = (next: AutonomousRecoverySettings) => {
     const normalized = normalizeAutonomousRecoverySettings(next);
     setAutonomousRecovery(normalized);
-    void chrome.storage.local.set({ autonomousRecovery: normalized });
+    void savePreference({ autonomousRecovery: normalized });
   };
 
   const changeStandbyProvider = async (next: AIProvider) => {
@@ -741,40 +889,37 @@ export default function App() {
 
   const toggleTarget = (provider: AIProvider) => {
     if (isProcessing) return;
-    setContextNeedsReplay(Boolean(messages.length));
-    setFreeTargets((current) => {
-      const next = current.includes(provider) ? current.filter((candidate) => candidate !== provider) : [...current, provider];
-      const safeNext = next.length ? next : [provider];
-      void chrome.storage.local.set({ freeTargets: safeNext });
-      return safeNext;
-    });
+    setReplayProviders(messages.length ? PROVIDERS : []);
+    const next = freeTargets.includes(provider) ? freeTargets.filter(candidate => candidate !== provider) : [...freeTargets, provider];
+    if (!next.length) return;
+    setFreeTargets(next);
+    void savePreference({ freeTargets: next });
   };
 
   const selectReadyTargets = () => {
     if (!hydrated || isProcessing || mode !== 'free') return;
     const targets = readyActiveTargets(connections, standbyProviderRef.current);
     if (!targets.length) return;
-    setContextNeedsReplay(Boolean(messages.length));
+    setReplayProviders(messages.length ? PROVIDERS : []);
     setFreeTargets(targets);
-    void chrome.storage.local.set({ freeTargets: targets });
+    void savePreference({ freeTargets: targets });
   };
 
   const changeRoles = (nextRoles: ModeRoles) => {
     if (isProcessing) return;
     setRoles(nextRoles);
-    setContextNeedsReplay(Boolean(messages.length));
+    setReplayProviders(messages.length ? PROVIDERS : []);
   };
 
-  const openLogin = async (provider: AIProvider): Promise<void> => {
-    const response = await chrome.runtime.sendMessage({ action: 'OPEN_LOGIN', provider }) as { ok?: boolean; error?: string } | undefined;
-    if (response && response.ok === false) throw new Error(response.error ?? provider);
-  };
-
-  const connectAll = () => {
-    const pending = providers.filter((provider) => connections[provider].status !== 'connected');
-    Promise.all(pending.map(openLogin))
-      .then(() => setConnectionsOpen(false))
-      .catch(() => {});
+  const openLogin = async (provider: AIProvider, fresh = false): Promise<void> => {
+    const revision = conversationRevisionRef.current;
+    const response = await chrome.runtime.sendMessage({ action: 'OPEN_LOGIN', provider, payload: { fresh } }) as { ok?: boolean; error?: string } | undefined;
+    if (!response?.ok) throw new Error(response?.error ?? provider);
+    if (fresh && revision === conversationRevisionRef.current) {
+      const versions = providerTabVersionsRef.current;
+      providerTabVersionsRef.current = { ...versions, [provider]: (versions[provider] ?? 0) + 1 };
+      setReplayProviders(current => current.includes(provider) ? current : [...current, provider]);
+    }
   };
 
   const exportConversation = () => {
@@ -790,18 +935,18 @@ export default function App() {
 
   const publishConversation = async () => {
     if (!messages.length) return alert(t('publish.empty'));
-    const token = await getHackMDToken();
-    if (!token) {
-      alert(t('publish.no_token'));
-      setIsSettingsOpen(true);
-      return;
-    }
     setIsPublishing(true);
     try {
+      const token = await getHackMDToken();
+      if (!token) {
+        alert(t('publish.no_token'));
+        setIsSettingsOpen(true);
+        return;
+      }
       const { title, content } = buildMarkdown(messages, mode);
       const { publishLink } = await publishToHackMD(`${title} — ${new Date().toLocaleString()}`, content, token);
-      await navigator.clipboard.writeText(publishLink).catch(() => {});
-      alert(`${t('publish.success')}\n\n${publishLink}`);
+      const copied = await navigator.clipboard?.writeText(publishLink).then(() => true, () => false);
+      alert(`${t(copied ? 'publish.success' : 'publish.manual')}\n\n${publishLink}`);
       window.open(publishLink, '_blank', 'noopener,noreferrer');
     } catch (error) {
       alert(`${t('publish.failed')} ${humanizeError(String(error))}`);
@@ -818,18 +963,25 @@ export default function App() {
     providers: readiness.unready.map((provider) => AI_PROVIDERS[provider].name).join(' · '),
     ready: readiness.ready.map((provider) => AI_PROVIDERS[provider].name).join(' · '),
   }) : undefined;
-  const failedUnready = failedOpenProviders.filter((provider) => readiness.unready.includes(provider));
+  const failedUnready = failedOpenProviders.filter(provider => providers.includes(provider));
   const readinessOpenError = failedUnready.length ? t('error.open_unready_failed', {
     providers: failedUnready.map((provider) => AI_PROVIDERS[provider].name).join(' · '),
   }) : undefined;
-  const handleOpenUnready = async () => {
-    if (!hydrated || isProcessing || openingUnreadyRef.current) return;
+  const connectionBusy = !hydrated || isOpeningUnready || sessionState === 'switching';
+  const openConnections = async (selected: AIProvider[] | AIProvider, fresh = false) => {
+    if (connectionBusy || openingUnreadyRef.current || (isProcessing && (fresh || Array.isArray(selected)))) return;
     openingUnreadyRef.current = true;
     setIsOpeningUnready(true);
     setFailedOpenProviders([]);
     setConnectionsOpen(true);
     try {
-      setFailedOpenProviders(await openUnreadyProviders(readiness.unready, standbyProviderRef.current, connections, openLogin));
+      if (Array.isArray(selected)) {
+        setFailedOpenProviders(await openUnreadyProviders(selected, standbyProviderRef.current, connections, openLogin));
+      } else {
+        await openLogin(selected, fresh);
+      }
+    } catch {
+      setFailedOpenProviders(Array.isArray(selected) ? selected : [selected]);
     } finally {
       openingUnreadyRef.current = false;
       setIsOpeningUnready(false);
@@ -849,6 +1001,12 @@ export default function App() {
           <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">{connectedCount}/4 {t('app.connected')}</span>
           <button type="button" onClick={() => setIsSettingsOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-300 text-xl leading-none text-slate-700 hover:bg-slate-100" title={t('app.settings')} aria-label={t('app.settings')}>⚙</button>
         </div>
+        {sessionState === 'failed' && <p role="alert" className="mt-2 text-xs text-red-700">
+          {t('connection.restore_failed')} <button type="button" disabled={!hydrated} className="underline" onClick={() => void switchProviderSessions(providerUrls)}>{t('recovery.retry')}</button>
+        </p>}
+        {saveFailed && <p role="alert" className="mt-2 text-xs text-red-700">
+          {t('session.save_failed')} <button type="button" className="underline" onClick={() => persisterRef.current?.flush()}>{t('recovery.retry')}</button>
+        </p>}
       </header>
 
       <section className="min-h-0 max-h-[46vh] shrink overflow-y-auto overscroll-contain border-b border-slate-200 bg-white px-3 py-3">
@@ -888,10 +1046,14 @@ export default function App() {
           <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-700">
             {t('connection.title')}
             {/* notes: float keeps the native ▸ marker; display:flex on summary would drop it */}
-            <button type="button" onClick={(event) => { event.preventDefault(); connectAll(); }} disabled={connectedCount === 4} className="float-right rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500">{t('connection.connect_all')}</button>
+            <button type="button" onClick={(event) => { event.preventDefault(); void openConnections(providers); }} disabled={connectionBusy || isProcessing || connectedCount === 4} className="float-right rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500">{t('connection.connect_all')}</button>
           </summary>
           <div className="border-t border-slate-200 p-2.5">
-            <ConnectionBar providers={providers} connections={connections} onOpenLogin={(provider) => { void openLogin(provider).catch(() => {}); }} />
+            <ConnectionBar providers={providers} connections={connections} onOpenLogin={openConnections} busy={connectionBusy} isProcessing={isProcessing} />
+            {readinessOpenError && <p role="alert" className="mt-1 text-xs text-red-700">{readinessOpenError}</p>}
+            <button type="button" className="mt-2 text-xs text-sky-800 underline disabled:opacity-50"
+              disabled={connectionBusy || isProcessing}
+              onClick={() => void switchProviderSessions(providerUrls)}>{t('connection.restore')}</button>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">{t('connection.help')}</p>
           </div>
         </details>
@@ -969,10 +1131,10 @@ export default function App() {
           <button type="button" onClick={() => void publishConversation()} disabled={!messages.length || isPublishing} className="hover:text-sky-700 disabled:opacity-30">{isPublishing ? t('publish.publishing') : t('app.publish')}</button>
         </div>
       </div>
-      <InputBar mode={mode} onSend={handleSend} onCancel={stopWorkflow} disabled={!hydrated || isProcessing || !readiness.canSend}
+      <InputBar mode={mode} onSend={handleSend} onCancel={stopWorkflow} disabled={!hydrated || isProcessing || sessionState !== 'idle' || isOpeningUnready || !readiness.canSend}
         isProcessing={isProcessing} readinessNotice={readinessNotice}
-        onOpenUnready={readiness.unready.length ? () => { void handleOpenUnready(); } : undefined}
-        isOpeningUnready={isOpeningUnready} readinessOpenError={readinessOpenError} />
+        onOpenUnready={readiness.unready.length ? () => { void openConnections(readiness.unready); } : undefined}
+        isOpeningUnready={connectionBusy} readinessOpenError={connectionsOpen ? undefined : readinessOpenError} />
 
       {conversationDrawerOpen && (
         <div className="absolute inset-0 z-40 bg-black/30" onClick={closeDrawer}>
@@ -987,11 +1149,11 @@ export default function App() {
               {conversations.length === 0 && <p className="p-3 text-xs text-slate-500">{t('session.empty')}</p>}
               {conversations.map((conversation) => (
                 <div key={conversation.id} className="flex items-center gap-1">
-                  <button type="button" disabled={isProcessing} onClick={() => { selectConversation(conversation); setDeleteTargetId(conversation.id); }} className={`min-w-0 flex-1 rounded-lg px-3 py-2 text-left ${conversation.id === activeConversationId ? 'bg-sky-50 text-sky-900' : 'text-slate-700 hover:bg-slate-50'}`}>
+                  <button type="button" disabled={!hydrated || isProcessing} onClick={() => { selectConversation(conversation); setDeleteTargetId(conversation.id); }} className={`min-w-0 flex-1 rounded-lg px-3 py-2 text-left ${conversation.id === activeConversationId ? 'bg-sky-50 text-sky-900' : 'text-slate-700 hover:bg-slate-50'}`}>
                     <span className="block truncate text-xs font-medium">{conversation.title || t('session.untitled')}</span>
                     <span className="mt-0.5 block text-[11px] text-slate-400">{new Date(conversation.updatedAt || conversation.createdAt).toLocaleString()}</span>
                   </button>
-                  {deleteTargetId === conversation.id && <button type="button" disabled={isProcessing} onClick={() => deleteConversation(conversation.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-300 bg-red-50 text-sm font-bold text-red-700 hover:bg-red-100 disabled:opacity-40" title={t('session.delete')} aria-label={t('session.delete')}>✕</button>}
+                  {deleteTargetId === conversation.id && <button type="button" disabled={!hydrated || isProcessing} onClick={() => deleteConversation(conversation.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-300 bg-red-50 text-sm font-bold text-red-700 hover:bg-red-100 disabled:opacity-40" title={t('session.delete')} aria-label={t('session.delete')}>✕</button>}
                 </div>
               ))}
             </div>
@@ -1006,90 +1168,6 @@ export default function App() {
 
 function BrandMark() {
   return <span className="grid h-8 w-8 shrink-0 grid-cols-2 gap-0.5 rounded-lg bg-slate-50 p-1.5" aria-hidden="true"><span className="rounded-full bg-sky-500" /><span className="rounded-full bg-rose-500" /><span className="rounded-full bg-amber-400" /><span className="rounded-full bg-emerald-500" /></span>;
-}
-
-function upsertStreamingMessage(
-  messages: ChatMessage[],
-  provider: AIProvider,
-  requestId: string | undefined,
-  content: string,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): ChatMessage[] {
-  if (requestId) {
-    const existingIndex = messages.findIndex((message) => message.requestId === requestId);
-    if (existingIndex !== -1) {
-      const existing = messages[existingIndex];
-      if (!existing.id.endsWith('-streaming')) return messages;
-      const copy = [...messages];
-      copy[existingIndex] = { ...existing, content };
-      return copy;
-    }
-  }
-  const modeRole = consumePendingRole(provider, requestId, pendingRolesRef, setPendingRoles);
-  return [...messages, { id: `${requestId ?? crypto.randomUUID()}-streaming`, role: 'ai', provider, modeRole, content, timestamp: Date.now(), requestId }];
-}
-
-function finalizeMessage(
-  messages: ChatMessage[],
-  provider: AIProvider,
-  requestId: string | undefined,
-  content: string,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): ChatMessage[] {
-  if (requestId) {
-    const existingIndex = messages.findIndex((message) => message.requestId === requestId);
-    if (existingIndex !== -1) {
-      const existing = messages[existingIndex];
-      if (!existing.id.endsWith('-streaming')) return messages;
-      const copy = [...messages];
-      copy[existingIndex] = { ...existing, id: existing.id.replace(/-streaming$/, ''), content };
-      return copy;
-    }
-  }
-  const modeRole = consumePendingRole(provider, requestId, pendingRolesRef, setPendingRoles);
-  return [...messages, { id: requestId ?? crypto.randomUUID(), role: 'ai', provider, modeRole, content, timestamp: Date.now(), requestId }];
-}
-
-function consumePendingRole(
-  provider: AIProvider,
-  requestId: string | undefined,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): string | undefined {
-  const key = requestId && pendingRolesRef.current[requestId] ? requestId : provider;
-  const role = pendingRolesRef.current[key];
-  if (!role) return undefined;
-  setPendingRoles((current) => {
-    const next = { ...current };
-    delete next[key];
-    pendingRolesRef.current = next;
-    return next;
-  });
-  return role;
-}
-
-function discardPendingRole(
-  requestId: string,
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): void {
-  if (!pendingRolesRef.current[requestId]) return;
-  setPendingRoles((current) => {
-    const next = { ...current };
-    delete next[requestId];
-    pendingRolesRef.current = next;
-    return next;
-  });
-}
-
-function clearPendingRoles(
-  pendingRolesRef: React.MutableRefObject<Record<string, string>>,
-  setPendingRoles: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-): void {
-  pendingRolesRef.current = {};
-  setPendingRoles({});
 }
 
 function ignoreWorkflow(workflowId: string, ignoredWorkflowIdsRef: React.MutableRefObject<Set<string>>): void {

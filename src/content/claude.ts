@@ -12,7 +12,7 @@ function isVisible(element: Element): boolean {
 function isUsableClaudeComposer(element: Element): boolean {
   const editable = element.getAttribute('contenteditable') === 'true'
     || (element as HTMLElement).isContentEditable;
-  if (!editable || !isVisible(element)) return false;
+  if (!editable || !isVisible(element) || (element as HTMLInputElement).readOnly || element.getAttribute('aria-readonly') === 'true') return false;
   if ((element as HTMLInputElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
   if (element.closest('[inert], [aria-hidden="true"]')) return false;
   // Claude's supported composer is ProseMirror. The fieldset fallback covers
@@ -21,12 +21,38 @@ function isUsableClaudeComposer(element: Element): boolean {
     || Boolean(element.closest('fieldset'));
 }
 
-function isClaudeSendControl(element: Element): boolean {
+// Claude labels its send control in the interface language. These are the
+// known labels; an unknown language falls back to Enter in the editor.
+const SEND_LABEL = /^(send( message)?|傳送訊息|送出|发送消息|送信|メッセージを送信|senden|nachricht senden|전송|메시지 보내기|envoyer( le message)?|enviar( mensaje| mensagem)?|invia( messaggio)?|kirim( pesan)?|संदेश भेजें)$/i;
+
+function hasSendIdentity(element: Element): boolean {
+  return element.getAttribute('data-testid') === 'send-button' || SEND_LABEL.test(element.getAttribute('aria-label') ?? '');
+}
+
+function isUnavailable(element: Element): boolean {
+  return (element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true';
+}
+
+function opensMenu(element: Element): boolean {
+  const popup = element.getAttribute('aria-haspopup');
+  return Boolean(popup) && popup !== 'false';
+}
+
+function isClaudeSendControl(element: Element, input: Element): boolean {
   if (!element.matches('button') || !isVisible(element)) return false;
-  if ((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
-  const label = element.getAttribute('aria-label') ?? '';
-  return label === 'Send Message' || label === 'Send message' || label === 'Send'
-    || Boolean(element.closest('fieldset'));
+  if (isUnavailable(element)) return false;
+  // A button owned by a form or fieldset that does not hold this editor submits
+  // something else. The form property also follows an explicit form attribute.
+  // A button outside any such wrapper is left to the shared ownership check,
+  // which rejects only a control that provably belongs to another editor.
+  const fieldset = element.closest('fieldset');
+  const form = (element as HTMLButtonElement).form ?? element.closest('form');
+  if ((fieldset && !fieldset.contains(input)) || (form && !form.contains(input))) return false;
+  // An unlabelled button in the fieldset is its submit button. The catch-all
+  // selector also finds buttons whose label is empty; those must be submit buttons.
+  const label = element.getAttribute('aria-label');
+  return hasSendIdentity(element)
+    || (Boolean(fieldset) && (label === null || (!label && element.getAttribute('type') === 'submit')));
 }
 
 createContentScript({
@@ -54,10 +80,28 @@ createContentScript({
     'button[aria-label="Send Message"]',
     'button[aria-label="Send message"]',
     'button[aria-label="Send"]',
-    // The send button is often the last button in the input area
-    'fieldset button[type="button"]:last-of-type',
+    'button[data-testid="send-button"]',
+    'button[aria-label="傳送訊息"]',
+    'button[aria-label="送出"]',
+    'button[aria-label="送信"]',
+    'button[aria-label="Senden"]',
+    'button[aria-label="전송"]',
+    'fieldset button[type="submit"]',
+    // Any other known label. The filter rejects every button that is not Send.
+    'fieldset button[aria-label]',
   ],
   sendButtonFilter: isClaudeSendControl,
+  // A disabled Send control means sending is unavailable (a usage limit, an
+  // upload in progress). So does a disabled button in this editor's fieldset
+  // that is not a menu, because it may be Send under a label we do not know.
+  // Otherwise the control was merely not identified, and Enter in the
+  // verified editor sends the same prompt.
+  enterSendsWithoutControl: (input) => {
+    const fieldset = input.closest('fieldset');
+    return !Array.from(document.querySelectorAll('button')).some(button => isUnavailable(button)
+      && (hasSendIdentity(button)
+        || (Boolean(fieldset?.contains(button)) && isVisible(button) && !opensMenu(button))));
+  },
 
   responseSelectors: [
     // Current transcript engine. Select the answer body, excluding the outer
@@ -81,10 +125,8 @@ createContentScript({
 
   loginDetector: () => {
     // Missing markup can mean loading, navigation or usage gating, not logout.
-    return (
-      document.querySelector('.ProseMirror[contenteditable="true"]') ||
-      document.querySelector('[contenteditable="true"].ProseMirror')
-    ) ? true : null;
+    return Array.from(document.querySelectorAll('.ProseMirror, fieldset div[contenteditable="true"]'))
+      .some(isUsableClaudeComposer) ? true : null;
   },
 
   // Detect if Claude is still generating (streaming indicator or stop button)

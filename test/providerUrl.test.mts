@@ -42,3 +42,9 @@ test('rejects unsupported protocols, subdomains, and malformed values', () => {
 
   for (const value of unsupported) assert.equal(getProviderFromUrl(value), null, value);
 });
+
+test('rejects credentialed URLs, non-standard ports and inherited object properties', () => {
+  for (const url of ['https://user@chatgpt.com', 'https://claude.ai:9443', 'https://constructor/', 'https://__proto__/']) {
+    assert.equal(getProviderFromUrl(url), null, url);
+  }
+});

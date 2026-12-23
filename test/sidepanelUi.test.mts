@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ts from 'typescript';
+import ts from 'typescript-legacy';
 import { AI_PROVIDERS, CHAT_MODES, DEFAULT_DEBATE_ROLES } from '../src/shared/constants.ts';
 import { LOCALE_LABELS, SUPPORTED_LOCALES, setLocale, t } from '../src/shared/i18n.ts';
 import type { AIConnection, AIProvider } from '../src/shared/types.ts';
@@ -34,8 +34,8 @@ function loadComponent(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText;
   const runner = sandbox
-    ? vm.runInNewContext(`(function(require, module, exports) {${code}\n})`, sandbox)
-    : vm.runInNewContext(`(function(require, module, exports) {${code}\n})`);
+    ? vm.runInNewContext(`(function(require, module, exports) {${code}\n})`, Object.assign(sandbox, { React: reactImpl }))
+    : vm.runInNewContext(`(function(require, module, exports) {${code}\n})`, { React: reactImpl });
   runner(
     (id: string) => {
       if (id === 'react') return reactImpl;
@@ -423,7 +423,6 @@ test('SettingsModal manages local session state and avoids late updates', async 
   setLocale('en');
   const logged: unknown[][] = [];
   const stateUpdates: unknown[] = [];
-  let tokenSet: string | null = null;
   const reactImpl = new Proxy(React, {
     get(target, prop, receiver) {
       if (prop === 'useState') {
@@ -479,4 +478,18 @@ test('SettingsModal manages local session state and avoids late updates', async 
   // The state update ('ready', 'late_token') should NOT happen because session.active is false
   assert.equal(stateUpdates.includes('late_token'), false);
   assert.equal(stateUpdates.includes('ready'), false);
+});
+
+test('a running workflow allows focusing a provider but locks tab replacement', () => {
+  setLocale('en');
+  const ConnectionBar = loadComponent('../src/sidepanel/components/ConnectionBar.tsx').default;
+  const markup = renderToStaticMarkup(React.createElement(ConnectionBar, {
+    providers: ['claude'], connections: { claude: { provider: 'claude', status: 'connected', tabId: 2 } },
+    busy: false, isProcessing: true, onOpenLogin() {},
+  }));
+  const buttons = markup.match(/<button[^>]*>/g)!;
+  assert.equal(buttons.length, 2);
+  assert.doesNotMatch(buttons[0], /disabled/);
+  assert.match(buttons[1], /disabled=""/);
+  assert.match(buttons[1], /Claude · Use new tab/);
 });

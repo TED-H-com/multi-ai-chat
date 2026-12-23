@@ -10,18 +10,18 @@ export function buildConversationReplayContext(
   messages: readonly ChatMessage[],
   options: { includeAssistant?: boolean } = {},
 ): string | undefined {
-  const replayable = messages
-    .map((message, index) => ({ message, index }))
-    .filter(({ message }) => isReplayableMessage(message));
-  // A Roundtable turn can produce twenty AI replies. Reserve the bounded replay
-  // for user instructions first, so those replies cannot erase the user's task.
-  const users = replayable.filter(({ message }) => message.role === 'user').slice(-MAX_REPLAY_MESSAGES);
-  const assistants = options.includeAssistant === false || users.length === MAX_REPLAY_MESSAGES
-    ? []
-    : replayable.filter(({ message }) => message.role === 'ai').slice(-(MAX_REPLAY_MESSAGES - users.length));
-  const entries = [...users, ...assistants]
-    .sort((left, right) => left.index - right.index)
-    .map(({ message }) => ({ role: message.role, text: replayEntry(message) }));
+  // Reserve space for user instructions even after a long Roundtable.
+  const users: number[] = [];
+  const assistants: number[] = [];
+  for (let i = messages.length - 1; i >= 0 && users.length < MAX_REPLAY_MESSAGES; i--) {
+    const message = messages[i];
+    if (!isReplayableMessage(message)) continue;
+    if (message.role === 'user') users.push(i);
+    else if (options.includeAssistant !== false && assistants.length < MAX_REPLAY_MESSAGES) assistants.push(i);
+  }
+  const entries = users.concat(assistants.slice(0, MAX_REPLAY_MESSAGES - users.length))
+    .sort((a, b) => a - b)
+    .map(index => ({ role: messages[index].role, text: replayEntry(messages[index]) }));
 
   let currentLength = entries.reduce((sum, entry) => sum + entry.text.length, 0) + Math.max(0, (entries.length - 1) * 2);
   while (entries.length > 1 && currentLength > MAX_REPLAY_CONTEXT_LENGTH) {

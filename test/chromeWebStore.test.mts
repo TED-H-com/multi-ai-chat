@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -14,7 +14,7 @@ const uploaded = { ...identity, uploadState: 'SUCCEEDED', crxVersion: '0.4.1' };
 const submitted = { ...identity, state: 'PENDING_REVIEW' };
 
 // Run the real CLI with a fake HTTP boundary. No network or Google credentials.
-function run(responses: unknown[], options: { mode?: string; preflight?: boolean; version?: string; exitCodes?: number[] } = {}) {
+function run(responses: unknown[], options: { mode?: string; preflight?: boolean; version?: string; exitCodes?: number[]; noJq?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'cws-test-'));
   try {
     writeFileSync(join(dir, 'responses.json'), JSON.stringify(responses));
@@ -22,6 +22,10 @@ function run(responses: unknown[], options: { mode?: string; preflight?: boolean
     writeFileSync(join(dir, 'calls.json'), '[]');
     writeFileSync(join(dir, 'output'), '');
     writeFileSync(join(dir, 'archive.zip'), 'test archive bytes');
+    if (options.noJq) symlinkSync(process.execPath, join(dir, 'node'));
+    writeFileSync(join(dir, 'bash-env'), options.noJq
+      ? 'PATH="$CWS_TEST_DIR"\n'
+      : 'enable -n mapfile readarray 2>/dev/null || :\n');
     writeFileSync(join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     writeFileSync(join(dir, 'curl'), `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -43,6 +47,7 @@ process.exit(JSON.parse(fs.readFileSync(dir + '/exit-codes.json', 'utf8'))[index
       encoding: 'utf8', timeout: 20_000,
       env: {
         ...process.env, PATH: `${dir}:${process.env.PATH}`, CWS_TEST_DIR: dir,
+        BASH_ENV: join(dir, 'bash-env'), BASH_COMPAT: '3.2',
         ACCESS_TOKEN: 'test-token', CWS_PUBLISHER_ID: 'publisher', CWS_EXTENSION_ID: 'extension',
         PUBLISH_MODE: options.mode ?? 'automatic', EXPECTED_VERSION: options.version ?? '0.4.1',
         ARCHIVE: join(dir, 'archive.zip'), GITHUB_OUTPUT: join(dir, 'output'),
@@ -118,6 +123,100 @@ test('preflight compares numeric version components', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('preflight checks every channel without Bash 4 builtins', () => {
+  for (const status of [identity, published]) {
+    const result = run([status], { preflight: true });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const newer = { state: 'REJECTED', distributionChannels: [{ crxVersion: '0.3.0' }, { crxVersion: '0.5.0' }] };
+  const result = run([{ ...published, submittedItemRevisionStatus: newer }], { preflight: true });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /must be newer than existing version 0\.5\.0/);
+  assert.equal(result.calls.length, 1);
+});
+
+test('preflight rejects malformed channel versions instead of treating them as an empty listing', () => {
+  for (const crxVersion of ['', '\n']) {
+    const revision = { state: 'PUBLISHED', distributionChannels: [{ crxVersion }] };
+    const result = run([{ ...identity, publishedItemRevisionStatus: revision }], { preflight: true });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.calls.length, 1);
+  }
+});
+
+for (const [description, status] of Object.entries({
+  'no revisions': identity,
+  'no channels': { ...identity, publishedItemRevisionStatus: { state: 'PUBLISHED' } },
+  'an empty channel list': { ...identity, publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [] } },
+  'a channel without crxVersion': { ...identity, submittedItemRevisionStatus: { state: 'REJECTED', distributionChannels: [{}] } },
+})) {
+  for (const mode of ['automatic', 'staged']) {
+    test(`${mode} stops before upload with ${description}`, () => {
+      const result = run([status, uploaded, submitted], { mode });
+      assert.deepEqual(result.calls.map((call: any) => call.method), ['GET']);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /no published or submitted version/i);
+    });
+  }
+
+  test(`status-only, preflight and upload-only remain available with ${description}`, () => {
+    for (const options of [{ mode: 'status-only' }, { preflight: true }]) {
+      const result = run([status], options);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(result.calls.map((call: any) => call.method), ['GET']);
+      assert.equal(result.output.upload_state, 'not-run');
+      if (options.preflight) assert.match(result.stdout, /no published or submitted version/i);
+    }
+    const result = run([status, uploaded], { mode: 'upload-only' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST']);
+    assert.equal(result.output.publish_state, 'not-submitted');
+  });
+}
+
+test('a submitted version alone allows a newer release and blocks an equal one', () => {
+  const status = { ...identity, submittedItemRevisionStatus: { state: 'REJECTED', distributionChannels: [{ crxVersion: '0.3.0' }] } };
+  const newer = run([status, uploaded, submitted]);
+  assert.equal(newer.status, 0, newer.stderr);
+  assert.equal(newer.output.publish_state, 'PENDING_REVIEW');
+  const equal = run([status], { version: '0.3.0' });
+  assert.equal(equal.status, 1);
+  assert.match(equal.stderr, /must be newer than existing version 0\.3\.0/);
+  assert.equal(equal.calls.length, 1);
+});
+
+test('one known version cannot hide a channel missing its version', () => {
+  const revision = { state: 'PUBLISHED', distributionChannels: [{ crxVersion: '0.3.0' }, {}] };
+  const result = run([{ ...identity, publishedItemRevisionStatus: revision }, uploaded, submitted]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /invalid extension version/i);
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET']);
+});
+
+test('polling stops if the Store no longer reports a version', () => {
+  const success = { ...identity, lastAsyncUploadState: 'SUCCEEDED' };
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, success, submitted]);
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /no published or submitted version/i);
+});
+
+test('polling stops if the Store reports a newer version', () => {
+  const revision = { state: 'PUBLISHED', distributionChannels: [{ crxVersion: '0.5.0' }] };
+  const success = { ...identity, publishedItemRevisionStatus: revision, lastAsyncUploadState: 'SUCCEEDED' };
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, success, submitted], { mode: 'staged' });
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /must be newer than existing version 0\.5\.0/);
+});
+
+test('missing jq stops the Store client before the first HTTP request', () => {
+  const result = run([published], { noJq: true });
+  assert.notEqual(result.status, 0);
+  assert.equal(result.calls.length, 0);
+  assert.match(result.stderr, /jq is required/);
+});
+
 test('missing item identity or unknown revision state cannot pass preflight', () => {
   for (const status of [{}, { ...published, itemId: 'wrong' }, { ...published, publishedItemRevisionStatus: { state: 'NEW_STATE' } }]) {
     const result = run([status], { preflight: true });
@@ -150,11 +249,80 @@ for (const [mode, publishType] of [['automatic', 'DEFAULT_PUBLISH'], ['staged', 
   });
 }
 
-test('async upload is polled to completion before submission', () => {
-  const result = run([published, { ...identity, uploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'SUCCEEDED' }, submitted]);
+test('a versioned async upload is polled to completion before submission', () => {
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'SUCCEEDED' }, submitted]);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET', 'GET', 'POST']);
 });
+
+test('a stale item-wide success cannot submit an unversioned async upload', () => {
+  const stale = { ...published, lastAsyncUploadState: 'SUCCEEDED' };
+  for (const mode of ['automatic', 'staged']) {
+    const result = run([stale, { ...identity, uploadState: 'IN_PROGRESS' }, stale, submitted], { mode });
+    assert.equal(result.calls.filter((call: any) => call.url.endsWith(':publish')).length, 0);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /manually.*0\.4\.1|0\.4\.1.*manually/i);
+    assert.equal(result.output.upload_state, 'not-confirmed');
+  }
+});
+
+test('only IN_PROGRESS permits polling for upload success', () => {
+  for (const state of [undefined, 'UPLOAD_STATE_UNSPECIFIED', 'NOT_FOUND', 'UNKNOWN']) {
+    const success = { ...published, lastAsyncUploadState: 'SUCCEEDED' };
+    const initial = run([published, { ...uploaded, uploadState: state }, success, submitted]);
+    assert.equal(initial.calls.length, 2);
+    assert.notEqual(initial.status, 0);
+    const poll = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: state }, success, submitted]);
+    assert.equal(poll.calls.length, 3);
+    assert.notEqual(poll.status, 0);
+  }
+});
+
+test('a pending or staged submission discovered during polling blocks publication', () => {
+  for (const state of ['PENDING_REVIEW', 'STAGED']) {
+    const status = { ...published, lastAsyncUploadState: 'SUCCEEDED', submittedItemRevisionStatus: { state } };
+    const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, status, submitted]);
+    assert.equal(result.calls.length, 3);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /refusing to replace/);
+  }
+});
+
+test('an unknown revision state during polling blocks publication', () => {
+  const status = { ...published, lastAsyncUploadState: 'SUCCEEDED', submittedItemRevisionStatus: { state: 'NEW_STATE' } };
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, status, submitted]);
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /unknown revision state/);
+});
+
+for (const flag of ['warned', 'takenDown']) {
+  const upload = { ...uploaded, uploadState: 'IN_PROGRESS' };
+  const processing = { ...published, lastAsyncUploadState: 'IN_PROGRESS' };
+  const success = { ...published, lastAsyncUploadState: 'SUCCEEDED' };
+
+  for (const mode of ['automatic', 'staged']) {
+    test(`${mode} stops at the first poll reporting ${flag}`, () => {
+      const polls = mode === 'automatic'
+        ? [{ ...processing, [flag]: true }, success]
+        : [processing, { ...success, [flag]: true }];
+      const result = run([published, upload, ...polls, submitted], { mode });
+      assert.deepEqual(result.calls.map((call: any) => call.method),
+        mode === 'automatic' ? ['GET', 'POST', 'GET'] : ['GET', 'POST', 'GET', 'GET']);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr.trim(), 'The item is taken down or has a policy warning. Use upload-only for a remediation package.');
+      assert.equal(result.output.upload_state, 'not-confirmed');
+    });
+  }
+
+  test(`upload-only allows ${flag} during polling`, () => {
+    const result = run([published, upload, { ...success, [flag]: true }], { mode: 'upload-only' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output.upload_state, 'SUCCEEDED');
+    assert.equal(result.output.publish_state, 'not-submitted');
+    assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  });
+}
 
 test('failed, mismatched, and unknown uploads never submit', () => {
   for (const upload of [{ ...uploaded, uploadState: 'FAILED' }, { ...uploaded, crxVersion: '0.4.0' }, { ...identity, uploadState: 'SUCCEEDED' }, { ...uploaded, uploadState: 'UNKNOWN' }]) {

@@ -54,13 +54,16 @@ export function readGeminiComposerText(input: Element): string {
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) return input.value;
   const nodes = Array.from(input.childNodes ?? []);
   if (!nodes.length) return input.textContent ?? '';
-  const blocks = nodes.filter((node): node is Element => node.nodeType === 1);
-  if (blocks.length === nodes.length && blocks.every(block => BLOCK_TAGS.has(block.tagName))) {
-    return blocks.map(block => {
-      const text = readInline(block);
-      // A lone BR is the editor's empty-paragraph placeholder, not another line.
+  // Chromium may leave the first line as a text node followed by DIVs.
+  // Quill normally wraps every line, including the first, in a paragraph.
+  const firstBlock = nodes.findIndex(node => node.nodeType === 1 && BLOCK_TAGS.has((node as Element).tagName));
+  if (firstBlock >= 0 && nodes.slice(firstBlock).every(node => node.nodeType === 1 && BLOCK_TAGS.has((node as Element).tagName))) {
+    const lines = nodes.slice(firstBlock).map(node => {
+      const text = readInline(node as Element);
       return text === '\n' ? '' : text;
-    }).join('\n');
+    });
+    if (firstBlock) lines.unshift(nodes.slice(0, firstBlock).map(readInline).join(''));
+    return lines.join('\n');
   }
   return readInline(input);
 }
@@ -70,16 +73,11 @@ export function geminiComposerMatches(input: Element, expected: string): boolean
   return normalizeLineEndings(readGeminiComposerText(input)) === normalizeLineEndings(expected);
 }
 
-function readInline(element: Element): string {
-  let text = '';
-  for (const child of Array.from(element.childNodes ?? [])) {
-    if (child.nodeType === 3) text += child.textContent ?? '';
-    else if (child.nodeType === 1) {
-      const nested = child as Element;
-      text += nested.tagName === 'BR' ? '\n' : readInline(nested);
-    }
-  }
-  return text;
+function readInline(node: Node): string {
+  if (node.nodeType === 3) return node.textContent ?? '';
+  if (node.nodeType !== 1) return '';
+  if ((node as Element).tagName === 'BR') return '\n';
+  return Array.from(node.childNodes ?? [], readInline).join('');
 }
 
 function assertNoDifferentDraft(input: Element): void {

@@ -7,7 +7,6 @@ import type {
   CodingRoles,
   RoundtableRoles,
   AutonomousRecoverySettings,
-  ProviderFailureKind,
   StepRecoveryRequest,
   ExtensionMessage,
   WorkflowStatusPayload,
@@ -54,6 +53,7 @@ import {
 } from '../shared/providerRequestState';
 import { getProviderReadiness } from '../shared/providerReadiness';
 import { getProviderFromUrl } from '../shared/providerUrl';
+import { hackMDPublishLinks } from '../shared/hackmd';
 import {
   ALL_PROVIDERS,
   activeProviders,
@@ -127,6 +127,7 @@ interface SendParams {
 const PROVIDERS = ALL_PROVIDERS;
 const ACTIVE_WORKFLOW_STORAGE_KEY = 'multiAiActiveWorkflow';
 const STATUS_PROBE_RETRY_MS = 1000;
+const DOCUMENT_PROBE_TIMEOUT_MS = 3000;
 const CONTENT_SCRIPT_FILES: Record<AIProvider, string> = {
   chatgpt: 'content/chatgpt.js',
   claude: 'content/claude.js',
@@ -154,10 +155,27 @@ const stepRecoveryReplay = new StepRecoveryReplayCoordinator();
 const workflowStartGate = new WorkflowStartGate();
 const workflowMarkerGate = new WorkflowStartGate();
 const workflowLifecycle = new WorkflowLifecycleRegistry();
-const sessionNavigationProviders = new Set<AIProvider>();
+interface SessionNavigation {
+  tabId: number;
+  accepted: boolean;
+  outgoingDocumentId?: string;
+  outgoingUrl?: string;
+  retry?: ReturnType<typeof setTimeout>;
+}
+const sessionNavigationProviders = new Map<AIProvider, SessionNavigation>();
+// A completed sign-in page can still redirect before the switched chat is ready.
+const excludedSessionTabs = new Map<AIProvider, Set<number>>();
+const lastStatusDocuments = new Map<AIProvider, string>();
+// Providers whose current page has reported that it cannot tell its sign-in state.
+const unknownStatusProviders = new Set<AIProvider>();
+// Counts the loads of each provider's tab, to tell a report of the previous page from one of the new page.
+const providerPageLoads = new Map<AIProvider, number>();
+const sendReadinessChecks = new Set<(provider: AIProvider) => void>();
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
-const workflowProviders = new Set<AIProvider>();
+const workflowProviders = new Map<AIProvider, string>();
+// Replies can wait for delivery acknowledgement while newer state reports arrive.
+const pendingReplyUrls = new WeakMap<ResponseWaiter, string>();
 let workflowAborted = false;
 let activeWorkflowId: string | undefined;
 let activeSessionId: string | undefined;
@@ -176,7 +194,30 @@ void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((
   console.warn('Side panel setup could not complete', error);
 });
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
-void refreshConnections();
+let initialTabDiscovery: Promise<Error | undefined> | undefined = refreshConnections()
+  .then(error => error ? refreshConnections() : undefined);
+let checkInitialReadiness: (() => void) | undefined;
+const initialReadiness = waitForInitialReadiness(initialTabDiscovery);
+
+function waitForInitialReadiness(discovery: Promise<Error | undefined>): Promise<void> {
+  return new Promise(resolve => {
+    let pending: AIProvider[] | undefined;
+    const finish = () => {
+      clearTimeout(timer);
+      checkInitialReadiness = undefined;
+      resolve();
+    };
+    // Allow the 2.5 s login check, but never wait indefinitely for a silent tab.
+    const timer = setTimeout(finish, 3000);
+    checkInitialReadiness = () => {
+      if (pending?.every(provider => connections[provider].status !== 'checking')) finish();
+    };
+    void discovery.then(() => {
+      pending = PROVIDERS.filter(provider => connections[provider].status === 'checking');
+      checkInitialReadiness?.();
+    });
+  });
+}
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'multi-ai-sidepanel') return;
@@ -214,6 +255,13 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   for (const candidate of PROVIDERS) {
     if (candidate === provider || connections[candidate].tabId !== tabId) continue;
     rejectWaitersForProvider(candidate, new Error(encodeError('error.navigated_away', { provider: candidate })));
+    const navigation = sessionNavigationProviders.get(candidate);
+    if (!provider && navigation?.accepted === false && excludedSessionTabs.has(candidate)) {
+      // Keep the owner until the pending tabs.update call returns.
+      if (updateConnection(candidate, { provider: candidate, tabId, status: 'disconnected' })) broadcastConnections();
+      continue;
+    }
+    clearSessionNavigation(candidate);
     releasedOwner = updateConnection(candidate, connectionAfterTabRelease(connections[candidate], candidate, tabId)) || releasedOwner;
   }
 
@@ -243,6 +291,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (unavailable) {
     if (isOwner) {
       rejectWaitersForProvider(provider, new Error(encodeError('error.reloaded', { provider })));
+      clearSessionNavigation(provider);
       updateConnection(provider, connectionAfterTabRelease(current, provider, tabId));
       broadcastConnections();
     }
@@ -254,10 +303,14 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
   if (isOwner && (changeInfo.status === 'loading' || changeInfo.status === 'complete')) {
     const navigationError = new Error(encodeError('error.reloaded', { provider }));
-    if (changeInfo.status === 'loading') rejectUnboundWaitersForProvider(provider, tabId, navigationError);
+    // Unbound requests check readiness and bind the document before sending.
     void verifyBoundWaiterDocuments(provider, tabId, navigationError);
   }
 
+  if (isOwner && changeInfo.status === 'loading') {
+    unknownStatusProviders.delete(provider);
+    providerPageLoads.set(provider, (providerPageLoads.get(provider) ?? 0) + 1);
+  }
   const becameAvailable = changeInfo.discarded === false || changeInfo.frozen === false;
   const urlOnly = changeInfo.url !== undefined && changeInfo.status === undefined && !becameAvailable;
   const markChecking = !isOwner || changeInfo.status === 'loading' || becameAvailable;
@@ -266,9 +319,15 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   // URL-only events are SPA navigation. Keep an already-ready owner ready while
   // confirming it in the background; a transient probe must not create flicker.
   if (changeInfo.status === 'complete' || urlOnly || becameAvailable) {
-    void requestTabStatus(provider, tabId, {
-      preserveConnectedOnFailure: urlOnly && isOwner && current.status === 'connected',
-    });
+    const navigation = sessionNavigationProviders.get(provider);
+    if (navigation?.tabId === tabId) {
+      if (changeInfo.status === 'complete') navigation.outgoingUrl = undefined;
+      void checkSessionNavigation(provider, navigation);
+    } else {
+      void requestTabStatus(provider, tabId, {
+        preserveConnectedOnFailure: urlOnly && isOwner && current.status === 'connected',
+      });
+    }
   }
   if (releasedOwner) void refreshConnections();
 });
@@ -277,8 +336,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   blockedContentTabs.delete(tabId);
   let releasedOwner = false;
   for (const provider of PROVIDERS) {
+    excludedSessionTabs.get(provider)?.delete(tabId);
     if (connections[provider].tabId === tabId) {
       rejectWaitersForProvider(provider, new Error(encodeError('error.tab_closed', { provider })));
+      clearSessionNavigation(provider);
       releasedOwner = updateConnection(provider, connectionAfterTabRelease(connections[provider], provider, tabId)) || releasedOwner;
     }
   }
@@ -292,8 +353,10 @@ chrome.tabs.onReplaced?.addListener((_addedTabId, removedTabId) => {
   blockedContentTabs.delete(removedTabId);
   let releasedOwner = false;
   for (const provider of PROVIDERS) {
+    excludedSessionTabs.get(provider)?.delete(removedTabId);
     if (connections[provider].tabId !== removedTabId) continue;
     rejectWaitersForProvider(provider, new Error(encodeError('error.reloaded', { provider })));
+    clearSessionNavigation(provider);
     releasedOwner = updateConnection(
       provider,
       connectionAfterTabRelease(connections[provider], provider, removedTabId),
@@ -306,10 +369,13 @@ chrome.tabs.onReplaced?.addListener((_addedTabId, removedTabId) => {
 });
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
+  // A side panel loaded as a standalone extension page also has a tab.
+  const fromPanel = sender.id === chrome.runtime.id
+    && (!sender.tab || (sender.frameId === 0 && sender.url === `chrome-extension://${chrome.runtime.id}/sidepanel.html`));
   switch (message.action) {
     case 'SET_STANDBY_PROVIDER': {
       const requested = (message.payload as { standbyProvider?: unknown } | undefined)?.standbyProvider;
-      if (sender.tab || !ALL_PROVIDERS.includes(requested as AIProvider)) {
+      if (!fromPanel || !ALL_PROVIDERS.includes(requested as AIProvider)) {
         sendResponse({ ok: false });
         return false;
       }
@@ -319,7 +385,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
     }
     case 'GET_CONNECTIONS':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({});
         return false;
       }
@@ -331,7 +397,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
 
     case 'GET_PROVIDER_URLS':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({});
         return false;
       }
@@ -339,7 +405,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
 
     case 'RESET_PROVIDER_SESSIONS':
-      if (sender.tab) {
+      if (!fromPanel) {
         sendResponse({ ok: false });
         return false;
       }
@@ -349,7 +415,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       return true;
 
     case 'RESTORE_PROVIDER_SESSIONS':
-      if (sender.tab) {
+      if (!fromPanel) {
         sendResponse({ ok: false });
         return false;
       }
@@ -360,11 +426,17 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
     case 'STATUS_REPORT': {
       if (!message.provider || !sender.tab?.id) return false;
-      if (sessionNavigationProviders.has(message.provider) || sender.tab.status === 'loading') return false;
-      if (sender.tab.url && getProviderFromUrl(sender.tab.url) !== message.provider) return false;
+      if (excludedSessionTabs.get(message.provider)?.has(sender.tab.id)) return false;
+      if (!sender.tab.url || sender.frameId !== 0 || getProviderFromUrl(sender.tab.url) !== message.provider) return false;
       const { loggedIn = false } = (message.payload as { loggedIn?: boolean | null } | undefined) ?? {};
       const current = connections[message.provider];
       if (current.tabId !== undefined && current.tabId !== sender.tab.id) return false;
+      const navigation = sessionNavigationProviders.get(message.provider);
+      if (navigation?.tabId === sender.tab.id) {
+        void checkSessionNavigation(message.provider, navigation, sender.documentId);
+        return false;
+      }
+      if (sender.tab.status === 'loading') return false;
       const next = connectionForStatusReport(
         current,
         message.provider,
@@ -373,49 +445,69 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         isProviderTabUnavailable(sender.tab),
       );
       if (next === current) return false;
-      clearStatusProbeRetry(message.provider, sender.tab.id);
-      if (!updateConnection(message.provider, next)) return false;
-      broadcastConnections();
+      const provider = message.provider;
+      const pageLoads = providerPageLoads.get(provider);
+      const accept = () => {
+        if (connections[provider] !== current || sessionNavigationProviders.has(provider)) return;
+        clearStatusProbeRetry(provider, next.tabId);
+        const changed = updateConnection(provider, next);
+        if (sender.documentId) lastStatusDocuments.set(provider, sender.documentId);
+        // The document check below is asynchronous. A tab that started loading
+        // in the meantime shows a page that has not reported yet.
+        if (next.status === 'checking' && providerPageLoads.get(provider) === pageLoads) unknownStatusProviders.add(provider);
+        if (changed) broadcastConnections();
+      };
+      // A late report from the previous page can race the fresh status request.
+      if (sender.documentId && (current.status === 'disconnected'
+        || (current.status === 'checking' && lastStatusDocuments.get(provider) === sender.documentId))) {
+        void currentTopFrameDocumentId(sender.tab.id).then(documentId => {
+          if (!documentId || documentId === sender.documentId) accept();
+        });
+      } else {
+        accept();
+      }
       return false;
     }
 
     case 'OPEN_LOGIN':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({ ok: false, error: 'Unauthorized sender' });
         return false;
       }
       if (!message.provider) return false;
-      focusOrOpenProvider(message.provider)
+      focusOrOpenProvider(message.provider, (message.payload as { fresh?: boolean } | undefined)?.fresh === true)
         .then(() => sendResponse({ ok: true }))
         .catch((error) => sendResponse({ ok: false, error: errorMessage(error) }));
       return true;
 
     case 'CANCEL_WORKFLOW': {
-      const registered = !sender.tab ? workflowLifecycle.requestCancellation(message.payload) : undefined;
+      const registered = fromPanel ? workflowLifecycle.requestCancellation(message.payload) : undefined;
       if (!registered) {
         sendResponse({ ok: false });
         return true;
       }
       const activeTarget = activeCancellationTarget(registered.workflowId, activeWorkflowId);
-      if (activeTarget) void abortWorkflow(activeTarget).then(() => sendResponse({ ok: true }));
+      if (activeTarget) void abortWorkflow(activeTarget)
+        .then(() => sendResponse({ ok: true }))
+        .catch((error) => sendResponse({ ok: false, error: errorMessage(error) }));
       else sendResponse({ ok: true });
       return true;
     }
 
     case 'RESOLVE_STEP_RECOVERY': {
-      const accepted = !sender.tab && stepRecovery.resolve(message.payload);
+      const accepted = fromPanel && stepRecovery.resolve(message.payload);
       sendResponse({ ok: accepted });
       return true;
     }
 
     case 'STEP_RECOVERY_PRESENTED': {
-      const accepted = !sender.tab && stepRecovery.markPresented(message.payload);
+      const accepted = fromPanel && stepRecovery.markPresented(message.payload);
       sendResponse({ ok: accepted });
       return true;
     }
 
     case 'PUBLISH_HACKMD':
-      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) {
+      if (!fromPanel) {
         sendResponse({ ok: false, error: 'Unauthorized sender' });
         return false;
       }
@@ -426,7 +518,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
     case 'SEND_MESSAGE': {
       const params = message.payload as SendParams | undefined;
-      if (sender.tab || !isSendParams(params) || !workflowLifecycle.register({
+      if (!fromPanel || !isSendParams(params) || !workflowLifecycle.register({
         workflowId: params.workflowId,
         sessionId: params.sessionId,
         clientId: params.clientId,
@@ -461,18 +553,18 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
   }
 });
 
-async function refreshConnections(): Promise<void> {
+async function refreshConnections(): Promise<Error | undefined> {
   const connectionsAtStart = Object.fromEntries(
     PROVIDERS.map((provider) => [provider, connections[provider]]),
   ) as Record<AIProvider, AIConnection>;
   let tabs: chrome.tabs.Tab[];
   try {
     tabs = await chrome.tabs.query({});
-  } catch {
+  } catch (error) {
     // Chrome can reject API calls while a worker is being replaced. The next
     // panel/status event performs another refresh; never leave a rejected
     // fire-and-forget refresh as an unhandled promise.
-    return;
+    return error instanceof Error ? error : new Error(String(error));
   }
   const candidates = Object.fromEntries(
     PROVIDERS.map((provider) => [provider, [] as chrome.tabs.Tab[]]),
@@ -481,9 +573,13 @@ async function refreshConnections(): Promise<void> {
     PROVIDERS.map((provider) => [provider, new Set<number>()]),
   ) as Record<AIProvider, Set<number>>;
   for (const tab of tabs) {
-    if (!tab.id || !tab.url) continue;
-    const provider = getProviderFromUrl(tab.url);
+    if (!tab.id) continue;
+    const provider = getProviderFromUrl(tab.url || tab.pendingUrl || '');
     if (!provider) continue;
+    const excluded = excludedSessionTabs.get(provider);
+    if (excluded && (excluded.has(tab.id) || isProviderTabUnavailable(tab))) continue;
+    // A pending destination can preserve an owner, but cannot claim a new one.
+    if (!tab.url && (tab.status === 'complete' || connectionsAtStart[provider].tabId !== tab.id)) continue;
     candidates[provider].push(tab);
     if (isProviderTabUnavailable(tab)) unavailableCandidateIds[provider].add(tab.id);
   }
@@ -503,10 +599,12 @@ async function refreshConnections(): Promise<void> {
   }
   broadcastConnections();
 
-  await Promise.all(
+  // Session switches need the tab identities, not replies from the outgoing pages.
+  void Promise.all(
     PROVIDERS.map(async (provider) => {
       const tabId = connections[provider].tabId;
-      if (tabId && !unavailableCandidateIds[provider].has(tabId)) {
+      if (tabId && !unavailableCandidateIds[provider].has(tabId)
+        && candidates[provider].some(tab => tab.id === tabId && tab.url)) {
         await requestTabStatus(provider, tabId);
       }
     }),
@@ -555,6 +653,8 @@ function scheduleStatusProbeRetry(provider: AIProvider, tabId: number): void {
 }
 
 function clearStatusProbeRetry(provider: AIProvider, tabId?: number): void {
+  // STATUS_REPORT clears retries just before applying the new connection.
+  if (checkInitialReadiness) void Promise.resolve().then(checkInitialReadiness);
   const scheduled = statusProbeRetries.get(provider);
   if (!scheduled || (tabId !== undefined && scheduled.tabId !== tabId)) return;
   clearTimeout(scheduled.timer);
@@ -572,19 +672,27 @@ function assertDeliveryActive(isActive: (() => boolean) | undefined): void {
 }
 
 async function currentTopFrameDocumentId(tabId: number): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId, frameIds: [0] },
-      // This has no page-side effect; it only obtains Chrome's document identity
-      // immediately before a provider prompt is delivered.
-      func: () => undefined,
-      injectImmediately: true,
-    });
+    // A page that is showing a "Leave site?" dialog never answers. Give up
+    // like any other failed probe so a send or a chat switch cannot hang.
+    const results = await Promise.race([
+      chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        // Obtain Chrome's document identity without changing the page.
+        func: () => undefined,
+        injectImmediately: true,
+      }),
+      new Promise<undefined>((resolve) => { timer = setTimeout(resolve, DOCUMENT_PROBE_TIMEOUT_MS); }),
+    ]);
+    if (!results) return undefined;
     const [result] = results;
     return results.length === 1 && result?.frameId === 0 && result.documentId
       ? result.documentId : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -671,12 +779,30 @@ async function deliverToTab(
 function updateConnection(provider: AIProvider, next: AIConnection): boolean {
   if (sameConnection(connections[provider], next)) return false;
   const previous = connections[provider];
+  if (previous.tabId !== next.tabId) {
+    // A refresh can lose sight of the owner during a redirect. Explicit releases clear the switch first.
+    const navigation = sessionNavigationProviders.get(provider);
+    const excluded = excludedSessionTabs.get(provider);
+    if (excluded && (next.tabId ? excluded.has(next.tabId) : navigation?.accepted === false)) return false;
+    clearSessionNavigation(provider);
+    lastStatusDocuments.delete(provider);
+  }
   connections[provider] = next;
+  unknownStatusProviders.delete(provider);
+  if (next.status === 'connected') excludedSessionTabs.delete(provider);
+  for (const check of sendReadinessChecks) check(provider);
   if (previous.tabId !== next.tabId || next.status !== 'connected') {
     clearStatusProbeRetry(provider);
   }
   connectionsRevision += 1;
   return true;
+}
+
+function clearSessionNavigation(provider: AIProvider): void {
+  const navigation = sessionNavigationProviders.get(provider);
+  if (navigation?.accepted === false) excludedSessionTabs.delete(provider);
+  if (navigation?.retry !== undefined) clearTimeout(navigation.retry);
+  sessionNavigationProviders.delete(provider);
 }
 
 function broadcastConnections(): void {
@@ -685,7 +811,18 @@ function broadcastConnections(): void {
   chrome.runtime.sendMessage({ action: 'CONNECTIONS_UPDATE', payload: connections }).catch(() => {});
 }
 
-async function focusOrOpenProvider(provider: AIProvider): Promise<void> {
+async function focusOrOpenProvider(provider: AIProvider, fresh: boolean): Promise<void> {
+  if (fresh) {
+    return workflowStartGate.run(async () => {
+      await ensureActiveProvider(provider);
+      if (activeWorkflowId) throw new Error(encodeError('error.provider_change_busy'));
+      const tab = await chrome.tabs.create({ url: AI_PROVIDERS[provider].url });
+      if (!tab.id) throw new Error(encodeError('error.tab_closed', { provider }));
+      updateConnection(provider, { provider, tabId: tab.id, status: 'checking' });
+      broadcastConnections();
+      if (tab.status === 'complete') void requestTabStatus(provider, tab.id);
+    });
+  }
   await ensureActiveProvider(provider);
   const connection = connections[provider];
   if (connection.tabId) {
@@ -710,16 +847,8 @@ async function focusOrOpenProvider(provider: AIProvider): Promise<void> {
 }
 
 async function getProviderUrls(): Promise<Partial<Record<AIProvider, string>>> {
-  const urls: Partial<Record<AIProvider, string>> = {};
-  await Promise.all([...workflowProviders].map(async (provider) => {
-    const tabId = connections[provider].tabId;
-    if (!tabId) return;
-    try {
-      const tab = await chrome.tabs.get(tabId);
-      if (tab.url && getProviderFromUrl(tab.url) === provider) urls[provider] = tab.url;
-    } catch {}
-  }));
-  return urls;
+  // Return the validated sending tab's URL even if ownership or its page has since changed.
+  return Object.fromEntries(workflowProviders);
 }
 
 async function resetProviderSessions(targets?: AIProvider[]): Promise<void> {
@@ -736,28 +865,110 @@ async function restoreProviderSessions(urls: Partial<Record<AIProvider, string>>
   });
 }
 
+function providerSessionUrl(provider: AIProvider, savedUrl?: string): string {
+  const entry = AI_PROVIDERS[provider].url;
+  if (typeof savedUrl !== 'string' || getProviderFromUrl(savedUrl) !== provider) return entry;
+  const url = new URL(savedUrl);
+  if (url.pathname === '/' || url.pathname === '/login' || url.pathname.startsWith('/auth/')) return entry;
+  if (url.hostname === 'chat.openai.com') {
+    url.hostname = 'chatgpt.com';
+    url.searchParams.delete('model');
+    return url.href;
+  }
+  return savedUrl;
+}
+
+function staysInSameDocument(currentUrl: string | undefined, nextUrl: string): boolean {
+  if (!currentUrl || !nextUrl.includes('#')) return false;
+  try {
+    const current = new URL(currentUrl);
+    const next = new URL(nextUrl);
+    current.hash = '';
+    next.hash = '';
+    return current.href === next.href;
+  } catch {
+    return false;
+  }
+}
+
 async function navigateProviderSessions(
   providers: AIProvider[],
   urls: Partial<Record<AIProvider, string>>,
 ): Promise<void> {
   if (activeWorkflowId) await abortWorkflow(activeWorkflowId);
+  // A new switch can navigate a replacement if the previous owner disappeared.
+  for (const provider of providers) {
+    if (excludedSessionTabs.get(provider)?.size && !connections[provider].tabId) initialTabDiscovery = undefined;
+    excludedSessionTabs.delete(provider);
+  }
+  const discoveryError = await (initialTabDiscovery ??= refreshConnections());
+  if (discoveryError) {
+    initialTabDiscovery = undefined;
+    sessionNavigationFailure = discoveryError;
+    throw discoveryError;
+  }
+  // A failed query cannot tell us which older chats to exclude.
+  const openTabs = chrome.tabs.query({}).catch(() => chrome.tabs.query({}))
+    .catch(error => error instanceof Error ? error : new Error(String(error)));
   const results = await Promise.allSettled(providers.map(async (provider) => {
     const savedUrl = urls[provider];
-    const url = typeof savedUrl === 'string' && getProviderFromUrl(savedUrl) === provider
-      ? savedUrl : AI_PROVIDERS[provider].url;
+    const url = providerSessionUrl(provider, savedUrl);
     const tabId = connections[provider].tabId;
     if (!tabId) return;
-    sessionNavigationProviders.add(provider);
+    const superseding = sessionNavigationProviders.has(provider);
+    clearSessionNavigation(provider);
+    const navigation: SessionNavigation = { tabId, accepted: false };
+    sessionNavigationProviders.set(provider, navigation);
+    unknownStatusProviders.delete(provider);
     updateConnection(provider, { provider, status: 'checking', tabId });
+    const tabs = await openTabs;
+    if (tabs instanceof Error) {
+      if (sessionNavigationProviders.get(provider) === navigation) {
+        clearSessionNavigation(provider);
+        updateConnection(provider, { provider, status: 'disconnected', tabId });
+      }
+      throw tabs;
+    }
+    const currentUrl = tabs.find(tab => tab.id === tabId)?.url
+      ?? await chrome.tabs.get(tabId).then(tab => tab?.url, () => undefined);
+    // A destination that differs from the current URL only by its fragment
+    // keeps the same document, so there is no outgoing page to wait out.
+    const sameDocument = staysInSameDocument(currentUrl, url);
+    if (!sameDocument) {
+      navigation.outgoingDocumentId = await currentTopFrameDocumentId(tabId) ?? lastStatusDocuments.get(provider);
+    }
+    const ownerChanged = new Error(encodeError('error.reloaded', { provider }));
+    if (sessionNavigationProviders.get(provider) !== navigation) throw ownerChanged;
     try {
-      await chrome.tabs.update(tabId, { url });
-      // A readiness report from the outgoing page must not survive navigation.
-      if (connections[provider].tabId === tabId) updateConnection(provider, { provider, status: 'checking', tabId });
+      if (currentUrl && getProviderFromUrl(currentUrl) !== provider) {
+        throw new Error(encodeError('error.navigated_away', { provider }));
+      }
+      const otherTabIds = new Set(tabs.flatMap(tab => (
+        tab.id && tab.id !== tabId && getProviderFromUrl(tab.url || tab.pendingUrl || '') === provider ? [tab.id] : []
+      )));
+      excludedSessionTabs.set(provider, otherTabIds);
+      const tab = await chrome.tabs.update(tabId, { url });
+      if (sessionNavigationProviders.get(provider) !== navigation) throw ownerChanged;
+      navigation.accepted = true;
+      if (!otherTabIds.size) excludedSessionTabs.delete(provider);
+      if (!sameDocument && !tab?.pendingUrl && tab?.status !== 'loading') {
+        // An earlier restore can commit between the outgoing probe and this update.
+        navigation.outgoingUrl = superseding ? tab?.url : currentUrl ?? tab?.url;
+        if (superseding && currentUrl !== tab?.url) navigation.outgoingDocumentId = undefined;
+      }
+      // Cancelling a navigation may leave the same page without a load event.
+      navigation.retry = setTimeout(() => {
+        navigation.retry = undefined;
+        navigation.outgoingUrl = undefined;
+        void checkSessionNavigation(provider, navigation);
+      }, STATUS_PROBE_RETRY_MS);
+      void checkSessionNavigation(provider, navigation);
     } catch (error) {
-      if (connections[provider].tabId === tabId) updateConnection(provider, { provider, status: 'disconnected', tabId });
+      if (sessionNavigationProviders.get(provider) === navigation) {
+        clearSessionNavigation(provider);
+        updateConnection(provider, { provider, status: 'disconnected', tabId });
+      }
       throw error;
-    } finally {
-      sessionNavigationProviders.delete(provider);
     }
   }));
   const failure = results.find((result) => result.status === 'rejected');
@@ -766,6 +977,28 @@ async function navigateProviderSessions(
     : undefined;
   broadcastConnections();
   if (sessionNavigationFailure) throw sessionNavigationFailure;
+}
+
+async function checkSessionNavigation(
+  provider: AIProvider,
+  navigation: SessionNavigation,
+  reportingDocumentId?: string,
+): Promise<void> {
+  if (!navigation.accepted) return;
+  const tab = await chrome.tabs.get(navigation.tabId).catch(() => undefined);
+  if (!tab?.url || getProviderFromUrl(tab.url) !== provider || sessionNavigationProviders.get(provider) !== navigation) return;
+  if (tab.pendingUrl || tab.status !== 'complete') {
+    if (tab.pendingUrl || tab.status === 'loading') navigation.outgoingUrl = undefined;
+    return;
+  }
+  // Chrome may still show the unchanged, complete page just after accepting an update.
+  if (navigation.outgoingUrl && navigation.outgoingUrl === tab.url) {
+    if (!reportingDocumentId || !navigation.outgoingDocumentId || reportingDocumentId === navigation.outgoingDocumentId) return;
+    const documentId = await currentTopFrameDocumentId(navigation.tabId);
+    if (sessionNavigationProviders.get(provider) !== navigation || documentId !== reportingDocumentId) return;
+  }
+  clearSessionNavigation(provider);
+  void requestTabStatus(provider, navigation.tabId);
 }
 
 async function sendToProvider(provider: AIProvider, text: string, requestId: string, workflowId: string): Promise<void> {
@@ -778,6 +1011,7 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
   const waiter = responseWaiters.get(requestId);
   if (!waiter) return;
   const tabId = connection.tabId;
+  const readyDocumentId = lastStatusDocuments.get(provider);
   waiter.tabId = tabId;
   // Gemini stalled until visible; Claude also left its verified prompt unsent
   // in the background. Activate their existing tab before the one dispatch.
@@ -791,14 +1025,31 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
     checkAborted(workflowId);
   }
   const documentId = await currentTopFrameDocumentId(tabId);
-  if (responseWaiters.get(requestId) !== waiter
-    || waiter.provider !== provider
-    || waiter.workflowId !== workflowId
-    || waiter.tabId !== tabId
-    || connections[provider].tabId !== tabId) return;
+  if (responseWaiters.get(requestId) !== waiter) return;
   if (!documentId) {
     throw new Error(encodeError('error.send_unconfirmed', { provider }));
   }
+  // A reload may already have reported Ready by the time this probe returns.
+  if (connections[provider] !== connection && readyDocumentId && readyDocumentId !== documentId) {
+    throw new Error(encodeError('error.reloaded', { provider }));
+  }
+  let confirmedId: string | undefined = documentId;
+  // A thread URL change can finish before its fresh status report arrives.
+  if (connections[provider].status === 'checking' && connections[provider].tabId === tabId
+    && !sessionNavigationProviders.has(provider)) {
+    confirmedId = await waitForReadyDocument(waiter, tabId);
+    checkAborted(workflowId);
+  }
+  if (responseWaiters.get(requestId) !== waiter
+    || waiter.provider !== provider
+    || waiter.workflowId !== workflowId
+    || waiter.tabId !== tabId) return;
+  if (connections[provider].tabId !== tabId || connections[provider].status !== 'connected'
+    || sessionNavigationProviders.get(provider)?.tabId === tabId
+    || (confirmedId && confirmedId !== documentId)) {
+    throw new Error(encodeError('error.reloaded', { provider }));
+  }
+  if (!confirmedId) throw new Error(encodeError('error.send_unconfirmed', { provider }));
   waiter.documentId = documentId;
   const isCurrentRequest = () => (
     responseWaiters.get(requestId) === waiter
@@ -809,7 +1060,6 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
     && connections[provider].tabId === tabId
   );
   if (!isCurrentRequest()) return;
-  workflowProviders.add(provider);
   const result = await deliverToTab(provider, tabId, {
     action: 'SEND_MESSAGE',
     provider,
@@ -827,13 +1077,48 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
     waiter.releaseDelivery();
     return;
   }
-  assertContentScriptAccepted(result);
+  try {
+    assertContentScriptAccepted(result);
+  } catch (error) {
+    // An explicit refusal rules out delivery despite the provisional checkpoint.
+    throw new ProviderRequestError(provider, workflowId, requestId, error, false, waiter.submission);
+  }
   if (!result || typeof result !== 'object' || (result as { ok?: unknown }).ok !== true) {
     throw new Error(encodeError('error.send_unconfirmed', { provider }));
   }
   if (!isCurrentRequest()) return;
   waiter.deliveryAccepted = true;
   waiter.releaseDelivery();
+}
+
+function waitForReadyDocument(waiter: ResponseWaiter, tabId: number): Promise<string | undefined> {
+  return new Promise(resolve => {
+    const finish = (documentId?: string) => {
+      if (!sendReadinessChecks.delete(check)) return;
+      clearTimeout(timer);
+      resolve(documentId);
+    };
+    const check = (provider: AIProvider) => {
+      if (provider !== waiter.provider) return;
+      const current = connections[provider];
+      if (current.tabId !== tabId || current.status !== 'connected' || sessionNavigationProviders.has(provider)) {
+        finish();
+        return;
+      }
+      // Share one cancellable deadline across the status wait and the second probe.
+      void chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        func: () => undefined,
+        injectImmediately: true,
+      }).then(results => {
+        finish(results?.length === 1 && results[0]?.frameId === 0 ? results[0].documentId : undefined);
+      }, () => finish());
+    };
+    const timer = setTimeout(finish, DOCUMENT_PROBE_TIMEOUT_MS);
+    sendReadinessChecks.add(check);
+    // Before dispatch, only rejection releases the waiter.
+    void waiter.deliveryReady.then(() => finish());
+  });
 }
 
 function isReportedContentFailure(result: unknown): boolean {
@@ -857,6 +1142,12 @@ async function sendAndWait(
 ): Promise<string> {
   checkAborted(workflowId);
   const requestId = reservedRequestId ?? createProviderRequestId(provider, workflowId);
+  if (reservedRequestId && (activeCheckpoint?.workflowId !== workflowId
+    || activeCheckpoint.current?.requestId !== requestId
+    || activeCheckpoint.current.provider !== provider
+    || activeCheckpoint.current.turnKey !== activeTurn?.key)) {
+    throw new DOMException('Workflow turn superseded', 'AbortError');
+  }
   const responsePromise = waitForResponse(provider, requestId, workflowId);
   // The waiter is removed before its promise settles. Retain this request's
   // evidence object so a completed/failed accepted send cannot revert to
@@ -865,13 +1156,17 @@ async function sendAndWait(
   const submission = () => preserveStrongestSubmissionEvidence(
     pendingResponse?.submission ?? 'not_submitted', submissionEvidenceForRequest(requestId),
   );
-  // Delivery and generation can fail independently while either is pending.
-  void responsePromise.catch(() => {});
   try {
     try {
       const prompt = appendResponseLanguagePolicy(text);
-      await sendToProvider(provider, prompt, requestId, workflowId);
+      // Replies wait for delivery, but cancellation and tab loss must not.
+      await Promise.race([sendToProvider(provider, prompt, requestId, workflowId), responsePromise]);
     } catch (error) {
+      // The document probe can fail before dispatch with the same error. Once
+      // bound, a lost acknowledgement may hide a successful submission.
+      if (pendingResponse?.documentId && decodeError(errorMessage(error))?.key === 'error.send_unconfirmed') {
+        pendingResponse.submission = preserveStrongestSubmissionEvidence(pendingResponse.submission, 'uncertain');
+      }
       rejectResponseWaiter(requestId, error instanceof Error ? error : new Error(String(error)));
       await responsePromise.catch(() => {});
       throw error;
@@ -880,7 +1175,17 @@ async function sendAndWait(
     checkAborted(workflowId);
     const providerError = response.match(/^\[Error:\s*(.+)]$/s);
     if (providerError) {
-      throw new ProviderRequestError(provider, workflowId, requestId, new Error(providerError[1]), true, submission());
+      // Some errors can occur on either side of Send. Only a scoped failure
+      // can rule out dispatch for those, and stronger evidence still wins.
+      const key = decodeError(providerError[1])?.key;
+      const beforeSend = key === 'error.input_not_found' || key === 'error.input_injection_failed'
+        || key === 'error.existing_draft' || key === 'error.response_in_progress'
+        || key === 'error.send_action_unavailable' || key === 'error.send_action_disabled';
+      const refused = pendingResponse?.providerState === 'recoverable_failure' && pendingResponse.submission === 'not_submitted';
+      const evidence = beforeSend && pendingResponse
+        ? pendingResponse.submission
+        : preserveStrongestSubmissionEvidence(submission(), refused ? 'not_submitted' : 'uncertain');
+      throw new ProviderRequestError(provider, workflowId, requestId, new Error(providerError[1]), true, evidence);
     }
     if (!response.trim()) {
       throw new ProviderRequestError(provider, workflowId, requestId, new Error(encodeError('error.no_response_text', { provider })), true, submission());
@@ -889,7 +1194,9 @@ async function sendAndWait(
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     if (error instanceof ProviderRequestError) throw error;
-    throw new ProviderRequestError(provider, workflowId, requestId, error, false, submission());
+    // No prompt can have been delivered before a document was bound.
+    const evidence = pendingResponse && !pendingResponse.documentId ? pendingResponse.submission : submission();
+    throw new ProviderRequestError(provider, workflowId, requestId, error, false, evidence);
   }
 }
 
@@ -933,14 +1240,37 @@ function relayProviderRequestState(message: ExtensionMessage, sender: chrome.run
   const state = payload.state;
   if (!shouldAcceptProviderState(waiter.providerState, state)) return;
   waiter.providerState = state;
-  waiter.submission = preserveStrongestSubmissionEvidence(waiter.submission, payload.submission);
-  void checkpointProviderState(message.requestId, state, waiter.submission, waiter.documentId);
+  waiter.submission = preserveStrongestSubmissionEvidence(
+    waiter.submission, preserveStrongestSubmissionEvidence(payload.submission, submissionEvidenceForState(state)),
+  );
+  if (waiter.submission === 'submitted' && waiter.documentId && activeWorkflowId === waiter.workflowId) {
+    pendingReplyUrls.delete(waiter);
+    recordProviderUrl(waiter.provider, message.requestId, sender.tab.url);
+  }
+  void checkpointProviderState(message.requestId, state, waiter.submission, waiter.documentId).catch(() => {
+    // The awaited attempt checkpoint still guards against replay on restart.
+    console.warn('Could not persist provider request state', { provider: waiter.provider, state });
+  });
   void sendWorkflowDiagnostic({
     provider: waiter.provider,
     requestId: message.requestId,
     stage: `provider_${state}`,
     submission: waiter.submission,
     ...sanitizeProviderRequestDiagnostics(payload.diagnostics),
+  });
+}
+
+function recordProviderUrl(provider: AIProvider, requestId: string, url: string, chunk = false): void {
+  workflowProviders.set(provider, url);
+  const checkpoint = activeCheckpoint;
+  if (checkpoint?.current?.requestId !== requestId) return;
+  const saved = checkpoint.providerUrls?.[provider];
+  if (saved?.requestId === requestId && saved.url === url) return;
+  const providerUrls = { ...checkpoint.providerUrls, [provider]: { requestId, url } };
+  activeCheckpoint = { ...checkpoint, providerUrls };
+  // State reports and completed turns already write the checkpoint.
+  if (chunk) void persistCheckpoint(activeCheckpoint).catch(() => {
+    console.warn('Could not persist provider thread link', { provider });
   });
 }
 
@@ -981,6 +1311,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
     && (activeCheckpoint.mode === 'coding' || activeCheckpoint.mode === 'roundtable');
   const missingText = isMissingWorkflowText(message.payload);
   if (!done && requiresText && missingText) return;
+  if (waiter.documentId) pendingReplyUrls.set(waiter, sender.tab.url);
   if (done) waiter.settling = true;
   const response = done ? normalizeCompletedProviderResponse(waiter, message.payload) : message.payload;
   const responseError = done ? decodeError(response) : null;
@@ -989,6 +1320,11 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
   waiter.relayTail = waiter.relayTail.then(async () => {
     await waiter.deliveryReady;
     if (!waiter.deliveryAccepted || responseWaiters.get(requestId) !== waiter) return;
+    const responseUrl = pendingReplyUrls.get(waiter);
+    if (responseUrl && activeWorkflowId === waiter.workflowId
+      && (waiter.submission === 'submitted' || (done && !/^\[Error:.*]$/s.test(response)))) {
+      recordProviderUrl(waiter.provider, requestId, responseUrl, !done);
+    }
     await chrome.runtime.sendMessage({
       action: done ? 'RESPONSE_DONE' : 'RESPONSE_CHUNK',
       provider: waiter.provider,
@@ -1043,14 +1379,6 @@ function rejectWaitersForProvider(provider: AIProvider, error: Error): void {
   }
 }
 
-function rejectUnboundWaitersForProvider(provider: AIProvider, tabId: number, error: Error): void {
-  for (const [requestId, waiter] of responseWaiters) {
-    if (waiter.provider === provider && waiter.tabId === tabId && waiter.documentId === undefined) {
-      rejectResponseWaiter(requestId, error);
-    }
-  }
-}
-
 async function verifyBoundWaiterDocuments(provider: AIProvider, tabId: number, error: Error): Promise<void> {
   const snapshots = Array.from(responseWaiters, ([requestId, waiter]) => ({
     requestId,
@@ -1062,7 +1390,14 @@ async function verifyBoundWaiterDocuments(provider: AIProvider, tabId: number, e
     && typeof snapshot.documentId === 'string'
   ));
   if (snapshots.length === 0) return;
-  const currentDocumentId = await currentTopFrameDocumentId(tabId);
+  // Same-document URL changes can temporarily prevent script injection.
+  let currentDocumentId = await currentTopFrameDocumentId(tabId);
+  for (let retry = 0; !currentDocumentId && retry < 2; retry++) {
+    await delay(50);
+    if (!snapshots.some(({ requestId, waiter }) => responseWaiters.get(requestId) === waiter)) return;
+    currentDocumentId = await currentTopFrameDocumentId(tabId);
+  }
+  if (!currentDocumentId) return;
   for (const { requestId, waiter, documentId } of snapshots) {
     if (responseWaiters.get(requestId) !== waiter
       || waiter.tabId !== tabId
@@ -1072,22 +1407,46 @@ async function verifyBoundWaiterDocuments(provider: AIProvider, tabId: number, e
 }
 
 async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void> {
-  if (!targetWorkflowId) return;
+  if (!targetWorkflowId || !workflowLifecycle.current(targetWorkflowId)) return;
   const targetSessionId = activeWorkflowId === targetWorkflowId ? activeSessionId : undefined;
   const targetClientId = activeWorkflowId === targetWorkflowId ? activeClientId : undefined;
+  const turn = activeWorkflowId === targetWorkflowId ? activeTurn : undefined;
   if (activeWorkflowId === targetWorkflowId) workflowAborted = true;
   const abortError = new DOMException('Workflow cancelled', 'AbortError');
   const activeRequests = Array.from(responseWaiters, ([requestId, waiter]) => ({ requestId, ...waiter }))
     .filter((waiter) => waiter.workflowId === targetWorkflowId);
   const pendingRecovery = stepRecovery.current();
   const recovering = pendingRecovery?.workflowId === targetWorkflowId ? pendingRecovery : undefined;
+  // A restored page can still be generating before we bind its waiter or start a turn.
+  const saved = !turn && activeCheckpoint?.workflowId === targetWorkflowId ? activeCheckpoint.current : undefined;
   for (const { requestId } of activeRequests) rejectResponseWaiter(requestId, abortError);
   stepRecovery.cancel(targetWorkflowId, abortError);
-  await Promise.all(activeRequests.map(({ provider, requestId, workflowId, tabId }) => (
-    resetProviderRequest(provider, requestId, workflowId, tabId)
-  )));
-  if (recovering) await resetProviderAfterFailure(recovering.provider, recovering.failedRequestId, recovering.workflowId);
-  await sendWorkflowStatus({ key: '', done: true, cancelled: true }, targetWorkflowId, targetSessionId, targetClientId);
+  workflowLifecycle.finish(targetWorkflowId);
+  // A stalled provider must not hold the workflow or its saved progress open.
+  for (const { provider, requestId, workflowId, tabId } of activeRequests) {
+    void resetProviderRequest(provider, requestId, workflowId, tabId);
+  }
+  if (recovering) void resetProviderAfterFailure(recovering.provider, recovering.failedRequestId, recovering.workflowId);
+  else if (saved && !activeRequests.some(waiter => waiter.requestId === saved.requestId)) {
+    void resetProviderRequest(saved.provider, saved.requestId, targetWorkflowId, connections[saved.provider].tabId);
+  }
+  // Revoke write ownership before waiting for earlier writes in the marker gate.
+  releaseWorkflow(targetWorkflowId);
+  try {
+    await clearPersistedWorkflow(targetWorkflowId, true);
+  } finally {
+    if (activeTurn === turn) activeTurn = undefined;
+    await sendWorkflowStatus({ key: '', done: true, cancelled: true }, targetWorkflowId, targetSessionId, targetClientId);
+  }
+}
+
+function releaseWorkflow(workflowId: string): void {
+  if (activeWorkflowId !== workflowId) return;
+  finishRestoreReadiness?.();
+  activeWorkflowId = undefined;
+  activeSessionId = undefined;
+  activeClientId = undefined;
+  if (standbyProvider !== 'meta') trackMetaHostAccess();
 }
 
 function checkAborted(workflowId: string): void {
@@ -1097,6 +1456,7 @@ function checkAborted(workflowId: string): void {
 async function handleSendMessage(params: SendParams): Promise<void> {
   try {
     await beginWorkflow(params);
+    await initialReadiness;
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return;
     throw error;
@@ -1132,15 +1492,20 @@ async function executeWorkflow(params: SendParams): Promise<void> {
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'AbortError')) await sendSystemError(errorMessage(error), workflowId);
   } finally {
-    stepRecovery.cancel(workflowId);
-    const completionClientId = activeWorkflowId === workflowId ? activeClientId : params.clientId;
-    const cancelled = workflowAborted || activeWorkflowId !== workflowId;
-    await sendWorkflowStatus({ key: '', done: true, cancelled }, workflowId, params.sessionId, completionClientId);
-    await clearPersistedWorkflow(workflowId);
-    if (activeWorkflowId === workflowId) {
-      activeWorkflowId = undefined;
-      activeSessionId = undefined;
-      activeClientId = undefined;
+    // Stop already finalized a cancelled workflow.
+    if (workflowLifecycle.current(workflowId)) {
+      stepRecovery.cancel(workflowId);
+      const turn = activeWorkflowId === workflowId ? activeTurn : undefined;
+      const completionClientId = activeWorkflowId === workflowId ? activeClientId : params.clientId;
+      const cancelled = workflowAborted || activeWorkflowId !== workflowId;
+      workflowLifecycle.finish(workflowId);
+      await sendWorkflowStatus({ key: '', done: true, cancelled }, workflowId, params.sessionId, completionClientId);
+      try {
+        await clearPersistedWorkflow(workflowId);
+      } finally {
+        if (activeTurn === turn) activeTurn = undefined;
+        releaseWorkflow(workflowId);
+      }
     }
   }
 }
@@ -1158,32 +1523,61 @@ async function beginWorkflow(params: SendParams): Promise<void> {
     activeWorkflowId = params.workflowId;
     activeSessionId = params.sessionId;
     activeClientId = params.clientId;
-    activeCheckpoint = createWorkflowCheckpoint({
-      workflowId: params.workflowId,
-      sessionId: params.sessionId,
-      clientId: params.clientId,
-      mode: params.mode,
-      text: params.text,
-      context: params.context,
-      roles: params.roles,
-      targets: params.targets,
-      recovery: normalizeAutonomousRecoverySettings(params.recovery),
-    });
-    await workflowMarkerGate.run(() => chrome.storage.session.set({
-      [ACTIVE_WORKFLOW_STORAGE_KEY]: {
+    try {
+      activeCheckpoint = createWorkflowCheckpoint({
         workflowId: params.workflowId,
         sessionId: params.sessionId,
         clientId: params.clientId,
-        startedAt: Date.now(),
-      },
-    }));
-    await persistCheckpoint(activeCheckpoint);
+        mode: params.mode,
+        text: params.text,
+        context: params.context,
+        roles: params.roles,
+        targets: params.targets,
+        recovery: normalizeAutonomousRecoverySettings(params.recovery),
+      });
+      await workflowMarkerGate.run(() => chrome.storage.session.set({
+        [ACTIVE_WORKFLOW_STORAGE_KEY]: {
+          workflowId: params.workflowId,
+          sessionId: params.sessionId,
+          clientId: params.clientId,
+          startedAt: Date.now(),
+        },
+      }));
+      await persistCheckpoint(activeCheckpoint);
+      // Keep the old cancellation until the new checkpoint has replaced it.
+      await workflowMarkerGate.run(async () => {
+        if (activeWorkflowId === params.workflowId) await chrome.storage.session.remove('multiAiCancelledWorkflow').catch(() => {});
+      });
+    } catch (error) {
+      // Roll back before releasing the start gate to queued connection changes.
+      await clearPersistedWorkflow(params.workflowId).catch(() => {});
+      if (activeWorkflowId === params.workflowId) {
+        // Only the original panel receives the failed send's command response.
+        if (activeClientId !== params.clientId && workflowLifecycle.current(params.workflowId)) {
+          workflowLifecycle.finish(params.workflowId);
+          if (!lastWorkflowStatus) await sendWorkflowStatus({ key: 'workflow.starting' });
+          await sendSystemError(errorMessage(error));
+          await sendWorkflowStatus({ key: '', done: true, cancelled: false });
+        }
+        activeWorkflowId = undefined;
+        activeSessionId = undefined;
+        activeClientId = undefined;
+        activeCheckpoint = undefined;
+        if (standbyProvider !== 'meta') trackMetaHostAccess();
+      }
+      throw error;
+    }
   });
 }
 
 async function persistCheckpoint(checkpoint: WorkflowCheckpoint): Promise<void> {
+  if (activeWorkflowId !== checkpoint.workflowId) return;
   activeCheckpoint = checkpoint;
-  await workflowMarkerGate.run(() => chrome.storage.local.set({ [WORKFLOW_CHECKPOINT_STORAGE_KEY]: checkpoint }));
+  await workflowMarkerGate.run(async () => {
+    if (activeWorkflowId === checkpoint.workflowId) {
+      await chrome.storage.local.set({ [WORKFLOW_CHECKPOINT_STORAGE_KEY]: checkpoint });
+    }
+  });
 }
 
 async function checkpointProviderState(
@@ -1194,27 +1588,44 @@ async function checkpointProviderState(
 ): Promise<void> {
   const checkpoint = activeCheckpoint;
   if (!checkpoint?.current || checkpoint.current.requestId !== requestId) return;
+  // Progress reports precede the click and can be the last write to succeed.
+  if (state === 'prompt_inserting' || state === 'prompt_inserted' || state === 'idle') {
+    submission = preserveStrongestSubmissionEvidence(submission, 'uncertain');
+  }
   let next = checkpointTurnState(checkpoint, requestId, state, submission);
   if (documentId && next.current) next = { ...next, current: { ...next.current, documentId } };
   await persistCheckpoint(next);
 }
 
 async function checkpointTurnAttempt(
-  turnKey: string,
+  workflowId: string,
+  turn: typeof activeTurn,
   provider: AIProvider,
   requestId: string,
   attempt: number,
-): Promise<void> {
+): Promise<number> {
+  checkAborted(workflowId);
   const checkpoint = activeCheckpoint;
-  if (!checkpoint) return;
+  if (!turn || activeTurn !== turn || turn.provider !== provider || checkpoint?.workflowId !== workflowId) {
+    throw new DOMException('Workflow turn superseded', 'AbortError');
+  }
+  const turnKey = turn.key;
+  // Restore clears current before re-entering the turn loop. Its last failure
+  // still records the attempt that consumed this turn's recovery budget.
+  const previous = checkpoint.failures[checkpoint.failures.length - 1];
+  if (previous?.turnKey === turnKey) attempt = Math.max(attempt, previous.attempt + 1);
   await persistCheckpoint(checkpointTurnStarted(checkpoint, {
     turnKey,
     provider,
     requestId,
     state: 'prompt_inserting',
-    submission: 'not_submitted',
+    // Persist the risk before delivery. The content script need not wait for
+    // the worker to receive its submission_pending notification before Send.
+    submission: 'uncertain',
     attempt,
   }));
+  checkAborted(workflowId);
+  return attempt;
 }
 
 async function checkpointContribution(
@@ -1225,7 +1636,7 @@ async function checkpointContribution(
   metadata: { requestId?: string; round?: number; role?: string } = {},
 ): Promise<void> {
   const checkpoint = activeCheckpoint;
-  if (!checkpoint) return;
+  if (!checkpoint || (metadata.requestId && checkpoint.current?.requestId !== metadata.requestId)) return;
   await persistCheckpoint(checkpointTurnCompleted(checkpoint, {
     turnKey,
     provider,
@@ -1242,15 +1653,21 @@ async function checkpointFailure(
   attempt: number,
 ): Promise<void> {
   const checkpoint = activeCheckpoint;
-  if (!checkpoint) return;
-  await persistCheckpoint(checkpointTurnFailed(checkpoint, {
+  if (!checkpoint || checkpoint.workflowId !== error.workflowId || checkpoint.current?.requestId !== error.requestId) return;
+  const next = checkpointTurnFailed(checkpoint, {
     turnKey,
     provider: error.provider,
+    requestId: error.requestId,
+    reason: error.message,
+    settledBeforeDispatch: error.submission === 'not_submitted',
     kind: classifyProviderFailure(error.message),
     submission: error.submission,
     attempt,
     at: Date.now(),
-  }));
+  });
+  // The insertion category alone cannot distinguish a draft from an empty editor.
+  if (next.current && decodeError(error.message)?.key === 'error.existing_draft') next.current.state = 'existing_draft';
+  await persistCheckpoint(next);
 }
 
 function isSendParams(value: unknown): value is SendParams {
@@ -1275,11 +1692,13 @@ async function notifyInterruptedWorkflow(target?: { clientId?: string; sessionId
   }
   if (target?.clientId && target.sessionId) {
     const restoreTarget = { clientId: target.clientId, sessionId: target.sessionId };
-    const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
-    const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
+    const checkpointStored = await chrome.storage.local.get([WORKFLOW_CHECKPOINT_STORAGE_KEY, 'pendingConversationSwitch']);
+    if (activeWorkflowId || restoreInFlight) return;
+    const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY], getProviderFromUrl);
     if (checkpoint && checkpoint.sessionId === target.sessionId
       && (checkpoint.mode === 'roundtable' || checkpoint.mode === 'debate'
         || checkpoint.mode === 'consult' || checkpoint.mode === 'coding')) {
+      if (checkpointStored.pendingConversationSwitch === target.sessionId) return;
       restoreInFlight = restoreCheckpointedWorkflow(checkpoint, restoreTarget)
         .finally(() => { restoreInFlight = undefined; });
       await restoreInFlight;
@@ -1308,17 +1727,30 @@ async function notifyInterruptedWorkflow(target?: { clientId?: string; sessionId
   await clearPersistedWorkflow(interruptedWorkflowId);
 }
 
-async function restoreCheckpointedWorkflow(
+async function initializeCheckpointRestore(
   checkpoint: WorkflowCheckpoint,
   target: { clientId: string; sessionId: string },
-): Promise<void> {
-  if (activeWorkflowId || checkpoint.sessionId !== target.sessionId) return;
-  if (!workflowLifecycle.register({ workflowId: checkpoint.workflowId, sessionId: checkpoint.sessionId, clientId: target.clientId })) return;
+): Promise<WorkflowCheckpoint | undefined> {
+  await providerSelectionReady;
+  if (activeWorkflowId || checkpoint.sessionId !== target.sessionId) return undefined;
+  const session = await chrome.storage.session.get('multiAiCancelledWorkflow').catch(() => undefined);
+  if (session?.multiAiCancelledWorkflow === checkpoint.workflowId) {
+    await clearPersistedWorkflow(checkpoint.workflowId).catch(() => {});
+    return undefined;
+  }
+  // The panel may have started switching while restore waited for the start gate.
+  const stored = await chrome.storage.local.get('pendingConversationSwitch');
+  if (stored.pendingConversationSwitch === target.sessionId) return undefined;
+  if (!workflowLifecycle.register({ workflowId: checkpoint.workflowId, sessionId: checkpoint.sessionId, clientId: target.clientId })) return undefined;
   activeWorkflowId = checkpoint.workflowId;
   activeSessionId = checkpoint.sessionId;
   activeClientId = target.clientId;
   workflowAborted = false;
   workflowProviders.clear();
+  for (const provider of PROVIDERS) {
+    const link = checkpoint.providerUrls?.[provider];
+    if (link) workflowProviders.set(provider, link.url);
+  }
   lastWorkflowStatus = undefined;
   lastRoleAssignment = undefined;
   activeCheckpoint = checkpointForClient(checkpoint, target.clientId);
@@ -1326,18 +1758,34 @@ async function restoreCheckpointedWorkflow(
     activeCheckpoint.contributions = activeCheckpoint.contributions.map(item => isMissingWorkflowText(item.text)
       ? { ...item, text: SKIP_RESPONSE, status: 'unavailable' } : item);
   }
-  await persistCheckpoint(activeCheckpoint);
-  await workflowMarkerGate.run(() => chrome.storage.session.set({
-    [ACTIVE_WORKFLOW_STORAGE_KEY]: {
-      workflowId: checkpoint.workflowId,
-      sessionId: checkpoint.sessionId,
-      clientId: target.clientId,
-      startedAt: checkpoint.createdAt,
-    },
-  }));
+  return activeCheckpoint;
+}
 
+async function restoreCheckpointedWorkflow(
+  checkpoint: WorkflowCheckpoint,
+  target: { clientId: string; sessionId: string },
+): Promise<void> {
+  const restored = await workflowStartGate.run(() => initializeCheckpointRestore(checkpoint, target));
+  if (!restored) return;
   try {
+    // The panel needs the workflow ID before it can accept a storage error.
     await sendWorkflowStatus({ key: 'workflow.resuming' }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
+    checkAborted(checkpoint.workflowId);
+    // The saved state is written outside the start gate. A write that fails
+    // here is reported below and releases the workflow like any other failure.
+    await persistCheckpoint(restored);
+    checkAborted(checkpoint.workflowId);
+    await workflowMarkerGate.run(() => chrome.storage.session.set({
+      [ACTIVE_WORKFLOW_STORAGE_KEY]: {
+        workflowId: checkpoint.workflowId,
+        sessionId: checkpoint.sessionId,
+        clientId: target.clientId,
+        startedAt: checkpoint.createdAt,
+      },
+    }));
+    checkAborted(checkpoint.workflowId);
+    await waitForRestoreReadiness();
+    checkAborted(checkpoint.workflowId);
     await reconcileCheckpointRequest();
     checkAborted(checkpoint.workflowId);
     await executeWorkflow({
@@ -1352,46 +1800,159 @@ async function restoreCheckpointedWorkflow(
       recovery: checkpoint.recovery,
     });
   } catch (error) {
+    if (activeWorkflowId !== checkpoint.workflowId) return;
+    const turn = activeTurn;
     if (!(error instanceof DOMException && error.name === 'AbortError')) {
       await sendSystemError(errorMessage(error), checkpoint.workflowId);
     }
+    if (activeTurn === turn) activeTurn = undefined;
     // executeWorkflow performs normal finalization. A failure before it begins
     // is terminal only after reporting the actual failure to the same panel.
     if (activeWorkflowId === checkpoint.workflowId) {
-      await sendWorkflowStatus({ key: '', done: true, cancelled: false }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
+      workflowLifecycle.finish(checkpoint.workflowId);
+      await sendWorkflowStatus({ key: '', done: true, cancelled: workflowAborted }, checkpoint.workflowId, checkpoint.sessionId, activeClientId);
+      if (activeWorkflowId !== checkpoint.workflowId) return;
       await clearPersistedWorkflow(checkpoint.workflowId);
+    }
+  } finally {
+    if (activeWorkflowId === checkpoint.workflowId) {
       activeWorkflowId = undefined;
       activeSessionId = undefined;
       activeClientId = undefined;
+      activeCheckpoint = undefined;
+      if (standbyProvider !== 'meta') trackMetaHostAccess();
     }
-  } finally {
     workflowLifecycle.finish(checkpoint.workflowId);
   }
 }
 
+let finishRestoreReadiness: (() => void) | undefined;
+const RESTORE_READINESS_POLL_MS = 100;
+// How long a restore waits for a loaded page that cannot tell its sign-in state.
+const UNKNOWN_STATUS_GRACE_MS = 5_000;
+
+function waitForRestoreReadiness(): Promise<void> {
+  return new Promise(resolve => {
+    let poll: ReturnType<typeof setTimeout> | undefined;
+    const graces = new Map<AIProvider, ReturnType<typeof setTimeout>>();
+    const expired = new Set<AIProvider>();
+    const finish = () => {
+      clearTimeout(poll);
+      clearTimeout(deadline);
+      for (const grace of graces.values()) clearTimeout(grace);
+      finishRestoreReadiness = undefined;
+      resolve();
+    };
+    const deadline = setTimeout(finish, 30_000);
+    finishRestoreReadiness = finish;
+    // A switch can start after initial discovery, or outlast its short deadline.
+    const check = () => {
+      if (finishRestoreReadiness !== finish) return;
+      clearTimeout(poll);
+      let loading = false;
+      for (const provider of activeProviders(standbyProvider)) {
+        const switching = sessionNavigationProviders.has(provider);
+        const checking = connections[provider].status === 'checking';
+        if (switching || !checking || !unknownStatusProviders.has(provider)) {
+          // A page that starts loading again gets a new grace period later.
+          clearTimeout(graces.get(provider));
+          graces.delete(provider);
+          expired.delete(provider);
+          if (switching || checking) loading = true;
+        } else if (!expired.has(provider)) {
+          // Its editor may still be mounting. A page that stays unknown, such
+          // as a sign-in page, must not hold the restore for the full deadline.
+          loading = true;
+          if (!graces.has(provider)) {
+            graces.set(provider, setTimeout(() => {
+              graces.delete(provider);
+              expired.add(provider);
+              check();
+            }, UNKNOWN_STATUS_GRACE_MS));
+          }
+        }
+      }
+      if (loading) poll = setTimeout(check, RESTORE_READINESS_POLL_MS);
+      else finish();
+    };
+    void initialReadiness.then(check);
+  });
+}
+
 async function reconcileCheckpointRequest(): Promise<void> {
+  const requestId = activeCheckpoint?.current?.requestId;
+  try {
+    await reconcileSavedRequest();
+  } catch (error) {
+    // The restore ends here. Do not leave the resumed request and its
+    // ten-minute timeout waiting for a reply that nothing will consume.
+    if (requestId) rejectResponseWaiter(requestId, error instanceof Error ? error : new Error(String(error)));
+    throw error;
+  }
+}
+
+async function reconcileSavedRequest(): Promise<void> {
   const checkpoint = activeCheckpoint;
   const current = checkpoint?.current;
   if (!checkpoint || !current) return;
+  let recorded = isProviderRequestState(current.state)
+    ? preserveStrongestSubmissionEvidence(current.submission, submissionEvidenceForState(current.state))
+    : current.submission;
+  const failure = checkpoint.failures[checkpoint.failures.length - 1];
+  const sameAttempt = failure?.turnKey === current.turnKey && failure.provider === current.provider
+    && failure.attempt === current.attempt;
+  const sameRequest = sameAttempt && failure.requestId === current.requestId;
+  const legacyInsertion = sameAttempt && failure.requestId === undefined && failure.kind === 'prompt_insertion';
+  const failureAlreadyRecorded = sameRequest || legacyInsertion;
+  if (sameRequest) recorded = preserveStrongestSubmissionEvidence(recorded, failure.submission);
+  const settledReason = sameRequest && failure.settledBeforeDispatch === true && recorded === 'not_submitted'
+    && typeof failure.reason === 'string' ? failure.reason : undefined;
+  if ((current.state === 'existing_draft' && !sameRequest)
+    || (current.state === 'recoverable_failure' && legacyInsertion && !checkpoint.recovery.enabled)) {
+    // Reloading the editor cannot resolve a pending decision. Older checkpoints
+    // only retained the insertion category, so don't invent a more specific cause.
+    const reason = current.state === 'existing_draft'
+      ? encodeError('error.existing_draft', { provider: current.provider })
+      : encodeError('recovery.failure.prompt_insertion');
+    await resolveCheckpointFailure(current, new ProviderRequestError(
+      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true,
+      failureAlreadyRecorded ? preserveStrongestSubmissionEvidence(recorded, failure.submission) : recorded,
+    ), { failureAlreadyRecorded });
+    return;
+  }
   const connection = connections[current.provider];
   if (connection.status !== 'connected' || !connection.tabId) {
-    await resolveCheckpointUncertainty(current, current.submission);
+    await resolveCheckpointUncertainty(current, recorded, settledReason);
     return;
   }
   const documentId = await currentTopFrameDocumentId(connection.tabId);
+  checkAborted(checkpoint.workflowId);
   if (!documentId) {
-    await resolveCheckpointUncertainty(current, 'uncertain');
+    await resolveCheckpointUncertainty(current, recorded, settledReason);
     return;
   }
   const responsePromise = waitForResponse(current.provider, current.requestId, checkpoint.workflowId);
   void responsePromise.catch(() => {});
   const waiter = responseWaiters.get(current.requestId);
   if (!waiter) return;
+  // Insertion carries a provisional dispatch guard. A scoped failure can
+  // disprove it, but cannot undo a pending or accepted provider action.
+  if (sameRequest || recorded !== 'uncertain' || (current.state !== 'prompt_inserting' && current.state !== 'prompt_inserted')) {
+    waiter.submission = recorded;
+  }
+  // The waiter leaves the map before its promise settles. Read both sources
+  // again on failure, including events received while querying the document.
+  const submission = () => preserveStrongestSubmissionEvidence(
+    waiter.submission, submissionEvidenceForRequest(current.requestId),
+  );
   waiter.tabId = connection.tabId;
   waiter.documentId = documentId;
   waiter.deliveryAccepted = true;
   waiter.releaseDelivery();
-  let snapshot: { state?: unknown; submission?: unknown; response?: unknown } | undefined;
+  // The same document can show another thread by the time we query it.
+  const saved = checkpoint.providerUrls?.[current.provider];
+  const hasThread = saved?.requestId === current.requestId && /\/(?:c|chat|app|prompt)\/[^/]+/.test(new URL(saved.url).pathname);
+  let snapshot: { state?: unknown; submission?: unknown; response?: unknown; url?: unknown } | undefined;
   try {
     snapshot = await deliverToTab(current.provider, connection.tabId, {
       action: 'QUERY_PROVIDER_REQUEST_STATE',
@@ -1400,16 +1961,29 @@ async function reconcileCheckpointRequest(): Promise<void> {
       workflowId: checkpoint.workflowId,
     }, { documentId }) as typeof snapshot;
   } catch {
+    checkAborted(checkpoint.workflowId);
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
-    await resolveCheckpointUncertainty(current, 'uncertain');
+    checkAborted(checkpoint.workflowId);
+    await resolveCheckpointUncertainty(current, submission(), settledReason);
     return;
   }
+  checkAborted(checkpoint.workflowId);
   const state = isProviderRequestState(snapshot?.state) ? snapshot.state : 'idle';
+  // An idle script has no record of a command it refused before reservation.
+  const idleRefusal = state === 'idle' && settledReason !== undefined;
   const observedSubmission = snapshot?.submission === 'not_submitted' || snapshot?.submission === 'uncertain' || snapshot?.submission === 'submitted'
-    ? snapshot.submission : submissionEvidenceForState(state);
-  const submission = preserveStrongestSubmissionEvidence(current.submission, observedSubmission);
-  await checkpointProviderState(current.requestId, state, submission, documentId);
+    ? snapshot.submission : idleRefusal ? 'not_submitted' : 'uncertain';
+  waiter.submission = preserveStrongestSubmissionEvidence(
+    waiter.submission, preserveStrongestSubmissionEvidence(observedSubmission, submissionEvidenceForState(state)),
+  );
+  if (!hasThread && typeof snapshot?.url === 'string' && getProviderFromUrl(snapshot.url) === current.provider
+    && submissionEvidenceForState(state) === 'submitted'
+    && activeCheckpoint?.providerUrls?.[current.provider] === saved) {
+    recordProviderUrl(current.provider, current.requestId, snapshot.url);
+  }
+  if (!idleRefusal) await checkpointProviderState(current.requestId, state, waiter.submission, documentId);
+  checkAborted(checkpoint.workflowId);
   if (state === 'response_complete' && typeof snapshot?.response === 'string') {
     resolveResumedResponse(current.requestId, snapshot.response);
   } else if (['existing_draft', 'recoverable_failure', 'uncertain_submission', 'terminal_failure',
@@ -1417,22 +1991,31 @@ async function reconcileCheckpointRequest(): Promise<void> {
     // A settled content request will not emit another RESPONSE_DONE after the
     // worker restarts. Recover from its saved error instead of waiting 10 minutes.
     const savedError = typeof snapshot?.response === 'string' ? decodeError(snapshot.response) : null;
-    const reason = savedError ? encodeError(savedError.key, savedError.params)
-      : encodeError(state === 'not_ready' ? 'error.not_ready' : 'error.send_unconfirmed', { provider: current.provider });
+    const reason = settledReason && waiter.submission === 'not_submitted' ? settledReason
+      : savedError ? encodeError(savedError.key, savedError.params)
+        : encodeError(state === 'not_ready' ? 'error.not_ready' : 'error.send_unconfirmed', { provider: current.provider });
     rejectResponseWaiter(current.requestId, new Error(reason));
     await responsePromise.catch(() => {});
+    checkAborted(checkpoint.workflowId);
+    const evidence = submission();
     await resolveCheckpointFailure(current, new ProviderRequestError(
-      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true, submission,
-    ));
+      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true, evidence,
+    ), {
+      // The worker may have already recorded this failure before retry backoff.
+      failureAlreadyRecorded: failureAlreadyRecorded && failure.submission === evidence
+        && failure.kind === classifyProviderFailure(reason),
+    });
     return;
   } else if (state === 'idle') {
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
-    await resolveCheckpointUncertainty(current, submission);
+    checkAborted(checkpoint.workflowId);
+    await resolveCheckpointUncertainty(current, submission(), settledReason);
     return;
   }
   try {
     const response = await responsePromise;
+    checkAborted(checkpoint.workflowId);
     const providerError = response.match(/^\[Error:\s*(.+)]$/s);
     if (providerError || !response.trim()) {
       throw new ProviderRequestError(
@@ -1441,14 +2024,15 @@ async function reconcileCheckpointRequest(): Promise<void> {
         current.requestId,
         new Error(providerError?.[1] ?? encodeError('error.no_response_text', { provider: current.provider })),
         true,
-        preserveStrongestSubmissionEvidence(submission, waiter.submission),
+        submission(),
       );
     }
     await checkpointContribution(current.turnKey, current.provider, response, 'complete', checkpointMetadata(current));
   } catch (error) {
+    checkAborted(checkpoint.workflowId);
     const providerError = error instanceof ProviderRequestError
       ? error
-      : new ProviderRequestError(current.provider, checkpoint.workflowId, current.requestId, error, true, submission);
+      : new ProviderRequestError(current.provider, checkpoint.workflowId, current.requestId, error, true, submission());
     await resolveCheckpointFailure(current, providerError);
   }
 }
@@ -1472,32 +2056,38 @@ function resolveResumedResponse(requestId: string, response: string): void {
 async function resolveCheckpointUncertainty(
   current: NonNullable<WorkflowCheckpoint['current']>,
   submission: SubmissionEvidence,
+  settledReason?: string,
 ): Promise<void> {
-  if (submission === 'not_submitted') {
-    const checkpoint = activeCheckpoint;
-    if (checkpoint?.current?.requestId === current.requestId) {
-      await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
-    }
+  if (settledReason && submission === 'not_submitted') {
+    await resolveCheckpointFailure(current, new ProviderRequestError(
+      current.provider, activeWorkflowId ?? '', current.requestId, new Error(settledReason), true, submission,
+    ), { failureAlreadyRecorded: true });
     return;
   }
+  // An idle or missing document has no evidence about an earlier dispatch,
+  // including for older checkpoints that recorded insertion as not_submitted.
   await resolveCheckpointFailure(current, new ProviderRequestError(
     current.provider,
     activeWorkflowId ?? '',
     current.requestId,
     new Error(encodeError('error.send_unconfirmed', { provider: current.provider })),
     true,
-    submission,
-  ));
+    preserveStrongestSubmissionEvidence(submission, 'uncertain'),
+  ), { manualOnly: true });
 }
 
 async function resolveCheckpointFailure(
   current: NonNullable<WorkflowCheckpoint['current']>,
   error: ProviderRequestError,
+  options: { manualOnly?: boolean; failureAlreadyRecorded?: boolean } = {},
 ): Promise<void> {
-  activeTurn = { key: current.turnKey, provider: current.provider, ...checkpointMetadata(current) };
+  checkAborted(error.workflowId);
+  const turn = { key: current.turnKey, provider: current.provider, ...checkpointMetadata(current) };
+  activeTurn = turn;
   const attempt = current.attempt;
-  await checkpointFailure(current.turnKey, error, attempt);
-  const automatic = chooseAutonomousRecoveryAction({
+  if (!options.failureAlreadyRecorded) await checkpointFailure(current.turnKey, error, attempt);
+  checkAborted(error.workflowId);
+  const automatic = options.manualOnly ? 'manual' : chooseAutonomousRecoveryAction({
     settings: activeCheckpoint?.recovery ?? DEFAULT_AUTONOMOUS_RECOVERY,
     failureKind: classifyProviderFailure(error.message),
     reason: error.message,
@@ -1506,34 +2096,40 @@ async function resolveCheckpointFailure(
   });
   if (automatic === 'skip') {
     await checkpointContribution(current.turnKey, current.provider, SKIP_RESPONSE, 'unavailable', checkpointMetadata(current));
-    activeTurn = undefined;
+    checkAborted(error.workflowId);
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
   if (automatic === 'retry' && error.submission === 'not_submitted') {
     const checkpoint = activeCheckpoint;
     if (checkpoint?.current?.requestId === current.requestId) {
       await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
+      checkAborted(error.workflowId);
     }
-    activeTurn = undefined;
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
-  const action = await requestStepRecovery(current.provider, error, activeWorkflowId ?? '', current.requestId, {
+  const action = await requestStepRecovery(current.provider, error, error.workflowId, current.requestId, {
     failureAlreadyRecorded: true,
+    manualOnly: options.manualOnly,
   });
+  checkAborted(error.workflowId);
   if (action === 'skip') {
     await checkpointContribution(current.turnKey, current.provider, SKIP_RESPONSE, 'unavailable', checkpointMetadata(current));
-    activeTurn = undefined;
+    checkAborted(error.workflowId);
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
   if (action === 'retry' && error.submission === 'not_submitted') {
     const checkpoint = activeCheckpoint;
     if (checkpoint?.current?.requestId === current.requestId) {
       await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
+      checkAborted(error.workflowId);
     }
-    activeTurn = undefined;
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
-  await abortWorkflow(activeWorkflowId);
+  await abortWorkflow(error.workflowId);
   throw new DOMException('Workflow cancelled', 'AbortError');
 }
 
@@ -1547,15 +2143,34 @@ function checkpointMetadata(current: NonNullable<WorkflowCheckpoint['current']>)
   };
 }
 
-async function clearPersistedWorkflow(workflowId: string): Promise<void> {
+async function clearPersistedWorkflow(workflowId: string, cancelled = false): Promise<void> {
   await workflowMarkerGate.run(async () => {
-    const stored = await chrome.storage.session.get(ACTIVE_WORKFLOW_STORAGE_KEY);
-    const active = stored[ACTIVE_WORKFLOW_STORAGE_KEY] as { workflowId?: string } | undefined;
-    if (active?.workflowId === workflowId) await chrome.storage.session.remove(ACTIVE_WORKFLOW_STORAGE_KEY);
-    const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
-    const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
-    if (checkpoint?.workflowId === workflowId) await chrome.storage.local.remove(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+    // A local storage failure can leave the checkpoint intact after Stop.
+    if (cancelled) await chrome.storage.session.set({ multiAiCancelledWorkflow: workflowId }).catch(() => {});
+    // The two records live in different storage areas. A failure in one must
+    // not keep the other, or a finished workflow could be restored or reported
+    // as interrupted.
+    const failures: unknown[] = [];
+    try {
+      const stored = await chrome.storage.session.get(ACTIVE_WORKFLOW_STORAGE_KEY);
+      const active = stored[ACTIVE_WORKFLOW_STORAGE_KEY] as { workflowId?: string } | undefined;
+      if (active?.workflowId === workflowId) await chrome.storage.session.remove(ACTIVE_WORKFLOW_STORAGE_KEY);
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+      const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
+      if (checkpoint?.workflowId === workflowId) {
+        // If removal fails, erase the saved prompt and invalidate restore.
+        await chrome.storage.local.remove(WORKFLOW_CHECKPOINT_STORAGE_KEY)
+          .catch(() => chrome.storage.local.set({ [WORKFLOW_CHECKPOINT_STORAGE_KEY]: null }));
+      }
+    } catch (error) {
+      failures.push(error);
+    }
     if (activeCheckpoint?.workflowId === workflowId) activeCheckpoint = undefined;
+    if (failures.length > 0) throw failures[0];
   });
 }
 
@@ -1564,7 +2179,7 @@ async function handleFreeMode(text: string, requestedTargets: AIProvider[] | und
   const { ready: targets, unready, noticeKey } = getProviderReadiness('free', selected, connections);
   const providers = targets.map(name).join(' · ');
   if (targets.length === 0) throw new Error(encodeError(noticeKey!, { providers: unready.map(name).join(' · ') }));
-  sendWorkflowStatus(unready.length
+  void sendWorkflowStatus(unready.length
     ? { key: 'workflow.free.partial', params: { ready: providers, providers: unready.map(name).join(' · ') } }
     : { key: 'workflow.free', params: { providers } });
   const results = await Promise.allSettled(targets.map((provider) => sendAndWait(provider, text, workflowId)));
@@ -1683,7 +2298,8 @@ async function runSerialWorkflowTurn(
       turnKey,
     ),
     onTurnStarted: async (current) => {
-      activeTurn = { key: current.key, provider: current.provider, role: current.role, round: current.round };
+      checkAborted(workflowId);
+      activeTurn = current;
       await sendWorkflowDiagnostic({
         provider: current.provider,
         turnId: current.key,
@@ -1692,8 +2308,7 @@ async function runSerialWorkflowTurn(
       });
     },
     onAttempt: async (provider, requestId, attempt) => {
-      if (activeTurn?.key !== turn.key || activeTurn.provider !== provider) return;
-      await checkpointTurnAttempt(turn.key, provider, requestId, attempt);
+      attempt = await checkpointTurnAttempt(workflowId, turn, provider, requestId, attempt);
       await sendWorkflowDiagnostic({
         provider,
         turnId: turn.key,
@@ -1709,6 +2324,7 @@ async function runSerialWorkflowTurn(
         role: current.role,
         round: current.round,
       });
+      checkAborted(workflowId);
       await sendWorkflowDiagnostic({
         provider: current.provider,
         turnId: current.key,
@@ -1717,12 +2333,13 @@ async function runSerialWorkflowTurn(
         role: current.role,
         responseLength: response === SKIP_RESPONSE ? undefined : response.length,
       });
-      activeTurn = undefined;
+      if (activeTurn === current) activeTurn = undefined;
     },
   });
 }
 
 async function handleRoundtableMode(text: string, roles: RoundtableRoles, workflowId: string): Promise<void> {
+  let currentTurn: typeof activeTurn;
   const checkpoint = activeCheckpoint?.workflowId === workflowId ? activeCheckpoint : undefined;
   const initialHistory = checkpoint?.contributions
     .filter((item) => item.turnKey.startsWith('roundtable:'))
@@ -1747,13 +2364,14 @@ async function handleRoundtableMode(text: string, roles: RoundtableRoles, workfl
     cancelWorkflow: abortWorkflow,
     initialHistory,
     onTurnStart: async (turn) => {
-      activeTurn = { key: turn.key, provider: turn.participant, round: turn.round };
+      currentTurn = { key: turn.key, provider: turn.participant, round: turn.round };
+      activeTurn = currentTurn;
     },
     onAttempt: async (participant, requestId, attempt) => {
-      if (!activeTurn || activeTurn.provider !== participant) return;
-      await checkpointTurnAttempt(activeTurn.key, participant, requestId, attempt);
+      await checkpointTurnAttempt(workflowId, currentTurn, participant, requestId, attempt);
     },
     onTurnComplete: async (turn, response) => {
+      checkAborted(workflowId);
       await checkpointContribution(
         turn.key,
         turn.participant,
@@ -1761,7 +2379,7 @@ async function handleRoundtableMode(text: string, roles: RoundtableRoles, workfl
         response === '(no response — skipped)' ? 'unavailable' : 'complete',
         { round: turn.round },
       );
-      activeTurn = undefined;
+      if (activeTurn === currentTurn) activeTurn = undefined;
     },
   });
 }
@@ -1854,7 +2472,7 @@ async function requestStepRecovery(
   error: unknown,
   workflowId: string,
   failedRequestId: string,
-  options: { failureAlreadyRecorded?: boolean } = {},
+  options: { failureAlreadyRecorded?: boolean; manualOnly?: boolean } = {},
 ): Promise<'retry' | 'skip' | 'cancel'> {
   checkAborted(workflowId);
   if (!activeSessionId || !activeClientId) throw new DOMException('Workflow cancelled', 'AbortError');
@@ -1863,8 +2481,11 @@ async function requestStepRecovery(
   const attempt = checkpoint?.current?.requestId === failedRequestId ? checkpoint.current.attempt : 1;
   if (requestError && checkpoint?.current && !options.failureAlreadyRecorded) {
     await checkpointFailure(checkpoint.current.turnKey, requestError, attempt);
+    checkAborted(workflowId);
   }
-  const failureKind = classifyProviderFailure(errorMessage(error));
+  const recorded = options.failureAlreadyRecorded && checkpoint?.current?.requestId === failedRequestId
+    ? checkpoint.failures[checkpoint.failures.length - 1] : undefined;
+  const failureKind = recorded?.kind ?? classifyProviderFailure(errorMessage(error));
   const failureCode = decodeError(errorMessage(error))?.key ?? 'unstructured_provider_error';
   const submission = requestError?.submission ?? 'uncertain';
   await sendWorkflowDiagnostic({
@@ -1875,7 +2496,8 @@ async function requestStepRecovery(
     failureKind,
     failureCode,
   });
-  const automatic = chooseAutonomousRecoveryAction({
+  checkAborted(workflowId);
+  const automatic = options.manualOnly ? 'manual' : chooseAutonomousRecoveryAction({
     settings: checkpoint?.recovery ?? DEFAULT_AUTONOMOUS_RECOVERY,
     failureKind,
     reason: errorMessage(error),
@@ -1978,14 +2600,16 @@ async function adoptSidePanelClient(target?: { clientId?: string; sessionId?: st
     }
     if (activeWorkflowId === workflowId
       && activeSessionId === sessionId
-      && activeClientId === targetClientId) {
+      && activeClientId === targetClientId
+      && workflowLifecycle.current(workflowId)?.clientId === targetClientId) {
       await sendWorkflowStatus(
         statusSnapshot ?? { key: 'workflow.starting' },
         workflowId,
         sessionId,
         targetClientId,
       );
-      if (roleSnapshot && activeWorkflowId === workflowId && activeSessionId === sessionId) {
+      if (roleSnapshot && activeWorkflowId === workflowId && activeSessionId === sessionId
+        && workflowLifecycle.current(workflowId)?.clientId === targetClientId) {
         await sendRoleAssignment(
           roleSnapshot.provider,
           roleSnapshot.labelKey,
@@ -2047,6 +2671,8 @@ async function sendSystemError(message: string, workflowId = activeWorkflowId): 
 async function handleHackMDPublish(payload: { token: string; title: string; content: string }) {
   const response = await fetch('https://api.hackmd.io/v1/notes', {
     method: 'POST',
+    signal: AbortSignal.timeout(20_000),
+    redirect: 'error',
     headers: { Authorization: `Bearer ${payload.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       title: payload.title,
@@ -2057,10 +2683,9 @@ async function handleHackMDPublish(payload: { token: string; title: string; cont
     }),
   });
   if (!response.ok) throw new Error(encodeError('error.hackmd_failed', { status: response.status, detail: await response.text().catch(() => response.statusText) }));
-  const data = (await response.json()) as { id?: string; publishLink?: string };
-  const publishLink = data.publishLink || (data.id ? `https://hackmd.io/@/${data.id}/publish` : '');
-  if (!publishLink) throw new Error(encodeError('error.hackmd_no_link'));
-  return { publishLink, editLink: data.id ? `https://hackmd.io/${data.id}` : '' };
+  const links = hackMDPublishLinks(await response.json());
+  if (links) return links;
+  throw new Error(encodeError('error.hackmd_no_link'));
 }
 
 function enqueueMetaHostAccess<T>(operation: () => Promise<T>): Promise<T> {
@@ -2093,7 +2718,7 @@ function reconcileMetaHostAccess(): Promise<void> {
     }
     await providerSelectionReady;
     const permitted = await chrome.permissions.contains({ origins: [...META_ORIGINS] });
-    if (permitted || standbyProvider === 'meta') return;
+    if (permitted || standbyProvider === 'meta' || activeWorkflowId) return;
     await commitStandbyProvider('meta');
   });
 }
@@ -2108,6 +2733,9 @@ function commitStandbyProvider(next: AIProvider): Promise<{ ok: true; standbyPro
   return workflowStartGate.run(async () => {
     await providerSelectionReady;
     if (activeWorkflowId) throw new Error(encodeError('error.provider_change_busy'));
+    if (next !== 'meta' && !await chrome.permissions.contains({ origins: [...META_ORIGINS] })) {
+      throw new Error(encodeError('settings.meta_permission_denied'));
+    }
     const stored = await chrome.storage.local.get('freeTargets');
     const freeTargets = swapFreeTargets(stored.freeTargets, next, standbyProvider);
     await chrome.storage.local.set({ standbyProvider: next, freeTargets });

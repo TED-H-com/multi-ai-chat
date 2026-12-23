@@ -5,12 +5,12 @@ import {
   GROK_INPUT_SELECTORS,
   GROK_REQUIRE_MATCHING_USER_MESSAGE_FOR_GENERATION_SIGNALS,
   GROK_REQUIRE_SAME_COMPOSER_FOR_CLEAR_CONFIRMATION,
+  grokComposerMatches,
   isGrokComposerInput,
   isGrokGenerationActive,
   isGrokStopControl,
   isGrokSendControl,
   grokSessionReady,
-  updateGrokTextControl,
   isGrokAssistantResponseCandidate,
 } from '../src/content/grokDom.ts';
 import { firstAcceptedCandidate } from '../src/content/elementSelection.ts';
@@ -60,6 +60,18 @@ function fakeInput(options: Partial<FakeInput> = {}): FakeInput {
   return Object.assign(input, options);
 }
 
+test('Grok compares native values exactly except for line endings', () => {
+  for (const tagName of ['INPUT', 'TEXTAREA']) {
+    const input = { tagName, value: 'a  b', textContent: 'default' } as unknown as Element;
+    assert.equal(grokComposerMatches(input, 'default'), false);
+    assert.equal(grokComposerMatches(input, 'a b'), false);
+    assert.equal(grokComposerMatches(input, ' a  b'), false);
+  }
+  const textarea = { tagName: 'TEXTAREA', value: 'a\nb\nc' } as unknown as Element;
+  assert.equal(grokComposerMatches(textarea, 'a\r\nb\rc'), true);
+  assert.equal(grokComposerMatches(textarea, 'a b c'), false);
+});
+
 test('Grok input lookup accepts the live Ask Grok textarea and skips hidden editors', () => {
   const hiddenEditor = fakeInput({ inChatInput: true, visible: false });
   const liveTextarea = fakeInput({ ariaLabel: 'Ask Grok anything' });
@@ -108,21 +120,6 @@ test('an empty replacement composer does not confirm a Grok Retry send', () => {
     GROK_REQUIRE_SAME_COMPOSER_FOR_CLEAR_CONFIRMATION,
     false,
   ), false);
-});
-
-test('native Grok textarea injection sets value and dispatches input', () => {
-  const textarea = { value: '' };
-  const events: string[] = [];
-
-  updateGrokTextControl(
-    textarea,
-    'retry prompt',
-    (value) => { textarea.value = value; },
-    (value) => { events.push(`input:${value}`); },
-  );
-
-  assert.equal(textarea.value, 'retry prompt');
-  assert.deepEqual(events, ['input:retry prompt']);
 });
 
 test('hidden stop controls and historical Thinking text do not keep Grok active', () => {
