@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · **한국어**
 
-[Chrome 웹 스토어에서 설치](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [공식 웹사이트](https://ted-h-com.github.io/multi-ai-chat/?lang=ko) · [v0.4.1 릴리스](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.4.1) · [데스크톱 버전](https://ted-h-com.github.io/multi-ai-chat-desktop/)
+[Chrome 웹 스토어에서 설치](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [공식 웹사이트](https://ted-h-com.github.io/multi-ai-chat/?lang=ko) · [v0.5.0 릴리스](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [데스크톱 버전](https://ted-h-com.github.io/multi-ai-chat-desktop/)
 
 한 번 질문하고 네 개의 AI를 함께 활용하세요. Multi-AI Chat은 로그인된 **ChatGPT, Claude, Gemini, Grok** 탭을 조율하는 가벼운 Chrome Side Panel입니다. 이미 이용 권한이 있는 provider 페이지를 그대로 사용하므로 모델 API 키나 별도의 채팅 backend가 필요하지 않습니다.
 
-**최신 릴리스: v0.4.1** · Chrome 114+ · Manifest V3 · 5개 인터페이스 언어 · MIT
+**최신 릴리스: v0.5.0** · Chrome 114+ · Manifest V3 · 5개 인터페이스 언어 · MIT
 
-**v0.4.1에는 기본적으로 꺼져 있는 실험적 Meta AI 대기 옵션이 있습니다.** 기본적으로 기존 네 제공자가 활성화됩니다. **설정 → 대기 AI**에서 기존 제공자 하나를 선택하면 Meta AI가 대신 활성화되며, 항상 네 제공자만 활성화됩니다. Meta를 활성화하면 meta.ai 접근을 요청하고, 거부하면 Meta는 대기 상태로 유지됩니다. 전송 대상과 역할이 조정되고 재시작 후에도 선택이 유지됩니다. 기존 탭과 로그인은 삭제하지 않습니다. 게스트 이용은 Meta 사이트와 지역에 따라 달라지며 비활성 입력란은 준비 완료로 표시하지 않습니다.
+**v0.5.0에는 기본적으로 꺼져 있는 실험적 Meta AI 대기 옵션이 있습니다.** 기본적으로 기존 네 제공자가 활성화됩니다. **설정 → 대기 AI**에서 기존 제공자 하나를 선택하면 Meta AI가 대신 활성화되며, 항상 네 제공자만 활성화됩니다. Meta를 활성화하면 meta.ai 접근을 요청하고, 거부하면 Meta는 대기 상태로 유지됩니다. 전송 대상과 역할이 조정되고 재시작 후에도 선택이 유지됩니다. 기존 탭과 로그인은 삭제하지 않습니다. 게스트 이용은 Meta 사이트와 지역에 따라 달라지며 비활성 입력란은 준비 완료로 표시하지 않습니다.
 
 > Multi-AI Chat은 제3자 웹 UI를 자동으로 조작합니다. Provider의 화면 변경으로 페이지 selector가 일시적으로 작동하지 않을 수 있으며 자동화 사용에는 각 서비스 약관이 적용될 수 있습니다. 사용 권한이 있는 계정과 콘텐츠만 이용하세요.
 
 ![Chrome에서 여러 provider workflow를 실행하는 Multi-AI Chat](./store/screenshot-1280x800.png)
 
-## 소스 빌드 · 출시 전
+## v0.5.0 사용 방법
 
 ### 초안을 유지한 채 다시 연결하기
 
@@ -27,17 +27,17 @@
 
 - 저장한 대화로 돌아가려면 ‘이 대화 다시 열기’를 선택하세요. 연결된 탭이 다른 페이지로 이동하므로 초안을 먼저 저장하세요. 전환에 실패하면 전송 전에 다시 시도하세요.
 - 로컬 저장에 실패하면 다시 시도하거나 닫기 전에 내보내세요. 공간이 부족해도 이전 대화를 선택할 때 최신 기록이 사라지지 않습니다.
-- 중단된 답변은 화면에 남지만 후속 질문에 포함되지 않습니다. 같은 요청의 최종 답변이 복구되면 한 번만 대체합니다.
+- ‘중지’를 누르거나 워커가 중단되면 그때까지 받은 답변이 화면에 남고 후속 질문에서는 제외됩니다. 같은 요청의 최종 답변이 복구되면 한 번만 대체합니다. 단계 복구를 시작하면 실패한 요청의 부분 답변은 삭제됩니다.
 - Meta AI에는 사이트 액세스 권한이 필요합니다. HackMD 게시 요청은 20초 후 중단되며 리디렉션을 거부하고 노트 링크를 확인합니다.
 
 ### 로컬 Chromium 테스트 실행
 
-Node.js 22.18 이상과 OpenSSL을 설치하고 프로젝트 폴더에서 실행하세요. 브라우저가 로컬 모의 서비스 4개와 두 차례 스트리밍 대화를 진행하고 초안 보존과 저장된 대화 다시 불러오기를 확인합니다.
+Node.js 22.18 이상을 사용하세요. 게시 테스트에는 POSIX 호환 셸과 Bash, jq가 필요하며 패키징에는 Python 3가 필요합니다. Linux에서 Chromium 스모크 테스트를 하려면 OpenSSL을 설치한 뒤 프로젝트 루트에서 아래 명령을 실행하세요. 로컬 모의 사이트 4개에서 두 차례 답변을 스트리밍하고 초안 보존과 저장한 대화 다시 불러오기를 확인합니다.
 
 ```sh
 npm ci
 npm run verify
-npx playwright install chromium
+npx playwright install --with-deps chromium
 npm run test:browser
 npm run benchmark
 ```
@@ -55,11 +55,12 @@ Node.js 24.22.1에서 로컬 처리 시간을 비교했습니다. 준비 실행 
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
 
-## v0.4.1 변경 사항
+## v0.5.0 변경 사항
 
-- 새 대화에서도 모드와 역할을 유지하고 Coding／원탁 토론의 응답 전달, 복구 및 전체 코드 추출을 수정했습니다.
-- 제공자 입력과 응답 감지를 개선하여 초안과 이미 전송한 요청을 보호합니다. 발신자 검증, 저장 처리 최적화 및 빌드 의존성 보안 업데이트도 포함됩니다.
-- 전체 실행 기록은 5개 언어와 키보드 조작을 지원하며, 격리된 브라우저 fixture로 배포 파일을 검증합니다. 이번 빌드의 로그인한 Coding／원탁 토론은 아직 실환경 검증하지 않았습니다. Meta는 실험 기능으로 기본적으로 꺼져 있습니다. [릴리스 노트](./store/RELEASE-v0.4.1.md).
+- **연결.** 기존 초안을 남겨 두고 새 탭을 열 수 있습니다. 대화 전환에 실패하면 다시 시도할 수 있고 예전 ChatGPT 링크도 열 수 있습니다.
+- **전송.** Grok과 Gemini는 기본 편집기에 입력된 내용을 확인합니다. 확장 프로그램은 초안을 보호하고 전송 여부가 불확실할 때 자동으로 다시 보내지 않습니다.
+- **대화 기록.** 저장에 실패하면 다시 시도하거나 대화를 내보낼 수 있습니다. 이전 대화의 인용 범위를 제한하고 최근 답변부터 확인합니다.
+- **검증.** Chromium에서 로컬 모의 사이트를 이용해 두 차례 대화를 테스트합니다. 실제 계정으로 로그인한 환경은 검증하지 않았습니다. 실험 기능인 Meta AI는 기본적으로 꺼져 있습니다. [릴리스 노트](./store/RELEASE-v0.5.0.md)
 
 ## 버전 선택
 
@@ -89,7 +90,15 @@ Node.js 24.22.1에서 로컬 처리 시간을 비교했습니다. 준비 실행 
 | **Coding** | 명세, 검토, 구현, 테스트, 수정, 인수를 8단계로 수행 |
 | **원탁 토론** | 5라운드 × 4 AI = 20번 발언 |
 
-원탁 토론에서 한 차례 발언이 실패하면 수동 복구로 건너뛰거나 취소할 수 있습니다. 재시도 가능 여부는 전송 상태에 따라 달라집니다. 전송되지 않은 것이 확인된 경우에만 새 ID로 다시 시도합니다.
+원탁 토론에서 이번 발언을 건너뛰거나 취소할 수 있습니다. 다시 시도할 때는 새 요청 ID를 사용합니다. 이미 전송했거나 전송 여부가 불확실하면 다시 시도 버튼이 비활성화됩니다. 수동 복구 시 4분 안에 선택하세요.
+
+다섯 AI 모두 활성화된 전송 버튼이 필요합니다. 확장 프로그램은 버튼을 한 번 누르고 전송 여부를 확인합니다. 대신 Enter 키를 누르지 않습니다.
+
+화면 언어와 답변 언어는 별개입니다. 명시한 언어나 번역 요청을 우선하고, 그다음에는 이 대화에서 아직 유효한 언어 설정을 따르도록 지시합니다. 둘 다 없으면 질문에 쓴 언어를 사용합니다. 인용문과 이전 AI 답변은 참고 자료입니다. 이전 대화에서 오래된 메시지는 빠지거나 긴 글은 줄어들 수 있습니다.
+
+Grok은 페이지에 질문과 일치하는 새 사용자 메시지가 나타나야 전송을 확인합니다. 확인되지 않아도 이미 전달됐을 수 있으니 다시 묻기 전에 Grok 대화를 확인하세요. 전송 여부가 불확실하면 자동으로 다시 보내지 않으며, 다른 초안을 덮어쓰거나 사용량 제한을 우회하지 않습니다.
+
+Gemini에서는 편집기의 기본 입력 기능을 사용합니다. 줄바꿈과 공백을 포함한 전체 내용을 확인한 뒤 전송 버튼을 한 번 누릅니다. 다른 초안이 있거나 입력이 되돌아가거나 전송 버튼이 비활성화되거나 전송 여부가 불확실하면 멈춥니다. 편집기의 DOM을 직접 수정하거나 전송 여부가 불분명한 메시지를 다시 보내지 않습니다.
 
 ## 설치
 
@@ -103,28 +112,28 @@ Chrome 웹 스토어 등록 버전은 **v0.3.0**(2026-09-23 업데이트)이며 
 
 GitHub Release ZIP은 수동 설치용 대안이며 unpacked extension으로 바로 불러올 수 있어 소스 build가 필요하지 않습니다.
 
-> v0.4.1은 GitHub에 공개되었습니다. 아래 ZIP과 checksum이 공식 릴리스 파일입니다. Chrome 웹 스토어 공개는 별도의 제출 및 심사 절차를 따릅니다.
+> 수동 설치에는 GitHub의 v0.5.0 ZIP 파일을 사용하세요. Chrome 웹 스토어에는 아직 제출되지 않았습니다.
 
-1. [`multi-ai-chat-store-v0.4.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip)과 [checksum 파일](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip.sha256)을 다운로드합니다.
-2. 압축 파일을 검증합니다. 올바른 SHA-256은 `4255487cbcdd08c9028ddf3079bc5851b951ed124e10b695d8981144e5606edc`입니다.
+1. [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip)과 [checksum 파일](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)을 다운로드합니다.
+2. 압축 파일을 검증합니다. 올바른 SHA-256은 `__SHA256_V050__`입니다.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.4.1.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.4.1.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
    ```
 
 3. ZIP을 계속 사용할 폴더에 풉니다. 그 폴더의 루트에 `manifest.json`이 있습니다.
 4. `chrome://extensions`를 열고 **개발자 모드**를 켠 다음 **압축해제된 확장 프로그램을 로드합니다**를 선택해 방금 압축을 푼 폴더를 지정합니다.
-5. **Multi-AI Chat**을 고정하고 아이콘으로 Side Panel을 엽니다. 이어서 각 provider를 한 번씩 열고 로그인하세요. Composer가 감지되면 provider가 '**준비됨**'으로 표시됩니다.
+5. **Multi-AI Chat**를 고정하고 측면 패널과 각 AI 페이지를 여세요. 필요하면 로그인하세요. ‘준비됨’은 페이지 상태를 기준으로 표시됩니다. Grok은 답변 생성 제어 버튼만 보여도, Meta AI는 게스트 입력란을 사용할 수 있어도 준비됨으로 표시될 수 있습니다. 전송 시 로그인이 필요할 수 있습니다.
 
-업데이트할 때는 새 릴리스를 별도의 고정 폴더에 풀고 불러오는 폴더를 새 위치로 바꾸세요. 새 버전이 정상 동작하는지 확인한 뒤 이전 폴더를 제거하면 됩니다.
+업데이트 전에 중요한 대화를 먼저 내보내세요. 기존과 같은 폴더의 내용을 새 파일로 교체하고 `chrome://extensions`에서 기존 항목의 ‘새로고침’을 누르세요. 매니페스트에 고정 키가 없어 다른 폴더에서 로드하면 확장 프로그램 ID가 달라져 대화 기록, 설정, HackMD 토큰이 이전되지 않습니다. 기존 항목을 제거하면 저장된 데이터도 삭제됩니다.
 
 ### 소스에서 build
 
-필요 환경: Chrome 114+, Node.js 22.18+, npm, Git.
+Chrome 114 이상, Node.js 22.18 이상, npm, Git을 준비하세요. 게시 테스트에는 POSIX 호환 셸과 Bash, jq가 필요하며 패키징에는 Python 3가 필요합니다.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git
@@ -159,9 +168,14 @@ npm run verify
 | `scripting` | Provider 탭이 확장 프로그램을 다시 로드하기 전에 열려 있었거나 content script가 제거된 경우, 패키지에 포함된 script만 다시 주입합니다. 원격 코드는 실행하지 않습니다 |
 | `storage` | 인터페이스 설정, 최대 30개의 로컬 대화, 선택적 HackMD Token을 기기에 저장합니다 |
 | Provider hosts | `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, `grok.com`에서 prompt를 입력·전송하고 화면의 응답을 읽어 선택한 workflow를 실행합니다 |
+| `meta.ai`, `www.meta.ai` | 실험 기능인 Meta AI를 활성화할 때만 요청하는 선택 권한 |
 | `api.hackmd.io` | 사용자가 명시적으로 **게시**를 선택했을 때만 본인 Token으로 guest-readable 노트를 만들기 위해 연결합니다 |
 
-Prompt는 선택한 provider 페이지로 직접 전송됩니다. **Multi-AI Chat 서버, 분석, 추적, 광고, telemetry, 모델 API credential이 없습니다**. 선택적 HackMD Token은 trusted extension context에서만 접근할 수 있어 provider content script가 읽지 못합니다. 로컬 데이터는 직접 지우거나 확장 프로그램을 제거할 때까지 Chrome에 남으며, 확장 프로그램을 제거하면 local storage도 삭제됩니다. 직접 전송한 콘텐츠에는 각 provider와 HackMD의 개인정보 처리방침이 계속 적용됩니다.
+질문은 각 AI 페이지로 직접 전송됩니다. **Multi-AI Chat 서버, 분석, 추적, 광고, 원격 측정 기능이 없으며 모델 API 키도 필요 없습니다**. 선택 사항인 HackMD 토큰은 확장 프로그램의 신뢰할 수 있는 실행 환경에서만 읽을 수 있습니다. 각 AI 서비스와 HackMD의 개인정보 처리방침이 적용됩니다.
+
+추가 질문에는 이전에 작성한 메시지가 포함될 수 있습니다. 전송 대상을 바꾸거나 AI 탭을 새로 열면 다음 질문과 함께 다른 AI의 답변도 새 대상에게 전달될 수 있습니다. 이전 대화는 최대 16개 메시지, 메시지당 2,500자, 총 12,000자까지 포함됩니다. 워크플로에서도 한 AI의 답변을 다른 AI에 전달할 수 있습니다. 민감한 주제라면 전송 대상을 바꾸기 전에 ‘새 대화’를 시작하세요.
+
+‘새 대화’를 시작해도 이전 대화는 기록에 남습니다. 지우려면 대화를 선택하고 ‘삭제’를 누르세요. 기기에 최대 30개 대화를 저장합니다. 저장 기준인 7,500,000바이트를 넘으면 오래된 대화부터 자동으로 삭제합니다. 최신 대화 하나만으로 기준을 넘으면 그 대화에서 가장 오래된 메시지부터 줄입니다.
 
 전체 [개인정보 처리방침](./store/PRIVACY.md)을 확인하세요.
 

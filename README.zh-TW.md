@@ -2,19 +2,19 @@
 
 [English](./README.md) · **繁體中文** · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [한국어](./README.ko.md)
 
-[從 Chrome 線上應用程式商店安裝](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [官方網站](https://ted-h-com.github.io/multi-ai-chat/?lang=zh-TW) · [v0.4.1 Release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.4.1) · [桌面版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=zh-TW)
+[從 Chrome 線上應用程式商店安裝](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [官方網站](https://ted-h-com.github.io/multi-ai-chat/?lang=zh-TW) · [v0.5.0 Release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [桌面版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=zh-TW)
 
 只問一次，讓四個 AI 一起工作。Multi-AI Chat 是輕量的 Chrome Side Panel，能協調你已登入的 **ChatGPT、Claude、Gemini、Grok** 分頁。它直接使用你原本就能存取的 provider 網頁，不需要模型 API Key，也沒有額外的對話後端。
 
-**目前正式版本：v0.4.1** · Chrome 114+ · Manifest V3 · 五種介面語言 · MIT
+**目前正式版本：v0.5.0** · Chrome 114+ · Manifest V3 · 五種介面語言 · MIT
 
-**v0.4.1 包含實驗性 Meta AI 備用提供者，預設關閉。** 預設仍啟用原本四家。在「**設定 → 備用 AI**」選擇其中一家，即可讓 Meta AI 接替；同時固定啟用四家。啟用 Meta 時會要求 meta.ai 的存取權限，若拒絕則 Meta 維持備用。自由分送目標與工作流角色會同步調整，重開後保留選擇，既有分頁與登入不會被刪除。Meta 訪客使用取決於當下網站／區域，停用或 inert 的輸入框不會被判定為就緒。
+**v0.5.0 包含實驗性 Meta AI 備用提供者，預設關閉。** 預設仍啟用原本四家。在「**設定 → 備用 AI**」選擇其中一家，即可讓 Meta AI 接替；同時固定啟用四家。啟用 Meta 時會要求 meta.ai 的存取權限，若拒絕則 Meta 維持備用。自由分送目標與工作流角色會同步調整，重開後保留選擇，既有分頁與登入不會被刪除。Meta 訪客使用取決於當下網站／區域，停用或 inert 的輸入框不會被判定為就緒。
 
 > Multi-AI Chat 會自動操作第三方網頁介面。Provider 改版可能暫時使頁面 selector 失效，自動化也可能受各服務條款約束。請只使用你有權使用的帳號與內容。
 
 ![Multi-AI Chat 在 Chrome 中執行多 provider workflow](./store/screenshot-1280x800.png)
 
-## 原始碼版本 · 尚未發布
+## v0.5.0 使用指南
 
 ### 分頁卡住時，保留草稿再重新連線
 
@@ -27,17 +27,17 @@
 
 - 若要回到已儲存的討論，請選「重新開啟此對話」。這會切換已連結分頁的網址，請先保存那些分頁的草稿。切換失敗時，請先重試再送出。
 - 本機儲存失敗時，可重試或在關閉前匯出。即使空間不足，選取舊對話也不會擠掉較新的紀錄。
-- 中斷的回答會留在畫面上，後續提問不會引用。恢復後，同一筆請求的完整回答可取代片段一次。
+- 按下「停止」或背景程式中斷時，已收到的部分回答會留在畫面上，追問時不會引用。復原後，同一筆請求的完整回答可取代片段一次。進入步驟復原時，面板會移除失敗請求的回答片段。
 - Meta AI 需要網站存取權。發布至 HackMD 時，請求超過 20 秒就會中止，並會拒絕重新導向、檢查筆記連結。
 
 ### 執行本機 Chromium 測試
 
-請先安裝 Node.js 22.18 以上版本與 OpenSSL，再於原始碼目錄執行下列指令。瀏覽器會透過四個本機模擬服務完成兩輪串流，檢查原分頁草稿並重新載入已儲存的對話。
+請使用 Node.js 22.18 以上版本。發布測試需要 POSIX 相容的命令列環境、Bash 和 jq。打包需要 Python 3。在 Linux 執行 Chromium 冒煙測試前，請先安裝 OpenSSL，再從專案根目錄執行以下指令。測試會用四個本機模擬網站進行兩輪串流對話，檢查草稿並重新載入已儲存的對話。
 
 ```sh
 npm ci
 npm run verify
-npx playwright install chromium
+npx playwright install --with-deps chromium
 npm run test:browser
 npm run benchmark
 ```
@@ -55,12 +55,12 @@ npm run benchmark
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
 
-## v0.4.1 更新
+## v0.5.0 更新
 
-- **工作流接棒。** 新對話保留模式與角色。Coding／道理辯證會辨識缺少文字的回覆，復原時保留已送出的證據，並完整傳遞程式碼與參考內容。
-- **網站相容性。** 改善 ChatGPT／Claude 回覆擷取、Gemini 送出確認、Grok 原生輸入與 Meta 程式碼展開，同時保護草稿並避免不確定的重送。
-- **安全與效能。** 限制側邊欄指令來源、避免記錄原始錯誤物件、減少對話與儲存處理負擔，並更新有漏洞的建置依賴。
-- **介面與驗證。** 完整紀錄支援五種語言與鍵盤操作，使用隔離瀏覽器測試正式 bundle。此版登入後 Coding／道理辯證仍未完成實測；Meta 維持實驗性且預設關閉。詳見[發布說明](./store/RELEASE-v0.4.1.md)。
+- **連線。** 開啟新分頁可保留原分頁的草稿。切換對話失敗時可以重試，也能重新開啟舊版 ChatGPT 連結。
+- **傳送。** Grok 和 Gemini 會檢查原生編輯器的輸入內容。擴充功能會保護草稿，無法確認是否送出時不會自動重送。
+- **對話記錄。** 儲存失敗時可重試或匯出對話。面板會限制引用的對話內容，並優先檢查最近的回答。
+- **驗證。** Chromium 透過本機模擬網站測試兩輪對話，尚未以登入的帳號實測。Meta AI 仍為實驗性功能，預設關閉。[版本說明](./store/RELEASE-v0.5.0.md)
 
 ## 選擇適合的版本
 
@@ -90,7 +90,15 @@ npm run benchmark
 | **Coding** | 八步完成規格、review、實作、測試、修正與驗收 |
 | **道理辯證** | 五輪 × 四家 AI = 二十次發言 |
 
-道理辯證某一棒失敗時，手動恢復可選擇略過或取消。能否重試取決於訊息是否已送出。 只有確認尚未送出，才能以新的請求 ID 重試。
+道理辯證可略過這一棒或取消流程。重試會使用新的請求 ID。已送出或無法確認是否送出時，重試按鈕會停用。手動復原時，請在 4 分鐘內做出選擇。
+
+五家 AI 都需要可用的傳送按鈕。擴充功能只按一次，再確認是否送出。找不到按鈕時不會改按 Enter。
+
+介面語言不決定回答語言。系統會優先要求 AI 遵照你指定的語言或翻譯目標，其次採用這段對話中仍適用的偏好，最後才依照提問的語言。引文和先前的 AI 回答僅供參考。引用對話時可能省略較舊的訊息或截短長文。
+
+Grok 頁面必須出現內容相符的新使用者訊息，才能確認送出。無法確認時，Grok 可能已收到訊息。再次提問前，請先查看網頁上的對話。擴充功能不會自動重送結果不明的訊息、覆寫其他草稿或規避用量限制。
+
+Gemini 使用編輯器原生的文字插入功能，確認包含換行與空白的完整內容後，只按一次傳送。遇到其他草稿、編輯器還原輸入內容、傳送按鈕停用或無法確認是否送出時，就會停止這次嘗試。擴充功能不會直接改寫編輯器的 DOM，也不會重送結果不明的訊息。
 
 ## 安裝
 
@@ -104,28 +112,28 @@ Chrome 線上應用程式商店上架版本是 **v0.3.0**（2026-09-23 更新）
 
 GitHub Release ZIP 是手動安裝的備援方案，可以直接當作 unpacked extension 載入，不必建置原始碼。
 
-> v0.4.1 已在 GitHub 發布，下方 ZIP 與 checksum 是正式發布檔案。Chrome 線上應用程式商店版本依獨立送審與核准流程上架。
+> 手動安裝請使用 GitHub 的 v0.5.0 壓縮檔。這個版本尚待送交 Chrome 線上應用程式商店審查。
 
-1. 下載 [`multi-ai-chat-store-v0.4.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip) 與它的 [checksum 檔](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip.sha256)。
-2. 驗證壓縮檔；正確的 SHA-256 是 `4255487cbcdd08c9028ddf3079bc5851b951ed124e10b695d8981144e5606edc`。
+1. 下載 [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) 與它的 [checksum 檔](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)。
+2. 驗證壓縮檔；正確的 SHA-256 是 `__SHA256_V050__`。
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.4.1.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.4.1.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
    ```
 
 3. 把 ZIP 解壓縮到固定資料夾；該資料夾根目錄中會有 `manifest.json`。
 4. 開啟 `chrome://extensions`、啟用「**開發人員模式**」、選擇「**載入未封裝項目**」，再指定剛才解壓縮的資料夾。
-5. 固定 **Multi-AI Chat**，點圖示開啟 Side Panel，接著把每家 provider 開啟並登入一次。偵測到 composer 後，provider 會顯示「**就緒**」。
+5. 固定 **Multi-AI Chat**，開啟側邊面板，再依序開啟各 AI 網頁。若網站要求登入，請先登入。 「就緒」是根據網頁狀態判斷的。Grok 只要出現生成控制項就可能顯示就緒。Meta AI 的訪客輸入框可用時也能顯示就緒。送出時仍可能需要登入。
 
-更新時，請把新版本解壓縮到另一個固定資料夾，讓「載入未封裝項目」指向新資料夾；確認新版正常後，再移除舊版資料夾。
+更新前，建議先匯出重要對話。請用新版檔案取代原本同一個資料夾內的檔案，再到 `chrome://extensions`，按原有項目的「重新載入」。因為資訊清單沒有固定金鑰，從其他資料夾載入會產生不同的擴充功能 ID，無法沿用對話記錄、設定和 HackMD 權杖。移除舊項目會刪除它的本機資料。
 
 ### 從原始碼建置
 
-需要 Chrome 114+、Node.js 22.18+、npm 與 Git。
+請使用 Chrome 114 以上版本、Node.js 22.18 以上版本、npm 和 Git。發布測試需要 POSIX 相容的命令列環境、Bash 和 jq。打包需要 Python 3。
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git
@@ -160,9 +168,14 @@ npm run verify
 | `scripting` | Provider 分頁早於外掛重載或 content script 被清除時，只重新注入外掛內建的 script；不執行遠端程式碼 |
 | `storage` | 在你的裝置保存介面設定、最多 30 個本機對話與選填的 HackMD Token |
 | Provider hosts | 在 `chatgpt.com`、`chat.openai.com`、`claude.ai`、`gemini.google.com`、`grok.com` 輸入並送出 prompt，再讀取頁面回答以執行你選擇的 workflow |
+| `meta.ai`, `www.meta.ai` | 啟用實驗性 Meta AI 時才會要求的選用權限 |
 | `api.hackmd.io` | 只有你明確選擇「發佈」後才會連線，用你的 Token 建立可供訪客閱讀的筆記 |
 
-Prompt 直接送到你選擇的 provider 頁面。這個專案**沒有 Multi-AI Chat 伺服器、分析、追蹤、廣告、telemetry 或模型 API credential**。選填的 HackMD Token 只允許受信任的 extension context 存取，provider content script 無法讀取。本機資料會留在 Chrome，直到你清除資料或移除外掛；移除外掛會刪除它的 local storage。你主動送出的內容仍適用各 provider 與 HackMD 的隱私政策。
+提示詞直接送到各 AI 網頁。**沒有 Multi-AI Chat 伺服器、分析、追蹤、廣告或遙測，也不需要模型 API 金鑰**。只有受信任的擴充功能環境能讀取選填的 HackMD 權杖。各 AI 服務和 HackMD 的隱私權政策仍適用。
+
+追問時，系統可能會附上你先前的訊息。更換傳送對象或為 AI 開啟新分頁後，下次提問也可能把其他 AI 的回答一併傳給新的對象。最多會引用 16 則訊息，每則最多 2,500 字，合計最多 12,000 字。工作流程也會將一家 AI 的回答交給另一家。討論敏感內容時，請先開啟「新對話」再更換傳送對象。
+
+開啟「新對話」後，上一段對話仍會保留在記錄中。若要移除，請選取該對話並按「刪除」。本機最多保留 30 筆對話。超過 7,500,000 位元組的儲存預算時，擴充功能會自動移除較舊的對話。若最新一筆就超出預算，會從最早的訊息開始刪減。
 
 請閱讀完整的[隱私權政策](./store/PRIVACY.md)。
 

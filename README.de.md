@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · **Deutsch** · [한국어](./README.ko.md)
 
-[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.4.1](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.4.1) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
+[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.5.0](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
 
 Einmal fragen, vier KIs gemeinsam einsetzen. Multi-AI Chat ist ein leichtes Chrome Side Panel, das deine angemeldeten **ChatGPT-, Claude-, Gemini- und Grok-Tabs** koordiniert. Es verwendet die Provider-Seiten, auf die du bereits Zugriff hast, ohne Modell-API-Schlüssel und ohne separaten Chat-Server.
 
-**Aktuelle Version: v0.4.1** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
+**Aktuelle Version: v0.5.0** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
 
 > Multi-AI Chat automatisiert Weboberflächen Dritter. Eine Änderung beim Provider kann Seiten-Selektoren vorübergehend unbrauchbar machen. Automatisierte Nutzung kann außerdem den jeweiligen Nutzungsbedingungen unterliegen. Verwende nur Konten und Inhalte, zu deren Nutzung du berechtigt bist.
 
 ![Multi-AI Chat führt in Chrome einen Workflow mit mehreren Providern aus](./store/screenshot-1280x800.png)
 
-**v0.4.1 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
+**v0.5.0 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
 
-## Quellcode · Noch nicht veröffentlicht
+## So nutzt du v0.5.0
 
 ### Neu verbinden und den Entwurf behalten
 
@@ -27,17 +27,17 @@ Wenn ein Tab nicht reagiert, warte das Ende des Durchlaufs ab oder stoppe ihn vo
 
 - Mit „Chat erneut öffnen“ kehrst du zum gespeicherten Gespräch zurück. Sichere vorher Entwürfe in den verknüpften Tabs, da diese andere Seiten laden. Bei einem Fehler wiederhole den Wechsel vor dem Senden.
 - Schlägt das Speichern fehl, versuche es erneut oder exportiere den Chat vor dem Schließen. Die Auswahl eines alten Chats verdrängt bei Platzmangel keine neueren Gespräche.
-- Abgebrochene Antworten bleiben sichtbar und werden bei Folgefragen ausgelassen. Die vollständige Antwort derselben Anfrage kann das Fragment einmal ersetzen.
+- Nach „Stopp“ oder einer Unterbrechung des Workers bleibt die Teilantwort sichtbar. Sie wird bei Rückfragen ausgelassen. Eine wiederhergestellte vollständige Antwort kann sie einmal ersetzen. Bei der Wiederherstellung eines fehlgeschlagenen Schritts entfernt das Panel dessen Teilantwort.
 - Meta AI benötigt Websitezugriff. Beim Veröffentlichen auf HackMD gilt ein Zeitlimit von 20 Sekunden. Die Erweiterung lehnt Weiterleitungen ab und prüft den Link zur Notiz.
 
 ### Chromium lokal testen
 
-Führe die Befehle mit Node.js ab 22.18 und OpenSSL im Projektverzeichnis aus. Der Browser testet zwei Streaming-Runden mit vier lokalen Testseiten, den Entwurf und das Neuladen des Chats.
+Verwende Node.js ab 22.18. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. Installiere für den Chromium-Test unter Linux OpenSSL und führe die Befehle im Projektverzeichnis aus. Der Test prüft zwei Streaming-Runden mit vier lokalen Testseiten, den Entwurf und das Neuladen des Chats.
 
 ```sh
 npm ci
 npm run verify
-npx playwright install chromium
+npx playwright install --with-deps chromium
 npm run test:browser
 npm run benchmark
 ```
@@ -55,11 +55,12 @@ Der Worker prüft die Herkunft der Tabs und führt Verbindungswechsel nacheinand
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
 
-## Änderungen in v0.4.1
+## Änderungen in v0.5.0
 
-- Neue Chats behalten Modus und Rollen. Übergaben, Wiederherstellung und vollständige Code-Ausgabe in Coding und Rundtisch wurden korrigiert.
-- Verbesserte Eingabe- und Antworterkennung schützt Entwürfe und bereits gesendete Anfragen. Senderprüfung, effizientere Speicherung und Sicherheitsupdates für Build-Abhängigkeiten sind enthalten.
-- Das vollständige Ablaufprotokoll unterstützt fünf Sprachen und Tastaturbedienung. Produktionsdateien werden in isolierten Browser-Fixtures geprüft. Angemeldete Coding-/Rundtisch-Workflows wurden mit diesem Build noch nicht live geprüft; Meta bleibt experimentell und standardmäßig aus. [Versionshinweise](./store/RELEASE-v0.4.1.md).
+- **Verbindungen.** Öffne einen neuen Tab und behalte den Entwurf im bisherigen Tab. Wiederhole einen fehlgeschlagenen Chatwechsel oder öffne alte ChatGPT-Links.
+- **Versand.** Grok und Gemini prüfen die Eingabe im nativen Editor. Die Erweiterung schützt Entwürfe und sendet bei unklarem Ergebnis nicht automatisch erneut.
+- **Verlauf.** Versuche bei einem Speicherfehler erneut zu speichern oder exportiere den Chat. Das Panel begrenzt Auszüge und durchsucht die neuesten Antworten zuerst.
+- **Tests.** Chromium prüft zwei Runden mit lokalen Testseiten. Live-Tests mit angemeldeten Konten stehen aus. Meta AI bleibt experimentell und standardmäßig deaktiviert. [Versionshinweise](./store/RELEASE-v0.5.0.md)
 
 ## Die passende Version wählen
 
@@ -89,7 +90,15 @@ Beide Versionen verwenden die Web-Sitzungen der Provider und benötigen keine Mo
 | **Coding** | Acht Schritte für Spezifikation, Review, Umsetzung, Tests, Überarbeitung und Abnahme |
 | **Rundtisch** | Fünf Runden × vier KIs = zwanzig Beiträge |
 
-Bei einem Fehler am Rundtisch kannst du den Beitrag manuell überspringen oder abbrechen. Ob du es erneut versuchen kannst, hängt vom Sendestatus ab. Eine neue ID gibt es nur dann für den nächsten Versuch, wenn die Anfrage nachweislich ungesendet ist.
+Am Rundtisch kannst du einen Beitrag überspringen oder abbrechen. Jeder neue Versuch erhält eine eigene Anfrage-ID. Bei erfolgreichem oder unklarem Versand ist „Erneut versuchen“ deaktiviert. Bei manueller Wiederherstellung hast du vier Minuten Zeit für die Entscheidung.
+
+Bei allen fünf Anbietern muss die Sendetaste auf der Seite aktiv sein. Die Erweiterung klickt einmal und prüft die Bestätigung. Sie weicht nie auf die Eingabetaste (Enter) aus.
+
+Die Sprache der Oberfläche bestimmt die Antwortsprache nicht. Vorrang haben ausdrückliche Sprach- oder Übersetzungswünsche, dann noch gültige Vorgaben aus diesem Chat und zuletzt die Sprache deiner Aufgabe. Zitate und frühere KI-Antworten dienen als Quellen. Im Auszug können ältere Nachrichten fehlen und lange Texte gekürzt sein.
+
+Bei Grok bestätigt erst eine neue, zum Prompt passende Nutzernachricht den Versand. Auch ohne Bestätigung kann die Nachricht angekommen sein. Prüfe vor einer erneuten Frage den Chat bei Grok. Die Erweiterung wiederholt Anfragen mit unklarem Sendestatus nicht automatisch, überschreibt keine anderen Entwürfe und umgeht keine Nutzungslimits.
+
+Bei Gemini fügt die Erweiterung den Text mit der Editorfunktion ein. Sie prüft den gesamten Prompt samt Zeilenumbrüchen und Leerzeichen und klickt einmal auf „Senden“. Ein anderer Entwurf, eine zurückgesetzte Eingabe, eine deaktivierte Schaltfläche oder ein unklarer Versand stoppen den Versuch. Die Erweiterung ändert das Editor-DOM nicht direkt und sendet bei Ungewissheit nicht erneut.
 
 ## Installation
 
@@ -103,28 +112,28 @@ Der Eintrag im Chrome Web Store ist **v0.3.0** (aktualisiert am 2026-09-23) und 
 
 Die ZIP-Datei aus GitHub Releases dient als manuelle Alternative und kann direkt als entpackte Erweiterung geladen werden; ein Build aus dem Quellcode ist nicht erforderlich.
 
-> v0.4.1 ist auf GitHub verfügbar. ZIP und Prüfsumme unten sind die offiziellen Release-Dateien. Die Veröffentlichung im Chrome Web Store folgt einem separaten Einreichungs- und Prüfverfahren.
+> Für die manuelle Installation gibt es die ZIP-Datei zu v0.5.0 auf GitHub. Die Einreichung im Chrome Web Store steht noch aus.
 
-1. Lade [`multi-ai-chat-store-v0.4.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.4.1/multi-ai-chat-store-v0.4.1.zip.sha256) herunter.
-2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `4255487cbcdd08c9028ddf3079bc5851b951ed124e10b695d8981144e5606edc`.
+1. Lade [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256) herunter.
+2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `__SHA256_V050__`.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.4.1.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.4.1.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
    ```
 
 3. Entpacke die ZIP-Datei in einen dauerhaften Ordner. Direkt darin befindet sich `manifest.json`.
 4. Öffne `chrome://extensions`, aktiviere den **Entwicklermodus**, wähle **Entpackte Erweiterung laden** und gib den entpackten Ordner an.
-5. Hefte **Multi-AI Chat** an und öffne über das Symbol das Side Panel. Öffne anschließend jeden Provider einmal und melde dich an. Sobald der Composer erkannt wurde, zeigt der Provider „**Bereit**“ an.
+5. Hefte **Multi-AI Chat** an. Öffne den Seitenbereich und die Seiten der Anbieter. Melde dich bei Bedarf an. „Bereit“ hängt von der Seite ab. Bei Grok können schon Bedienelemente für die laufende Antwort genügen, bei Meta AI ein aktives Eingabefeld für Gäste. Beim Senden kann eine Anmeldung nötig sein.
 
-Für ein Update entpackst du das neue Release in einen eigenen dauerhaften Ordner und stellst die geladene Erweiterung auf diesen Ordner um. Entferne den alten Ordner erst, wenn die neue Version funktioniert.
+Exportiere vor dem Update wichtige Gespräche. Ersetze den Inhalt desselben Ordners und klicke unter `chrome://extensions` beim bestehenden Eintrag auf „Neu laden“. Das Manifest enthält keinen festen Schlüssel. Lädst du die Erweiterung aus einem anderen Ordner, erhält sie eine andere ID. Verlauf, Einstellungen und HackMD-Token werden dann nicht übernommen. Entfernst du den alten Eintrag, gehen seine lokalen Daten verloren.
 
 ### Aus dem Quellcode bauen
 
-Voraussetzungen: Chrome 114+, Node.js 22.18+, npm und Git.
+Du brauchst Chrome ab 114, Node.js ab 22.18, npm und Git. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git
@@ -159,9 +168,14 @@ Lass das Side Panel geöffnet, solange ein serieller Workflow läuft.
 | `scripting` | Injiziert ausschließlich die mitgelieferten Content Scripts erneut, wenn ein Provider-Tab schon vor dem Neuladen der Erweiterung geöffnet war oder sein Script entfernt wurde; Remote-Code wird nie ausgeführt |
 | `storage` | Speichert Oberflächeneinstellungen, bis zu 30 lokale Gespräche und einen optionalen HackMD-Token auf deinem Gerät |
 | Provider-Hosts | Gibt auf `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com` und `grok.com` Prompts ein, sendet sie und liest die sichtbaren Antworten für den gewählten Workflow |
+| `meta.ai`, `www.meta.ai` | Optionaler Zugriff beim Aktivieren der experimentellen Meta AI |
 | `api.hackmd.io` | Wird nur kontaktiert, nachdem du ausdrücklich **Veröffentlichen** gewählt hast, um mit deinem Token eine für Gäste lesbare Notiz anzulegen |
 
-Prompts gehen direkt an die von dir ausgewählten Provider-Seiten. Es gibt **keinen Multi-AI-Chat-Server, keine Analyse, kein Tracking, keine Werbung, keine Telemetrie und keine Modell-API-Zugangsdaten**. Der optionale HackMD-Token ist auf vertrauenswürdige Erweiterungskontexte beschränkt und kann von Provider-Content-Scripts nicht gelesen werden. Lokale Daten bleiben in Chrome, bis du sie löschst oder die Erweiterung entfernst; beim Entfernen wird ihr lokaler Speicher gelöscht. Für Inhalte, die du selbst versendest, gelten weiterhin die Datenschutzrichtlinien der Provider und von HackMD.
+Prompts gehen direkt an die Seiten der Anbieter. Es gibt **keinen Multi-AI-Chat-Server, keine Analyse, kein Tracking, keine Werbung, keine Telemetrie und keine Modell-API-Schlüssel**. Nur vertrauenswürdige Teile der Erweiterung können das optionale HackMD-Token lesen. Es gelten die Datenschutzrichtlinien der Anbieter und von HackMD.
+
+Bei Rückfragen können frühere Nachrichten von dir mitgesendet werden. Wechselst du den Empfänger oder öffnest du einen neuen Anbieter-Tab, kann der neue Empfänger mit der nächsten Frage auch Antworten anderer KIs erhalten. Der Auszug umfasst höchstens 16 Nachrichten mit je bis zu 2.500 Zeichen und insgesamt bis zu 12.000 Zeichen. Workflows können Antworten eines Anbieters an einen anderen weitergeben. Wähle bei sensiblen Themen vor dem Empfängerwechsel „Neuer Chat“.
+
+„Neuer Chat“ lässt das bisherige Gespräch im Verlauf. Zum Entfernen wähle es aus und klicke auf „Löschen“. Lokal bleiben bis zu 30 Chats gespeichert. Bei mehr als 7.500.000 Byte entfernt die Erweiterung automatisch ältere Chats. Ist der neueste Chat allein zu groß, kürzt sie ihn um die ältesten Nachrichten.
 
 Lies die vollständige [Datenschutzrichtlinie](./store/PRIVACY.md).
 
