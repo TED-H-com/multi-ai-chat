@@ -213,3 +213,141 @@ for (const event of ['tab closed', 'discarded', 'left provider']) {
     assert.ok(app.broadcasts.some(message => decodeError(String(message.payload))?.key === key));
   });
 }
+
+function holdDiagnostic(app: App, stage: string) {
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  app.holdBroadcasts(message => {
+    if (!held && message.action === 'WORKFLOW_DIAGNOSTIC' && message.payload.stage === stage) {
+      held = true;
+      return release.promise;
+    }
+  });
+  return { held: () => held, release: release.resolve };
+}
+
+for (const stage of ['turn_completed', 'prompt_constructed']) {
+  test(`a late ${stage} cannot leave the next workflow's accepted prompt open to replay`, async t => {
+    const app = worker({}, false);
+    t.after(app.close);
+    await app.ready;
+    const previous = holdDiagnostic(app, stage);
+    t.after(previous.release);
+    const old = app.send('debate');
+    if (stage === 'turn_completed') {
+      await waitUntil(() => app.sent.length === 1, 'first Debate turn');
+      app.complete(app.sent[0]);
+    }
+    await waitUntil(previous.held, 'held Debate diagnostic');
+
+    const starting = holdDiagnostic(app, 'turn_started');
+    t.after(starting.release);
+    const workflowId = crypto.randomUUID();
+    void app.send('coding', undefined, { workflowId });
+    await waitUntil(starting.held, 'new Coding turn');
+    previous.release();
+    await old;
+    starting.release();
+    await waitUntil(() => app.sent.some(message => message.workflowId === workflowId), 'Coding dispatch');
+    const request = app.sent.at(-1);
+    reportState(app, request, 'submission_accepted', 'submitted');
+    await flush();
+
+    const restarted = worker(app.local, false, {}, [], {
+      session: app.session,
+      resumeSnapshot: { state: 'generating', submission: 'submitted' },
+    });
+    t.after(restarted.close);
+    await restarted.ready;
+    await restarted.command({ action: 'GET_CONNECTIONS', payload: { clientId: 'reopened', sessionId: 'session' } });
+    await waitUntil(() => restarted.pendingResponseCount() === 1, 'resumed Coding turn');
+    assert.equal(restarted.sent.filter(message => message.payload.text === request.payload.text).length, 0);
+    assert.equal(checkpoint(app).current?.requestId, request.requestId);
+    assert.equal(checkpoint(app).current?.submission, 'submitted');
+    restarted.complete(request, 'recovered specification');
+    await waitUntil(() => restarted.sent.length === 1, 'second Coding turn');
+    assert.match(restarted.sent[0].payload.text, /recovered specification/);
+  });
+}
+
+for (const mode of ['coding', 'roundtable']) {
+  test(`a late completion from Debate cannot reset the ${mode} retry budget`, async t => {
+    const app = worker({}, false);
+    t.after(app.close);
+    await app.ready;
+    const previous = holdDiagnostic(app, 'turn_completed');
+    t.after(previous.release);
+    const old = app.send('debate');
+    await waitUntil(() => app.sent.length === 1, 'first Debate turn');
+    app.complete(app.sent[0]);
+    await waitUntil(previous.held, 'held completion diagnostic');
+
+    void app.send(mode, undefined, { recovery: { enabled: true, policy: 'safe' } });
+    await waitUntil(() => app.sent.length === 2, 'replacement workflow');
+    const first = app.sent[1];
+    previous.release();
+    await old;
+    const error = encodeError('error.input_not_found', { provider: first.provider });
+    for (let index = 1; index <= 3 && app.sent[index].payload.text === first.payload.text; index++) {
+      app.fail(app.sent[index], `[Error: ${error}]`);
+      await waitUntil(() => app.sent.length > index + 1, 'retry or next turn');
+    }
+    const attempts = app.sent.filter(message => message.payload.text === first.payload.text);
+    assert.equal(attempts.length, 2);
+    assert.notEqual(attempts[0].requestId, attempts[1].requestId);
+    assert.deepEqual(Array.from(checkpoint(app).failures, failure => failure.attempt), [1, 2]);
+    assert.equal(checkpoint(app).current?.requestId, app.sent.at(-1).requestId);
+    assert.equal(checkpoint(app).current?.attempt, 1);
+  });
+}
+
+test('a superseded attempt cannot assign its role or send under the replacement workflow', async t => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  const previous = holdDiagnostic(app, 'delivery_requested');
+  t.after(previous.release);
+  const old = app.send('debate');
+  await waitUntil(previous.held, 'held attempt diagnostic');
+  const oldRequestId = checkpoint(app).current?.requestId;
+  const running = app.send('coding');
+  await waitUntil(() => app.sent.length === 1, 'first Coding turn');
+  previous.release();
+  await old;
+  assert.equal(app.broadcasts.some(message => message.action === 'ROLE_ASSIGNMENT' && message.requestId === oldRequestId), false);
+  assert.equal(app.sent.length, 1);
+  assert.equal(checkpoint(app).current?.requestId, app.sent[0].requestId);
+  await completeRemaining(app, running);
+  assert.equal(app.sent.length, 8);
+});
+
+for (const reason of ['Stop', 'failed checkpoint']) {
+  test(`a Debate ending with ${reason} leaves the next Free reply with its own turn identity`, async t => {
+    const app = worker({}, false, {}, [], {
+      beforeLocalSet(updates) {
+        if (reason === 'failed checkpoint' && (updates.multiAiWorkflowCheckpoint as WorkflowCheckpoint)?.current) {
+          throw new Error('QUOTA_BYTES exceeded');
+        }
+      },
+    });
+    t.after(app.close);
+    await app.ready;
+    const old = app.send('debate');
+    if (reason === 'Stop') {
+      await waitUntil(() => app.sent.length === 1, 'Debate dispatch');
+      const payload = { workflowId: app.sent[0].workflowId, sessionId: 'session', clientId: 'client' };
+      assert.equal((await app.command({ action: 'CANCEL_WORKFLOW', payload })).ok, true);
+    }
+    await old;
+    assert.equal(app.sent.length, reason === 'Stop' ? 1 : 0);
+    const running = app.send('free', ['claude']);
+    await waitUntil(() => app.sent.at(-1)?.provider === 'claude', 'Free dispatch');
+    const request = app.sent.at(-1);
+    app.complete(request);
+    await running;
+    const diagnostic = app.broadcasts.find(message => message.requestId === request.requestId
+      && message.payload?.stage === 'response_extracted');
+    assert.equal(diagnostic.payload.turnId, 'free:claude');
+    assert.equal(diagnostic.payload.role, undefined);
+  });
+}

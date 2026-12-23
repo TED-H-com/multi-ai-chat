@@ -930,6 +930,12 @@ async function sendAndWait(
 ): Promise<string> {
   checkAborted(workflowId);
   const requestId = reservedRequestId ?? createProviderRequestId(provider, workflowId);
+  if (reservedRequestId && (activeCheckpoint?.workflowId !== workflowId
+    || activeCheckpoint.current?.requestId !== requestId
+    || activeCheckpoint.current.provider !== provider
+    || activeCheckpoint.current.turnKey !== activeTurn?.key)) {
+    throw new DOMException('Workflow turn superseded', 'AbortError');
+  }
   const responsePromise = waitForResponse(provider, requestId, workflowId);
   // The waiter is removed before its promise settles. Retain this request's
   // evidence object so a completed/failed accepted send cannot revert to
@@ -1176,6 +1182,7 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
   if (!targetWorkflowId || !workflowLifecycle.current(targetWorkflowId)) return;
   const targetSessionId = activeWorkflowId === targetWorkflowId ? activeSessionId : undefined;
   const targetClientId = activeWorkflowId === targetWorkflowId ? activeClientId : undefined;
+  const turn = activeWorkflowId === targetWorkflowId ? activeTurn : undefined;
   if (activeWorkflowId === targetWorkflowId) workflowAborted = true;
   const abortError = new DOMException('Workflow cancelled', 'AbortError');
   const activeRequests = Array.from(responseWaiters, ([requestId, waiter]) => ({ requestId, ...waiter }))
@@ -1195,6 +1202,7 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
   try {
     await clearPersistedWorkflow(targetWorkflowId);
   } finally {
+    if (activeTurn === turn) activeTurn = undefined;
     await sendWorkflowStatus({ key: '', done: true, cancelled: true }, targetWorkflowId, targetSessionId, targetClientId);
   }
 }
@@ -1252,6 +1260,7 @@ async function executeWorkflow(params: SendParams): Promise<void> {
     // Stop already finalized a cancelled workflow.
     if (workflowLifecycle.current(workflowId)) {
       stepRecovery.cancel(workflowId);
+      const turn = activeWorkflowId === workflowId ? activeTurn : undefined;
       const completionClientId = activeWorkflowId === workflowId ? activeClientId : params.clientId;
       const cancelled = workflowAborted || activeWorkflowId !== workflowId;
       workflowLifecycle.finish(workflowId);
@@ -1259,6 +1268,7 @@ async function executeWorkflow(params: SendParams): Promise<void> {
       try {
         await clearPersistedWorkflow(workflowId);
       } finally {
+        if (activeTurn === turn) activeTurn = undefined;
         releaseWorkflow(workflowId);
       }
     }
@@ -1342,13 +1352,18 @@ async function checkpointProviderState(
 }
 
 async function checkpointTurnAttempt(
-  turnKey: string,
+  workflowId: string,
+  turn: typeof activeTurn,
   provider: AIProvider,
   requestId: string,
   attempt: number,
 ): Promise<number> {
+  checkAborted(workflowId);
   const checkpoint = activeCheckpoint;
-  if (!checkpoint) return attempt;
+  if (!turn || activeTurn !== turn || turn.provider !== provider || checkpoint?.workflowId !== workflowId) {
+    throw new DOMException('Workflow turn superseded', 'AbortError');
+  }
+  const turnKey = turn.key;
   // Restore clears current before re-entering the turn loop. Its last failure
   // still records the attempt that consumed this turn's recovery budget.
   const previous = checkpoint.failures[checkpoint.failures.length - 1];
@@ -1363,6 +1378,7 @@ async function checkpointTurnAttempt(
     submission: 'uncertain',
     attempt,
   }));
+  checkAborted(workflowId);
   return attempt;
 }
 
@@ -1722,7 +1738,8 @@ async function resolveCheckpointFailure(
   options: { manualOnly?: boolean; failureAlreadyRecorded?: boolean } = {},
 ): Promise<void> {
   checkAborted(error.workflowId);
-  activeTurn = { key: current.turnKey, provider: current.provider, ...checkpointMetadata(current) };
+  const turn = { key: current.turnKey, provider: current.provider, ...checkpointMetadata(current) };
+  activeTurn = turn;
   const attempt = current.attempt;
   if (!options.failureAlreadyRecorded) await checkpointFailure(current.turnKey, error, attempt);
   checkAborted(error.workflowId);
@@ -1736,7 +1753,7 @@ async function resolveCheckpointFailure(
   if (automatic === 'skip') {
     await checkpointContribution(current.turnKey, current.provider, SKIP_RESPONSE, 'unavailable', checkpointMetadata(current));
     checkAborted(error.workflowId);
-    activeTurn = undefined;
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
   if (automatic === 'retry' && error.submission === 'not_submitted') {
@@ -1745,7 +1762,7 @@ async function resolveCheckpointFailure(
       await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
       checkAborted(error.workflowId);
     }
-    activeTurn = undefined;
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
   const action = await requestStepRecovery(current.provider, error, error.workflowId, current.requestId, {
@@ -1756,7 +1773,7 @@ async function resolveCheckpointFailure(
   if (action === 'skip') {
     await checkpointContribution(current.turnKey, current.provider, SKIP_RESPONSE, 'unavailable', checkpointMetadata(current));
     checkAborted(error.workflowId);
-    activeTurn = undefined;
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
   if (action === 'retry' && error.submission === 'not_submitted') {
@@ -1765,7 +1782,7 @@ async function resolveCheckpointFailure(
       await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
       checkAborted(error.workflowId);
     }
-    activeTurn = undefined;
+    if (activeTurn === turn) activeTurn = undefined;
     return;
   }
   await abortWorkflow(error.workflowId);
@@ -1935,7 +1952,8 @@ async function runSerialWorkflowTurn(
       turnKey,
     ),
     onTurnStarted: async (current) => {
-      activeTurn = { key: current.key, provider: current.provider, role: current.role, round: current.round };
+      checkAborted(workflowId);
+      activeTurn = current;
       await sendWorkflowDiagnostic({
         provider: current.provider,
         turnId: current.key,
@@ -1944,8 +1962,7 @@ async function runSerialWorkflowTurn(
       });
     },
     onAttempt: async (provider, requestId, attempt) => {
-      if (activeTurn?.key !== turn.key || activeTurn.provider !== provider) return;
-      attempt = await checkpointTurnAttempt(turn.key, provider, requestId, attempt);
+      attempt = await checkpointTurnAttempt(workflowId, turn, provider, requestId, attempt);
       await sendWorkflowDiagnostic({
         provider,
         turnId: turn.key,
@@ -1961,6 +1978,7 @@ async function runSerialWorkflowTurn(
         role: current.role,
         round: current.round,
       });
+      checkAborted(workflowId);
       await sendWorkflowDiagnostic({
         provider: current.provider,
         turnId: current.key,
@@ -1969,12 +1987,13 @@ async function runSerialWorkflowTurn(
         role: current.role,
         responseLength: response === SKIP_RESPONSE ? undefined : response.length,
       });
-      activeTurn = undefined;
+      if (activeTurn === current) activeTurn = undefined;
     },
   });
 }
 
 async function handleRoundtableMode(text: string, roles: RoundtableRoles, workflowId: string): Promise<void> {
+  let currentTurn: typeof activeTurn;
   const checkpoint = activeCheckpoint?.workflowId === workflowId ? activeCheckpoint : undefined;
   const initialHistory = checkpoint?.contributions
     .filter((item) => item.turnKey.startsWith('roundtable:'))
@@ -1999,13 +2018,14 @@ async function handleRoundtableMode(text: string, roles: RoundtableRoles, workfl
     cancelWorkflow: abortWorkflow,
     initialHistory,
     onTurnStart: async (turn) => {
-      activeTurn = { key: turn.key, provider: turn.participant, round: turn.round };
+      currentTurn = { key: turn.key, provider: turn.participant, round: turn.round };
+      activeTurn = currentTurn;
     },
     onAttempt: async (participant, requestId, attempt) => {
-      if (!activeTurn || activeTurn.provider !== participant) return;
-      await checkpointTurnAttempt(activeTurn.key, participant, requestId, attempt);
+      await checkpointTurnAttempt(workflowId, currentTurn, participant, requestId, attempt);
     },
     onTurnComplete: async (turn, response) => {
+      checkAborted(workflowId);
       await checkpointContribution(
         turn.key,
         turn.participant,
@@ -2013,7 +2033,7 @@ async function handleRoundtableMode(text: string, roles: RoundtableRoles, workfl
         response === '(no response — skipped)' ? 'unavailable' : 'complete',
         { round: turn.round },
       );
-      activeTurn = undefined;
+      if (activeTurn === currentTurn) activeTurn = undefined;
     },
   });
 }
