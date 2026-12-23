@@ -641,6 +641,12 @@ summary:focus-visible {
   background: rgba(255, 255, 255, 0.56);
 }
 
+.install-step p,
+.privacy-details p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .step-number {
   display: grid;
   width: 2rem;
