@@ -44,7 +44,9 @@ process.stdout.write(JSON.stringify(responses[index]));
 process.exit(JSON.parse(fs.readFileSync(dir + '/exit-codes.json', 'utf8'))[index] || 0);
 `, { mode: 0o755 });
     const result = spawnSync('bash', [resolve('scripts/chrome-web-store.sh'), ...(options.preflight ? ['--preflight'] : [])], {
-      encoding: 'utf8', timeout: 20_000,
+      // A guard against a hung script, not a speed limit: each fake HTTP call
+      // starts a Node process, which can take seconds on a busy machine.
+      encoding: 'utf8', timeout: 60_000,
       env: {
         ...process.env, PATH: `${dir}:${process.env.PATH}`, CWS_TEST_DIR: dir,
         BASH_ENV: join(dir, 'bash-env'), BASH_COMPAT: '3.2',
