@@ -472,3 +472,79 @@ test('ChatGPT refuses Send when generation begins while waiting for the editor',
   assert.equal(form.querySelector('textarea')?.events.length, 0);
   assert.equal(form.querySelector('button')?.clicks, 0);
 });
+
+test('Gemini verifies Quill paragraphs and confirms from the submitted lines despite a screen-reader heading', async t => {
+  const app = page(t, 'gemini');
+  const hidden = app.body.add('rich-textarea').add('div', { class: 'ql-editor', contenteditable: 'true' });
+  hidden.opacity = '0';
+  app.change();
+  assert.equal(app.status(), null);
+  const form = composer(app, 'gemini');
+  assert.equal(app.status(), true);
+  const editor = form.querySelector('.ql-editor')!;
+  editor.insertText = text => {
+    const lines = text.split('\n');
+    editor.textContent = lines.join('');
+    Object.assign(editor, {
+      childNodes: lines.map(line => ({
+        nodeType: 1, tagName: 'P',
+        childNodes: [line ? { nodeType: 3, textContent: line } : { nodeType: 1, tagName: 'BR' }],
+      })),
+    });
+  };
+  const prompt = 'Keep this layout\n\nprint("a  b")';
+  await app.start(prompt);
+  assert.deepEqual(hidden.edits, []);
+  assert.deepEqual(editor.edits, [prompt]);
+  assert.equal(form.querySelector('button')?.clicks, 1);
+  const turn = app.body.add('user-query', {}, 'You said: Keep this layout… ' + prompt);
+  for (const line of prompt.split('\n')) turn.add('span', { class: 'query-text-line' }, line);
+  app.change();
+  await app.advance(40_000);
+  assert.equal((await app.state()).submission, 'submitted');
+  assert.deepEqual(app.done(), []);
+});
+
+test('Gemini does not send a flattened prompt when the button appears after editor rollback', async t => {
+  const app = page(t, 'gemini');
+  const editor = app.body.add('rich-textarea').add('div', { class: 'ql-editor', contenteditable: 'true' });
+  assert.equal((await app.send('first\nsecond')).ok, true);
+  await app.advance(0);
+  await app.advance(0);
+  assert.equal((await app.state()).state, 'prompt_inserted');
+  assert.deepEqual(editor.edits, ['first\nsecond']);
+  editor.textContent = 'first second';
+  const send = app.body.add('button', { class: 'send-button' });
+  await app.advance(2000);
+  assert.equal(send.clicks, 0);
+  assert.equal(editor.textContent, 'first second');
+  assert.equal((await app.state()).submission, 'not_submitted');
+  assert.match(app.done()[0], /error.send_unconfirmed/);
+});
+
+test('Gemini rejects a busy page before admission and waits through streaming dots and a visible Stop', async t => {
+  const app = page(t, 'gemini');
+  const form = composer(app, 'gemini');
+  const progress = app.body.add('mat-progress-bar');
+  const ack = await app.send();
+  assert.equal(ack.ok, false);
+  assert.match(ack.error, /error.response_in_progress/);
+  assert.deepEqual(form.querySelector('.ql-editor')?.edits, []);
+  progress.visible = false;
+  await app.start();
+  const dots = app.body.add('div', { 'data-test-id': 'response-loading' });
+  const answer = app.body.add('div', { class: 'model-response-text' }, 'partial');
+  app.change();
+  await app.advance(12_000);
+  assert.deepEqual(app.done(), []);
+  dots.visible = false;
+  const stop = form.add('button', { 'aria-label': '停止回應' });
+  app.change();
+  await app.advance(12_000);
+  assert.deepEqual(app.done(), []);
+  stop.visible = false;
+  answer.textContent = 'complete Gemini reply';
+  app.change();
+  await app.advance(12_000);
+  assert.deepEqual(app.done(), ['complete Gemini reply']);
+});
