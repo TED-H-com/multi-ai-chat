@@ -58,6 +58,7 @@ export function worker(
     panelBehaviorError?: boolean;
     beforeCreate?: (tab: { id: number; url: string; pendingUrl?: string; status: string }) => void | Promise<void>;
     beforeQuery?: () => Promise<void>;
+    deferStatusReport?: (provider: AIProvider) => boolean;
     fetch?: typeof fetch;
     resumeSnapshot?: { state: string; submission: 'not_submitted' | 'uncertain' | 'submitted'; response?: string };
     beforeLocalSet?: (updates: Record<string, unknown>) => void | Promise<void>;
@@ -165,6 +166,7 @@ export function worker(
         if (message.action === 'CHECK_STATUS') {
           const provider = message.provider as AIProvider;
           if (statusProbeErrors.has(provider)) throw new Error(statusProbeErrors.get(provider));
+          if (extras.deferStatusReport?.(provider)) return { ok: true };
           receive({ action: 'STATUS_REPORT', provider, payload: { loggedIn: provider in readiness ? readiness[provider] : true } }, { tab: tabs.find((tab) => tab.id === id) });
         }
         if (message.action === 'SEND_MESSAGE') {

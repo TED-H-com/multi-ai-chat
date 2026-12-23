@@ -182,6 +182,29 @@ void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((
 });
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
 let initialTabDiscovery: Promise<Error | undefined> | undefined = refreshConnections();
+let checkInitialReadiness: (() => void) | undefined;
+const initialReadiness = waitForInitialReadiness(initialTabDiscovery);
+
+function waitForInitialReadiness(discovery: Promise<Error | undefined>): Promise<void> {
+  return new Promise(resolve => {
+    let pending: AIProvider[] | undefined;
+    const finish = () => {
+      clearTimeout(timer);
+      checkInitialReadiness = undefined;
+      resolve();
+    };
+    // Allow the 2.5 s login check, but never wait indefinitely for a silent tab.
+    const timer = setTimeout(finish, 3000);
+    checkInitialReadiness = () => {
+      if (pending?.every(provider => connections[provider].status !== 'checking')) finish();
+    };
+    void discovery.then(async error => {
+      if (error) await refreshConnections();
+      pending = PROVIDERS.filter(provider => connections[provider].status === 'checking');
+      checkInitialReadiness?.();
+    });
+  });
+}
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'multi-ai-sidepanel') return;
@@ -578,6 +601,8 @@ function scheduleStatusProbeRetry(provider: AIProvider, tabId: number): void {
 }
 
 function clearStatusProbeRetry(provider: AIProvider, tabId?: number): void {
+  // STATUS_REPORT clears retries just before applying the new connection.
+  if (checkInitialReadiness) void Promise.resolve().then(checkInitialReadiness);
   const scheduled = statusProbeRetries.get(provider);
   if (!scheduled || (tabId !== undefined && scheduled.tabId !== tabId)) return;
   clearTimeout(scheduled.timer);
@@ -1222,6 +1247,7 @@ function checkAborted(workflowId: string): void {
 async function handleSendMessage(params: SendParams): Promise<void> {
   try {
     await beginWorkflow(params);
+    await initialReadiness;
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return;
     throw error;
@@ -1520,6 +1546,7 @@ async function restoreCheckpointedWorkflow(
     }));
     checkAborted(checkpoint.workflowId);
     await sendWorkflowStatus({ key: 'workflow.resuming' }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
+    await initialReadiness;
     checkAborted(checkpoint.workflowId);
     await reconcileCheckpointRequest();
     checkAborted(checkpoint.workflowId);
