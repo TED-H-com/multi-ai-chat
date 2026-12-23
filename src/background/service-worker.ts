@@ -1353,6 +1353,13 @@ async function beginWorkflow(params: SendParams): Promise<void> {
       // Roll back before releasing the start gate to queued connection changes.
       await clearPersistedWorkflow(params.workflowId).catch(() => {});
       if (activeWorkflowId === params.workflowId) {
+        // Only the original panel receives the failed send's command response.
+        if (activeClientId !== params.clientId && workflowLifecycle.current(params.workflowId)) {
+          workflowLifecycle.finish(params.workflowId);
+          if (!lastWorkflowStatus) await sendWorkflowStatus({ key: 'workflow.starting' });
+          await sendSystemError(errorMessage(error));
+          await sendWorkflowStatus({ key: '', done: true, cancelled: false });
+        }
         activeWorkflowId = undefined;
         activeSessionId = undefined;
         activeClientId = undefined;
@@ -1554,6 +1561,9 @@ async function restoreCheckpointedWorkflow(
   const restored = await workflowStartGate.run(() => initializeCheckpointRestore(checkpoint, target));
   if (!restored) return;
   try {
+    // The panel needs the workflow ID before it can accept a storage error.
+    await sendWorkflowStatus({ key: 'workflow.resuming' }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
+    checkAborted(checkpoint.workflowId);
     // The saved state is written outside the start gate. A write that fails
     // here is reported below and releases the workflow like any other failure.
     await persistCheckpoint(restored);
@@ -1567,7 +1577,6 @@ async function restoreCheckpointedWorkflow(
       },
     }));
     checkAborted(checkpoint.workflowId);
-    await sendWorkflowStatus({ key: 'workflow.resuming' }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
     await initialReadiness;
     checkAborted(checkpoint.workflowId);
     await reconcileCheckpointRequest();

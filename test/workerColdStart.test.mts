@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { createWorkflowCheckpoint, type WorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
+import { acceptWorkflowResponse, activeWorkflowAfterStatus } from '../src/sidepanel/stepRecoveryMessages.ts';
 import { worker, waitUntil } from './helpers/workerHarness.mts';
 
 const reconnect = { action: 'GET_CONNECTIONS', payload: { sessionId: 'session', clientId: 'reopened' } };
@@ -223,4 +224,149 @@ test('a switch in another session does not block this Debate', async t => {
   await waitUntil(() => !app.local.multiAiWorkflowCheckpoint, 'unrelated session completion');
   assert.deepEqual(app.sent.map(message => message.provider), debateProviders);
   assert.equal(app.local.pendingConversationSwitch, 'other');
+});
+
+// Apply the same workflow scope and response checks as the reopened panel.
+function reopenedPanel(app: ReturnType<typeof worker>) {
+  let active: string | undefined;
+  let busy = false;
+  const errors: string[] = [];
+  const statuses: string[] = [];
+  for (const message of app.broadcasts) {
+    const status = message.payload;
+    if (message.action === 'WORKFLOW_STATUS' && status.clientId === reconnect.payload.clientId
+      && status.sessionId === reconnect.payload.sessionId && status.workflowId && (!active || active === status.workflowId)) {
+      active = status.done ? activeWorkflowAfterStatus(active, status) : status.workflowId;
+      busy = !status.done;
+      statuses.push(status.done ? 'done' : status.key);
+    }
+    if (message.action === 'RESPONSE_DONE' && message.provider === 'system'
+      && acceptWorkflowResponse(message.workflowId, active, new Set())) errors.push(message.payload);
+  }
+  return { busy, errors, statuses };
+}
+
+for (const area of ['session', 'local']) {
+  test(`a reopened panel sees a ${area} quota failure during restore`, async t => {
+    const checkpoint = debate();
+    const app = worker({ multiAiWorkflowCheckpoint: checkpoint }, true, {}, [], {
+      beforeStorageSet(storage, updates) {
+        if (area === storage && (updates.multiAiActiveWorkflow || updates.multiAiWorkflowCheckpoint)) {
+          throw new Error('QUOTA_BYTES exceeded');
+        }
+      },
+    });
+    t.after(app.close);
+    await app.ready;
+    await app.command(reconnect);
+    await waitUntil(() => !app.local.multiAiWorkflowCheckpoint, 'restore rollback');
+    const panel = reopenedPanel(app);
+    assert.equal(panel.busy, false);
+    assert.equal(panel.errors.length, 1);
+    assert.match(panel.errors[0], /QUOTA_BYTES/);
+    assert.deepEqual(panel.statuses, ['workflow.resuming', 'done']);
+    assert.equal(app.sent.length, 0);
+  });
+
+  test(`the adopting panel leaves the busy state when the initial ${area} write fails`, async t => {
+    const write = Promise.withResolvers<void>();
+    let writing = false;
+    const app = worker({}, true, {}, [], {
+      async beforeStorageSet(storage, updates) {
+        if (area === storage && (updates.multiAiActiveWorkflow || updates.multiAiWorkflowCheckpoint)) {
+          writing = true;
+          await write.promise;
+          throw new Error('QUOTA_BYTES exceeded');
+        }
+      },
+    });
+    t.after(() => { write.resolve(); app.close(); });
+    await app.ready;
+    const running = app.send('debate');
+    await waitUntil(() => writing, 'pending initial write');
+    await app.command(reconnect);
+    await waitUntil(() => reopenedPanel(app).busy, 'adopted workflow');
+    write.resolve();
+    const result = await running;
+    assert.equal(result.ok, false);
+    assert.match(result.error, /QUOTA_BYTES/);
+    const panel = reopenedPanel(app);
+    assert.equal(panel.busy, false);
+    assert.deepEqual(panel.statuses, ['workflow.starting', 'done']);
+    assert.equal(panel.errors.length, 1);
+    assert.match(panel.errors[0], /QUOTA_BYTES/);
+    assert.equal(app.sent.length, 0);
+    assert.equal(app.session.multiAiActiveWorkflow, undefined);
+    assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+  });
+}
+
+for (const outcome of ['completed', 'cancelled']) {
+  test(`a ${outcome} start has only one terminal status for the adopting panel`, async t => {
+    const write = Promise.withResolvers<void>();
+    let writing = false;
+    const app = worker({}, true, {}, [], {
+      async beforeLocalSet(updates) {
+        if (updates.multiAiWorkflowCheckpoint) {
+          writing = true;
+          await write.promise;
+          if (outcome === 'cancelled') throw new Error('late write failure');
+        }
+      },
+    });
+    t.after(() => { write.resolve(); app.close(); });
+    await app.ready;
+    const workflowId = crypto.randomUUID();
+    const running = app.send('free', ['chatgpt'], { workflowId });
+    await waitUntil(() => writing, 'pending initial write');
+    await app.command(reconnect);
+    await waitUntil(() => reopenedPanel(app).busy, 'adopted workflow');
+    if (outcome === 'cancelled') {
+      const cancel = await app.command({ action: 'CANCEL_WORKFLOW', payload: { ...reconnect.payload, workflowId } });
+      assert.equal(cancel.ok, true);
+    }
+    write.resolve();
+    await running;
+    const panel = reopenedPanel(app);
+    assert.equal(panel.busy, false);
+    assert.equal(panel.statuses.filter(status => status === 'done').length, 1);
+    assert.deepEqual(panel.errors, []);
+    assert.equal(app.sent.length, outcome === 'cancelled' ? 0 : 1);
+  });
+}
+
+test('rollback during a panel handoff reports the error before closing the new owner', async t => {
+  const write = Promise.withResolvers<void>();
+  const handoff = Promise.withResolvers<void>();
+  let writing = false;
+  let transferring = false;
+  const app = worker({}, true, {}, [], {
+    async beforeLocalSet(updates) {
+      if (!updates.multiAiWorkflowCheckpoint) return;
+      writing = true;
+      await write.promise;
+      throw new Error('QUOTA_BYTES exceeded');
+    },
+  });
+  t.after(() => { write.resolve(); handoff.resolve(); app.close(); });
+  await app.ready;
+  app.holdBroadcasts(message => {
+    if (message.action === 'WORKFLOW_STATUS' && message.payload.cancelled && message.payload.clientId === 'client') {
+      transferring = true;
+      return handoff.promise;
+    }
+  });
+  const running = app.send('debate');
+  await waitUntil(() => writing, 'pending initial write');
+  await app.command(reconnect);
+  await waitUntil(() => transferring, 'handoff');
+  write.resolve();
+  assert.equal((await running).ok, false);
+  handoff.resolve();
+  await setImmediate();
+  const panel = reopenedPanel(app);
+  assert.deepEqual(panel.statuses, ['workflow.starting', 'done']);
+  assert.equal(panel.errors.length, 1);
+  assert.match(panel.errors[0], /QUOTA_BYTES/);
+  assert.equal(panel.busy, false);
 });
