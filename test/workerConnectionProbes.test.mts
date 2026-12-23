@@ -269,3 +269,39 @@ test('an unrelated provider changing status cannot interrupt a send waiting for 
   await sending;
   assert.deepEqual(app.sent.map(message => message.tabId), [1]);
 });
+
+test('a failed switch query cannot reclaim a tab Chrome replaced while the query was pending', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = Promise.withResolvers<void>();
+  let offline = false;
+  const app = worker({}, true, {}, [], {
+    async beforeQuery() {
+      if (!offline) return;
+      await pending.promise;
+      throw new Error('Tab list unavailable');
+    },
+  });
+  t.after(app.close);
+  await app.ready;
+  const reset = { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: ['chatgpt'] } };
+  offline = true;
+  const switching = app.command(reset);
+  await setImmediate();
+  // Let the replacement's discovery succeed while the switch still has no tab list.
+  offline = false;
+  app.replaceTab(1, 31);
+  await setImmediate();
+  offline = true;
+  pending.resolve();
+  assert.equal((await switching).ok, false);
+  assert.deepEqual(app.navigated, []);
+
+  offline = false;
+  assert.equal((await app.command(reset)).ok, true);
+  assert.deepEqual(app.navigated, [31]);
+  app.setDocumentId(31, 'new-chat');
+  app.updateTab(31, { status: 'complete' });
+  await setImmediate();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['new-chat']);
+});
