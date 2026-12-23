@@ -68,15 +68,14 @@ data. The runner cannot approve Chrome's permission prompt.
    EXTENSION_SMOKE_CDP_URL=http://127.0.0.1:9222 node scripts/check-extension-smoke.cjs
    ```
 
-For the first Free send, expect one provider message. Its exact value is
+For the first Free send, the runner checks for exactly one provider message
+using the worker's shared helpers. Its expected value is
 `appendResponseLanguagePolicy(questionWithConversationContext(prompt))`.
 The worker wraps the original multiline text between
 `--- Current user task ---` and `--- End current user task ---`, each on its
 own line. A blank line precedes the full `Response language requirements:`
 block from [promptLanguage.ts](../src/shared/promptLanguage.ts). Follow-ups
-can also include prior conversation context. A fixture assertion that compares
-the entire first message with the raw input alone will fail. Record that
-mismatch separately from duplicate sends or changes to the task text.
+can also include prior conversation context.
 
 ## VM handoff: get the correct unpacked build
 

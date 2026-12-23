@@ -8,10 +8,12 @@
 // EXTENSION_SMOKE_CDP_URL=http://127.0.0.1:9222 node scripts/check-extension-smoke.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { registerHooks } = require('node:module');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { META_ORIGINS } = require('../src/shared/metaOrigins.ts');
+const { appendResponseLanguagePolicy } = require('../src/shared/promptLanguage.ts');
 // Chromium exposes the docked Side Panel as a CDP target of type "other".
 process.env.PW_CHROMIUM_ATTACH_TO_OTHER = '1';
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -26,6 +28,22 @@ const prepareProfile = 'Load dist/ unpacked in a disposable Chromium profile wit
   + `In Side Panel Settings choose English, put Grok on standby and grant access to ${META_ORIGINS.join(' and ')}. `
   + 'Restore Meta AI to standby without revoking access. Start an empty Free chat with ChatGPT, Claude, Gemini and Grok selected. '
   + 'Close the panel and provider tabs, keep Chromium running and set EXTENSION_SMOKE_CDP_URL=http://127.0.0.1:9222.';
+
+function firstFreePrompt(prompt) {
+  // Node needs the .ts suffix on conversationContinuity's extensionless imports.
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier.startsWith('./') && !path.extname(specifier)) specifier += '.ts';
+      return nextResolve(specifier, context);
+    },
+  });
+  try {
+    const { questionWithConversationContext } = require('../src/shared/conversationContinuity.ts');
+    return appendResponseLanguagePolicy(questionWithConversationContext(prompt));
+  } finally {
+    hook.deregister();
+  }
+}
 
 function metaHtml(kind) {
   if (kind === 'login-wall') {
@@ -269,7 +287,7 @@ async function run() {
     const prompt = 'META-QC-ONE\n\n繁體中文 ✓ 日本語 한국어\n**bold** `code` 👩‍💻 café é';
     await send(prompt);
     await meta.waitForFunction(() => window.__metaFixture.prompts.length === 1);
-    assert.deepEqual(await meta.evaluate(() => window.__metaFixture.prompts), [prompt]);
+    assert.deepEqual(await meta.evaluate(() => window.__metaFixture.prompts), [firstFreePrompt(prompt)]);
     await panel.getByText('META-QC-ONE-CHUNK META-QC-FINAL', { exact: true }).waitFor();
     assert.equal(await meta.locator('[data-testid="composer-stop-button"]').isVisible(), true);
     assert.equal(await panel.getByRole('button', { name: 'Stop', exact: true }).isVisible(), true);
