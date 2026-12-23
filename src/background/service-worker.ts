@@ -1230,8 +1230,13 @@ async function beginWorkflow(params: SendParams): Promise<void> {
 }
 
 async function persistCheckpoint(checkpoint: WorkflowCheckpoint): Promise<void> {
+  if (activeWorkflowId !== checkpoint.workflowId) return;
   activeCheckpoint = checkpoint;
-  await workflowMarkerGate.run(() => chrome.storage.local.set({ [WORKFLOW_CHECKPOINT_STORAGE_KEY]: checkpoint }));
+  await workflowMarkerGate.run(async () => {
+    if (activeWorkflowId === checkpoint.workflowId) {
+      await chrome.storage.local.set({ [WORKFLOW_CHECKPOINT_STORAGE_KEY]: checkpoint });
+    }
+  });
 }
 
 async function checkpointProviderState(
@@ -1273,7 +1278,7 @@ async function checkpointContribution(
   metadata: { requestId?: string; round?: number; role?: string } = {},
 ): Promise<void> {
   const checkpoint = activeCheckpoint;
-  if (!checkpoint) return;
+  if (!checkpoint || (metadata.requestId && checkpoint.current?.requestId !== metadata.requestId)) return;
   await persistCheckpoint(checkpointTurnCompleted(checkpoint, {
     turnKey,
     provider,
@@ -1290,7 +1295,7 @@ async function checkpointFailure(
   attempt: number,
 ): Promise<void> {
   const checkpoint = activeCheckpoint;
-  if (!checkpoint) return;
+  if (!checkpoint || checkpoint.workflowId !== error.workflowId || checkpoint.current?.requestId !== error.requestId) return;
   await persistCheckpoint(checkpointTurnFailed(checkpoint, {
     turnKey,
     provider: error.provider,
@@ -1324,6 +1329,7 @@ async function notifyInterruptedWorkflow(target?: { clientId?: string; sessionId
   if (target?.clientId && target.sessionId) {
     const restoreTarget = { clientId: target.clientId, sessionId: target.sessionId };
     const checkpointStored = await chrome.storage.local.get(WORKFLOW_CHECKPOINT_STORAGE_KEY);
+    if (activeWorkflowId || restoreInFlight) return;
     const checkpoint = normalizeWorkflowCheckpoint(checkpointStored[WORKFLOW_CHECKPOINT_STORAGE_KEY]);
     if (checkpoint && checkpoint.sessionId === target.sessionId
       && (checkpoint.mode === 'roundtable' || checkpoint.mode === 'debate'
@@ -1376,6 +1382,7 @@ async function restoreCheckpointedWorkflow(
   }
   try {
     await persistCheckpoint(activeCheckpoint);
+    checkAborted(checkpoint.workflowId);
     await workflowMarkerGate.run(() => chrome.storage.session.set({
       [ACTIVE_WORKFLOW_STORAGE_KEY]: {
         workflowId: checkpoint.workflowId,
@@ -1384,8 +1391,9 @@ async function restoreCheckpointedWorkflow(
         startedAt: checkpoint.createdAt,
       },
     }));
-
+    checkAborted(checkpoint.workflowId);
     await sendWorkflowStatus({ key: 'workflow.resuming' }, checkpoint.workflowId, checkpoint.sessionId, target.clientId);
+    checkAborted(checkpoint.workflowId);
     await reconcileCheckpointRequest();
     checkAborted(checkpoint.workflowId);
     await executeWorkflow({
@@ -1400,6 +1408,7 @@ async function restoreCheckpointedWorkflow(
       recovery: checkpoint.recovery,
     });
   } catch (error) {
+    if (activeWorkflowId !== checkpoint.workflowId) return;
     if (!(error instanceof DOMException && error.name === 'AbortError')) {
       await sendSystemError(errorMessage(error), checkpoint.workflowId);
     }
@@ -1407,7 +1416,8 @@ async function restoreCheckpointedWorkflow(
     // is terminal only after reporting the actual failure to the same panel.
     if (activeWorkflowId === checkpoint.workflowId) {
       workflowLifecycle.finish(checkpoint.workflowId);
-      await sendWorkflowStatus({ key: '', done: true, cancelled: false }, checkpoint.workflowId, checkpoint.sessionId, activeClientId);
+      await sendWorkflowStatus({ key: '', done: true, cancelled: workflowAborted }, checkpoint.workflowId, checkpoint.sessionId, activeClientId);
+      if (activeWorkflowId !== checkpoint.workflowId) return;
       await clearPersistedWorkflow(checkpoint.workflowId);
     }
   } finally {
@@ -1432,6 +1442,7 @@ async function reconcileCheckpointRequest(): Promise<void> {
     return;
   }
   const documentId = await currentTopFrameDocumentId(connection.tabId);
+  checkAborted(checkpoint.workflowId);
   if (!documentId) {
     await resolveCheckpointUncertainty(current, 'uncertain');
     return;
@@ -1453,16 +1464,20 @@ async function reconcileCheckpointRequest(): Promise<void> {
       workflowId: checkpoint.workflowId,
     }, { documentId }) as typeof snapshot;
   } catch {
+    checkAborted(checkpoint.workflowId);
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
+    checkAborted(checkpoint.workflowId);
     await resolveCheckpointUncertainty(current, 'uncertain');
     return;
   }
+  checkAborted(checkpoint.workflowId);
   const state = isProviderRequestState(snapshot?.state) ? snapshot.state : 'idle';
   const observedSubmission = snapshot?.submission === 'not_submitted' || snapshot?.submission === 'uncertain' || snapshot?.submission === 'submitted'
     ? snapshot.submission : submissionEvidenceForState(state);
   const submission = preserveStrongestSubmissionEvidence(current.submission, observedSubmission);
   await checkpointProviderState(current.requestId, state, submission, documentId);
+  checkAborted(checkpoint.workflowId);
   if (state === 'response_complete' && typeof snapshot?.response === 'string') {
     resolveResumedResponse(current.requestId, snapshot.response);
   } else if (['existing_draft', 'recoverable_failure', 'uncertain_submission', 'terminal_failure',
@@ -1474,6 +1489,7 @@ async function reconcileCheckpointRequest(): Promise<void> {
       : encodeError(state === 'not_ready' ? 'error.not_ready' : 'error.send_unconfirmed', { provider: current.provider });
     rejectResponseWaiter(current.requestId, new Error(reason));
     await responsePromise.catch(() => {});
+    checkAborted(checkpoint.workflowId);
     await resolveCheckpointFailure(current, new ProviderRequestError(
       current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true, submission,
     ));
@@ -1481,11 +1497,13 @@ async function reconcileCheckpointRequest(): Promise<void> {
   } else if (state === 'idle') {
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
+    checkAborted(checkpoint.workflowId);
     await resolveCheckpointUncertainty(current, submission);
     return;
   }
   try {
     const response = await responsePromise;
+    checkAborted(checkpoint.workflowId);
     const providerError = response.match(/^\[Error:\s*(.+)]$/s);
     if (providerError || !response.trim()) {
       throw new ProviderRequestError(
@@ -1499,6 +1517,7 @@ async function reconcileCheckpointRequest(): Promise<void> {
     }
     await checkpointContribution(current.turnKey, current.provider, response, 'complete', checkpointMetadata(current));
   } catch (error) {
+    checkAborted(checkpoint.workflowId);
     const providerError = error instanceof ProviderRequestError
       ? error
       : new ProviderRequestError(current.provider, checkpoint.workflowId, current.requestId, error, true, submission);
@@ -1547,9 +1566,11 @@ async function resolveCheckpointFailure(
   current: NonNullable<WorkflowCheckpoint['current']>,
   error: ProviderRequestError,
 ): Promise<void> {
+  checkAborted(error.workflowId);
   activeTurn = { key: current.turnKey, provider: current.provider, ...checkpointMetadata(current) };
   const attempt = current.attempt;
   await checkpointFailure(current.turnKey, error, attempt);
+  checkAborted(error.workflowId);
   const automatic = chooseAutonomousRecoveryAction({
     settings: activeCheckpoint?.recovery ?? DEFAULT_AUTONOMOUS_RECOVERY,
     failureKind: classifyProviderFailure(error.message),
@@ -1559,6 +1580,7 @@ async function resolveCheckpointFailure(
   });
   if (automatic === 'skip') {
     await checkpointContribution(current.turnKey, current.provider, SKIP_RESPONSE, 'unavailable', checkpointMetadata(current));
+    checkAborted(error.workflowId);
     activeTurn = undefined;
     return;
   }
@@ -1566,15 +1588,18 @@ async function resolveCheckpointFailure(
     const checkpoint = activeCheckpoint;
     if (checkpoint?.current?.requestId === current.requestId) {
       await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
+      checkAborted(error.workflowId);
     }
     activeTurn = undefined;
     return;
   }
-  const action = await requestStepRecovery(current.provider, error, activeWorkflowId ?? '', current.requestId, {
+  const action = await requestStepRecovery(current.provider, error, error.workflowId, current.requestId, {
     failureAlreadyRecorded: true,
   });
+  checkAborted(error.workflowId);
   if (action === 'skip') {
     await checkpointContribution(current.turnKey, current.provider, SKIP_RESPONSE, 'unavailable', checkpointMetadata(current));
+    checkAborted(error.workflowId);
     activeTurn = undefined;
     return;
   }
@@ -1582,11 +1607,12 @@ async function resolveCheckpointFailure(
     const checkpoint = activeCheckpoint;
     if (checkpoint?.current?.requestId === current.requestId) {
       await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
+      checkAborted(error.workflowId);
     }
     activeTurn = undefined;
     return;
   }
-  await abortWorkflow(activeWorkflowId);
+  await abortWorkflow(error.workflowId);
   throw new DOMException('Workflow cancelled', 'AbortError');
 }
 
@@ -1916,6 +1942,7 @@ async function requestStepRecovery(
   const attempt = checkpoint?.current?.requestId === failedRequestId ? checkpoint.current.attempt : 1;
   if (requestError && checkpoint?.current && !options.failureAlreadyRecorded) {
     await checkpointFailure(checkpoint.current.turnKey, requestError, attempt);
+    checkAborted(workflowId);
   }
   const failureKind = classifyProviderFailure(errorMessage(error));
   const failureCode = decodeError(errorMessage(error))?.key ?? 'unstructured_provider_error';
