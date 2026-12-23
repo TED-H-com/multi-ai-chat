@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { encodeError } from '../src/shared/errors.ts';
+import { decodeError, encodeError } from '../src/shared/errors.ts';
 import { createWorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
 import { worker, waitUntil, completeRemaining } from './helpers/workerHarness.mts';
 
@@ -230,4 +230,52 @@ test('URL capture does not follow later navigation in the submitting tab', async
   await app.send('free', ['chatgpt']);
   app.updateTab(1, { url: 'https://chatgpt.com/c/unrelated' });
   assert.equal((await app.command(getUrls)).chatgpt, savedChat);
+});
+
+const publish = { action: 'PUBLISH_HACKMD', payload: { token: 'local', title: 'Example', content: 'test' } };
+
+test('HackMD rejects empty segments and non-note links before the panel can open them', async (t) => {
+  let reply: unknown;
+  const app = worker({}, true, {}, [], { fetch: async () => Response.json(reply) });
+  t.after(app.close);
+  for (const path of ['/', '//', '/settings', '/settings#api', '/login', '/new', '/@user', '/@/slug',
+    '/@user/', '/@user//slug', '/@user/slug/extra', '/@user/%2F', '/@user/../settings', '/foo/bar']) {
+    reply = { publishLink: `https://hackmd.io${path}` };
+    const result = await app.command(publish);
+    assert.equal(result.ok, false, path);
+    assert.equal(decodeError(result.error)?.key, 'error.hackmd_no_link');
+  }
+  for (const id of ['settings', 'login', '../note', 'note/other', 'note?view', '']) {
+    reply = { id };
+    assert.equal((await app.command(publish)).ok, false, id);
+  }
+});
+
+test('HackMD falls back to a validated note ID when the publish link is unusable', async (t) => {
+  let publishLink: unknown;
+  const app = worker({}, true, {}, [], {
+    fetch: async () => Response.json({ id: 'local_note', publishLink }),
+  });
+  t.after(app.close);
+  for (publishLink of ['https://hackmd.io/settings', 'https://hackmd.io//', 'https://other.example/note', 42]) {
+    const result = await app.command(publish);
+    assert.equal(result.ok, true);
+    assert.equal(result.result.publishLink, 'https://hackmd.io/local_note');
+    assert.equal(result.result.editLink, result.result.publishLink);
+  }
+});
+
+test('HackMD keeps supported note links and omits an invalid edit ID', async (t) => {
+  let publishLink: string;
+  const app = worker({}, true, {}, [], {
+    fetch: async () => Response.json({ id: 'settings', publishLink }),
+  });
+  t.after(app.close);
+  for (const path of ['/@user/test', '/@team-name/note_1?view#section', '/s/abc123', '/aBcDeFgHiJkLmNoPqRsT_1']) {
+    publishLink = `https://hackmd.io${path}`;
+    const result = await app.command(publish);
+    assert.equal(result.ok, true, path);
+    assert.equal(result.result.publishLink, publishLink);
+    assert.equal(result.result.editLink, '');
+  }
 });

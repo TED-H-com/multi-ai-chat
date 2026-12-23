@@ -53,6 +53,7 @@ import {
 } from '../shared/providerRequestState';
 import { getProviderReadiness } from '../shared/providerReadiness';
 import { getProviderFromUrl } from '../shared/providerUrl';
+import { hackMDPublishLinks } from '../shared/hackmd';
 import {
   ALL_PROVIDERS,
   activeProviders,
@@ -2253,14 +2254,8 @@ async function handleHackMDPublish(payload: { token: string; title: string; cont
     }),
   });
   if (!response.ok) throw new Error(encodeError('error.hackmd_failed', { status: response.status, detail: await response.text().catch(() => response.statusText) }));
-  const data = (await response.json()) as { id?: string; publishLink?: string };
-  const editLink = typeof data?.id === 'string' && /^[a-zA-Z0-9_-]+$/.test(data.id)
-    ? `https://hackmd.io/${data.id}` : '';
-  const link = data?.publishLink || editLink;
-  if (typeof link === 'string' && link.startsWith('https://hackmd.io/')) {
-    const url = new URL(link);
-    if (url.origin === 'https://hackmd.io' && url.pathname !== '/') return { publishLink: url.href, editLink };
-  }
+  const links = hackMDPublishLinks(await response.json());
+  if (links) return links;
   throw new Error(encodeError('error.hackmd_no_link'));
 }
 

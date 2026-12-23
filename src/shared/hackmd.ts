@@ -18,6 +18,21 @@ export interface HackMDPublishResult {
   editLink: string;
 }
 
+export function hackMDPublishLinks(data: { id?: unknown; publishLink?: unknown } | null): HackMDPublishResult | undefined {
+  const id = data?.id;
+  // Direct note URLs use a base64url UUID. Also accept shorter API IDs such
+  // as local_note, but never turn a plain route name into an edit link.
+  const editLink = typeof id === 'string' && /^[\w-]+$/.test(id)
+    && (id.length === 22 || (/[\d_-]/.test(id) && /[a-zA-Z0-9]/.test(id)))
+    ? `https://hackmd.io/${id}` : '';
+  const link = data?.publishLink;
+  // Match the raw path before URL normalization can remove dot segments.
+  const publishLink = typeof link === 'string'
+    && /^https:\/\/hackmd\.io\/(?:@[\w-]+\/[\w-]+|s\/[\w-]+|[\w-]{22})(?:[?#]\S*)?$/.test(link)
+    ? new URL(link).href : editLink;
+  return publishLink ? { publishLink, editLink } : undefined;
+}
+
 // Routes the actual HTTP request through the service worker because Chrome
 // MV3 extension pages (sidepanel/popup) still hit CORS preflight even with
 // host_permissions, but service workers bypass it.
