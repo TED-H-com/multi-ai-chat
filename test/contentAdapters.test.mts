@@ -725,3 +725,28 @@ for (const provider of ['grok', 'chatgpt'] as const) {
     assert.equal(form.querySelector('button')?.clicks, 1);
   });
 }
+
+test('Grok waits for its own Send instead of clicking one next to a transparent editor in another form', async t => {
+  const app = page(t, 'grok');
+  const other = app.body.add('form');
+  const otherEditor = other.append(new app.Textarea({ 'aria-label': 'Ask Grok anything' }));
+  otherEditor.opacity = '0'; // Laid out while its composer fades away.
+  otherEditor.value = 'other draft';
+  const otherSend = other.add('button', { 'data-testid': 'chat-submit' });
+  const form = app.body.add('form');
+  const editor = form.append(new app.Textarea({ 'aria-label': 'Ask Grok anything' }));
+  app.change();
+  const ack = app.send();
+  await app.advance(0);
+  await app.advance(0);
+  await app.advance(900);
+  assert.equal(otherSend.clicks, 0);
+  const send = form.add('button', { 'data-testid': 'chat-submit' });
+  app.change();
+  await app.advance(300);
+  assert.equal((await ack).ok, true);
+  assert.equal(send.clicks, 1);
+  assert.equal(otherSend.clicks, 0);
+  assert.equal(editor.value, 'prompt');
+  assert.equal(otherEditor.value, 'other draft');
+});

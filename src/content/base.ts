@@ -568,8 +568,10 @@ export function createContentScript(config: ContentScriptConfig): void {
   }
 
   function querySendButton(input: Element): Element | null {
+    // A transparent editor cannot receive the prompt, but it still shows whose
+    // controls sit next to it, so ownership counts every laid-out editor.
     const inputs = Array.from(document.querySelectorAll(inputSelectors.join(', ')))
-      .filter(editor => (!requireVisibleInput || isVisible(editor)) && inputFilter(editor));
+      .filter(editor => (!requireVisibleInput || isLaidOut(editor)) && inputFilter(editor));
     if (!inputs.includes(input)) return null;
     const matches = (button: Element) => {
       if (config.sendButtonFilter && !config.sendButtonFilter(button, input)) return false;
@@ -1167,11 +1169,17 @@ function queryFirst(
   );
 }
 
-function isVisible(element: Element): boolean {
+function isLaidOut(element: Element): boolean {
   if (!(element instanceof HTMLElement)) return true;
   const style = window.getComputedStyle(element);
-  return style.display !== 'none' && style.visibility !== 'hidden'
-    && !(style.opacity !== '' && Number(style.opacity) === 0) && element.getClientRects().length > 0;
+  return style.display !== 'none' && style.visibility !== 'hidden' && element.getClientRects().length > 0;
+}
+
+function isVisible(element: Element): boolean {
+  if (!isLaidOut(element)) return false;
+  if (!(element instanceof HTMLElement)) return true;
+  const { opacity } = window.getComputedStyle(element);
+  return opacity === '' || Number(opacity) !== 0;
 }
 
 function getInputText(input: Element): string {
