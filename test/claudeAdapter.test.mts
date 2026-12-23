@@ -1022,3 +1022,358 @@ test('Claude debounces rapid response chunks by 500ms and tracks repeated user m
   assert.equal(app.done().length, 2);
   assert.equal(app.done()[1]?.payload, 'Turn 2 answer');
 });
+
+function enterCount(element: FakeElement): number {
+  return element.events.filter((e) => e.type === 'keydown' && e.event.key === 'Enter').length;
+}
+
+test('Claude clicks Send across top-level localized labels and data-testid="send-button" even outside a fieldset', async (t) => {
+  const topLevelLabels = [
+    'Send Message', 'Send message', 'Send',
+    '傳送訊息', '送出', '送信', 'Senden', '전송',
+  ];
+  for (const label of topLevelLabels) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const sendBtn = app.el('button', { 'aria-label': label });
+    app.body.replaceChildren(editor, sendBtn);
+    app.start();
+
+    assert.equal((await app.send(`Prompt (${label})`)).ok, true);
+    await app.advance(800);
+    assert.equal(sendBtn.clicks, 1, `Expected click for top-level label ${label}`);
+    assert.equal(enterCount(editor), 0);
+  }
+
+  const app = mountClaude(t);
+  const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const sendBtn = app.el('button', { 'data-testid': 'send-button', 'aria-label': 'Wyślij' });
+  app.body.replaceChildren(editor, sendBtn);
+  app.start();
+  assert.equal((await app.send('Testid wins')).ok, true);
+  await app.advance(800);
+  assert.equal(sendBtn.clicks, 1);
+  assert.equal(enterCount(editor), 0);
+});
+
+test('Claude clicks Send across all additional SEND_LABEL interface languages inside a fieldset and rejects non-Send labels', async (t) => {
+  const fieldsetLabels = [
+    '发送消息', 'メッセージを送信', 'Nachricht senden', '메시지 보내기',
+    'Envoyer', 'Envoyer le message',
+    'Enviar', 'Enviar mensaje', 'Enviar mensagem',
+    'Invia', 'Invia messaggio',
+    'Kirim', 'Kirim pesan',
+    'संदेश भेजें',
+    'send message', 'SEND',
+  ];
+  for (const label of fieldsetLabels) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const attachBtn = app.el('button', { 'aria-label': 'Attach files' });
+    const sendBtn = app.el('button', { 'aria-label': label });
+    app.body.replaceChildren(app.el('fieldset', {}, [editor, attachBtn, sendBtn]));
+    app.start();
+
+    assert.equal((await app.send(`Prompt (${label})`)).ok, true);
+    await app.advance(800);
+    assert.equal(attachBtn.clicks, 0);
+    assert.equal(sendBtn.clicks, 1, `Expected click for fieldset label ${label}`);
+    assert.equal(enterCount(editor), 0);
+  }
+
+  for (const nonSendLabel of ['Send feedback', 'Resend message', 'Enviar archivo', 'Attach files']) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const decoy = app.el('button', { 'aria-label': nonSendLabel, type: 'submit' });
+    app.body.replaceChildren(app.el('fieldset', {}, [editor, decoy]));
+    app.start();
+
+    assert.equal((await app.send('Do not click decoy')).ok, true);
+    await app.advance(2000);
+    assert.equal(decoy.clicks, 0, `Must not click ${nonSendLabel}`);
+    assert.equal(enterCount(editor), 1);
+  }
+});
+
+test('Claude clicks an unlabelled submit button in its fieldset', async (t) => {
+  const app = mountClaude(t);
+  const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const submitBtn = app.el('button', { type: 'submit' });
+  app.body.replaceChildren(app.el('fieldset', {}, [editor, submitBtn]));
+  app.start();
+
+  assert.equal((await app.send('Unlabelled submit')).ok, true);
+  await app.advance(800);
+  assert.equal(submitBtn.clicks, 1);
+  assert.equal(enterCount(editor), 0);
+});
+
+test('Claude clicks an empty-labelled fieldset button only when type="submit"', async (t) => {
+  const accepted = mountClaude(t);
+  const acceptedEditor = accepted.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const emptySubmit = accepted.el('button', { 'aria-label': '', type: 'submit' });
+  accepted.body.replaceChildren(accepted.el('fieldset', {}, [acceptedEditor, emptySubmit]));
+  accepted.start();
+  assert.equal((await accepted.send('Empty label submit')).ok, true);
+  await accepted.advance(800);
+  assert.equal(emptySubmit.clicks, 1);
+  assert.equal(enterCount(acceptedEditor), 0);
+
+  for (const [attrs, inFieldset] of [
+    [{ 'aria-label': '', type: 'button' }, true],
+    [{ 'aria-label': '' }, true],
+    [{ 'aria-label': '', type: 'submit' }, false],
+  ] as const) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const btn = app.el('button', attrs);
+    if (inFieldset) app.body.replaceChildren(app.el('fieldset', {}, [editor, btn]));
+    else app.body.replaceChildren(editor, btn);
+    app.start();
+    assert.equal((await app.send('Reject empty non-submit')).ok, true);
+    await app.advance(2000);
+    assert.equal(btn.clicks, 0);
+    assert.equal(enterCount(editor), 1);
+  }
+});
+
+test('Claude refuses non-button elements and hidden Send controls across all CSS visibility states', async (t) => {
+  for (const hide of [
+    'non-button',
+    'display-none',
+    'visibility-hidden',
+    'opacity-zero',
+    'zero-rects',
+  ] as const) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const control = hide === 'non-button'
+      ? app.el('div', { 'data-testid': 'send-button' })
+      : app.el('button', { 'data-testid': 'send-button' });
+    if (hide === 'display-none') control.style.display = 'none';
+    if (hide === 'visibility-hidden') control.style.visibility = 'hidden';
+    if (hide === 'opacity-zero') control.style.opacity = '0';
+    if (hide === 'zero-rects') control.rects = 0;
+    app.body.replaceChildren(app.el('fieldset', {}, [editor, control]));
+    app.start();
+
+    assert.equal((await app.send(`Case ${hide}`)).ok, true);
+    await app.advance(2000);
+    assert.equal(control.clicks, 0, `Must not click ${hide}`);
+    assert.equal(enterCount(editor), 1);
+  }
+});
+
+test('Claude refuses Send controls owned by another fieldset, another form, or an explicit foreign form attribute', async (t) => {
+  for (const kind of ['foreign-fieldset', 'foreign-form', 'explicit-foreign-form-attr'] as const) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const ownDisabledSend = app.el('button', { 'aria-label': 'Send message' });
+    ownDisabledSend.disabled = true;
+    const ownFieldset = app.el('fieldset', {}, [editor, ownDisabledSend]);
+    const ownForm = app.el('form', {}, [ownFieldset]);
+
+    const foreignSend = app.el('button', { 'aria-label': 'Send message' });
+    if (kind === 'foreign-fieldset') {
+      const otherFieldset = app.el('fieldset', {}, [foreignSend]);
+      app.body.replaceChildren(ownForm, otherFieldset);
+    } else if (kind === 'foreign-form') {
+      const otherForm = app.el('form', {}, [foreignSend]);
+      app.body.replaceChildren(ownForm, otherForm);
+    } else {
+      const otherForm = app.el('form');
+      foreignSend.form = otherForm;
+      ownFieldset.appendChild(foreignSend);
+      app.body.replaceChildren(ownForm, otherForm);
+    }
+    app.start();
+
+    assert.equal((await app.send(`Refuse ${kind}`)).ok, true);
+    await app.advance(2000);
+    assert.equal(ownDisabledSend.clicks, 0);
+    assert.equal(foreignSend.clicks, 0, `Must refuse ${kind}`);
+    assert.equal(enterCount(editor), 0);
+    assert.match(app.done()[0]?.payload as string, /error\.send_action_unavailable/);
+  }
+});
+
+test('Claude refuses Send controls inside another editor container while accepting matching form attributes and helper editables', async (t) => {
+  for (const nested of [false, true]) {
+    const app = mountClaude(t);
+    const mainEditor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const mainDisabledSend = app.el('button', { 'data-testid': 'send-button' });
+    mainDisabledSend.disabled = true;
+    const mainBox = app.el('div', { 'data-testid': 'main-composer' }, [mainEditor, mainDisabledSend]);
+
+    const otherEditor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const otherSend = app.el('button', { 'data-testid': 'send-button' });
+    const otherBox = app.el('div', {}, [otherEditor, otherSend]);
+
+    if (nested) {
+      mainBox.appendChild(otherBox);
+      app.body.replaceChildren(mainBox);
+    } else {
+      app.body.replaceChildren(mainBox, otherBox);
+    }
+    app.start();
+
+    assert.equal((await app.send('Do not click other editor Send')).ok, true);
+    await app.advance(2000);
+    assert.equal(otherSend.clicks, 0);
+    assert.equal(enterCount(mainEditor), 0);
+    assert.match(app.done()[0]?.payload as string, /error\.send_action_unavailable/);
+  }
+
+  const app = mountClaude(t);
+  const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const helperEditable = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const ownForm = app.el('form', {}, [editor, helperEditable]);
+  const externalBoundSend = app.el('button', { 'aria-label': 'Send message' });
+  externalBoundSend.form = ownForm;
+  app.body.replaceChildren(ownForm, externalBoundSend);
+  app.start();
+
+  assert.equal((await app.send('External form-bound Send')).ok, true);
+  await app.advance(800);
+  assert.equal(externalBoundSend.clicks, 1);
+  assert.equal(enterCount(editor), 0);
+});
+
+test('Claude blocks the Enter fallback when an identified Send button is disabled via aria-disabled across locales', async (t) => {
+  for (const attrs of [
+    { 'data-testid': 'send-button', 'aria-disabled': 'true' },
+    { 'aria-label': 'Envoyer', 'aria-disabled': 'true' },
+    { 'aria-label': 'संदेश भेजें', 'aria-disabled': 'true' },
+  ] as const) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const sendBtn = app.el('button', attrs);
+    app.body.replaceChildren(editor, sendBtn);
+    app.start();
+
+    assert.equal((await app.send('Blocked by aria-disabled Send')).ok, true);
+    await app.advance(2000);
+    assert.equal(sendBtn.clicks, 0);
+    assert.equal(enterCount(editor), 0);
+    assert.match(app.done()[0]?.payload as string, /error\.send_action_unavailable/);
+    assert.equal((await app.queryState()).submission, 'not_submitted');
+  }
+});
+
+test('Claude blocks the Enter fallback when an unrecognized visible fieldset button is disabled or has aria-haspopup="false"', async (t) => {
+  for (const attrs of [
+    { 'aria-label': 'Wyślij wiadomość', 'aria-disabled': 'true' },
+    { 'aria-label': 'Wyślij wiadomość', 'aria-haspopup': 'false', 'aria-disabled': 'true' },
+  ] as const) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const unknownBtn = app.el('button', attrs);
+    app.body.replaceChildren(app.el('fieldset', {}, [editor, unknownBtn]));
+    app.start();
+
+    assert.equal((await app.send('Blocked by composer control')).ok, true);
+    await app.advance(2000);
+    assert.equal(unknownBtn.clicks, 0);
+    assert.equal(enterCount(editor), 0);
+    assert.match(app.done()[0]?.payload as string, /error\.send_action_unavailable/);
+    assert.equal((await app.queryState()).submission, 'not_submitted');
+  }
+});
+
+test('Claude presses Enter at most once when disabled controls are menus, hidden, or outside the fieldset', async (t) => {
+  for (const popup of ['menu', 'true', 'listbox', 'dialog'] as const) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const disabledMenu = app.el('button', { 'aria-label': 'Model selector', 'aria-haspopup': popup });
+    disabledMenu.disabled = true;
+    const hiddenDisabled = app.el('button', { 'aria-label': 'Hidden action' });
+    hiddenDisabled.disabled = true;
+    hiddenDisabled.style.display = 'none';
+    const enabledUnknownSend = app.el('button', { 'aria-label': 'Wyślij wiadomość' });
+    const outsideDisabledSidebar = app.el('button', { 'aria-label': 'Sidebar upgrade' });
+    outsideDisabledSidebar.disabled = true;
+
+    app.body.replaceChildren(
+      outsideDisabledSidebar,
+      app.el('fieldset', {}, [editor, disabledMenu, hiddenDisabled, enabledUnknownSend]),
+    );
+    app.start();
+
+    assert.equal((await app.send(`Enter allowed with popup=${popup}`)).ok, true);
+    await app.advance(2000);
+    assert.equal(enabledUnknownSend.clicks, 0);
+    assert.equal(enterCount(editor), 1);
+
+    await app.advance(15_000);
+    assert.equal(enterCount(editor), 1);
+    assert.match(app.done()[0]?.payload as string, /error\.send_unconfirmed/);
+    assert.equal((await app.queryState()).submission, 'uncertain');
+  }
+});
+
+test('Claude recognizes all five Stop button labels for busy detection, completion holdback, and scoped STOP_GENERATION', async (t) => {
+  const stopLabels = ['Stop Response', 'Stop response', 'Stop', '停止回應', '停止'];
+  for (const stopLabel of stopLabels) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const sendBtn = app.el('button', { 'data-testid': 'send-button' });
+    const fieldset = app.el('fieldset', {}, [editor, sendBtn]);
+    app.body.replaceChildren(fieldset);
+    app.start();
+
+    const preExistingStop = app.el('button', { 'aria-label': stopLabel });
+    fieldset.appendChild(preExistingStop);
+    const blocked = await app.send('While busy');
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.error as string, /error\.response_in_progress/);
+    preExistingStop.remove();
+
+    assert.equal((await app.send(`Prompt (${stopLabel})`)).ok, true);
+    await app.advance(800);
+    assert.equal(sendBtn.clicks, 1);
+
+    const activeStop = app.el('button', { 'aria-label': stopLabel });
+    activeStop.addEventListener('click', () => activeStop.remove());
+    fieldset.appendChild(activeStop);
+    const reply = app.el('div', { class: 'font-claude-response' });
+    reply.textContent = 'Partial streamed text';
+    app.body.appendChild(reply);
+    app.mutate();
+
+    await app.advance(12_000);
+    assert.equal(app.done().length, 0, `${stopLabel} must hold back completion while active`);
+
+    assert.equal((await app.stop()).ok, true);
+    assert.equal(activeStop.clicks, 1, `STOP_GENERATION must click ${stopLabel}`);
+  }
+});
+
+test('Claude holds back completion while data-is-streaming="true" and finalizes once data-is-streaming="false"', async (t) => {
+  const app = mountClaude(t);
+  const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const sendBtn = app.el('button', { 'data-testid': 'send-button' });
+  const historicalDone = app.el('div', { 'data-is-streaming': 'false' }, [
+    Object.assign(app.el('div', { class: 'font-claude-response' }), { textContent: 'Old answer' }),
+  ]);
+  app.body.replaceChildren(historicalDone, app.el('fieldset', {}, [editor, sendBtn]));
+  app.start();
+
+  assert.equal((await app.send('Stream check')).ok, true);
+  await app.advance(800);
+
+  const replyBody = app.el('div', { class: 'font-claude-response' });
+  replyBody.textContent = 'Streaming answer';
+  const streamContainer = app.el('div', { 'data-is-streaming': 'true' }, [replyBody]);
+  app.body.appendChild(streamContainer);
+  app.mutate();
+
+  await app.advance(12_000);
+  assert.equal(app.done().length, 0, 'data-is-streaming="true" must hold back completion');
+
+  streamContainer.setAttribute('data-is-streaming', 'false');
+  replyBody.textContent = 'Completed answer';
+  app.mutate();
+  await app.advance(5000);
+  assert.equal(app.done().length, 1);
+  assert.equal(app.done()[0]?.payload, 'Completed answer');
+});
