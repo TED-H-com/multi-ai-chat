@@ -128,10 +128,12 @@ function humanizeError(text: string): string {
   return `${ERROR_MARKER} ${t(info.key, params)}`;
 }
 
-// A finished reply is an error only in an envelope: `[Error: …]` from a provider
-// page or `Error: …` from the worker. An answer can quote the error format.
+// A finished reply is an error only when an envelope, `[Error: …]` from a
+// provider page or `Error: …` from the worker, holds nothing but the encoded
+// error. An answer can start with "Error:" or quote the error format.
 function humanizeResponse(text: string): string {
-  return /^\[Error:.*]$/s.test(text) || text.startsWith('Error: ') ? humanizeError(text) : text;
+  const content = /^\[Error: (.*)]$/s.exec(text)?.[1] ?? (text.startsWith('Error: ') ? text : undefined);
+  return content !== undefined && /^(?:Error: )*i18n:\{.*\}$/s.test(content) ? humanizeError(text) : text;
 }
 
 function buildMarkdown(messages: ChatMessage[], mode: ChatMode): { title: string; content: string } {

@@ -376,6 +376,27 @@ test('an answer that quotes the error format stays an answer, while error envelo
   assert.deepEqual(contents, Object.fromEntries(replies.map(([provider, , shown]) => [provider, shown])));
 });
 
+test('a reply that starts like an error envelope but quotes an encoded error stays an answer', () => {
+  const panel = mountPanel();
+  const scope = { ...panel.client(), workflowId: 'running' };
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: 'workflow.starting' } });
+  const timeout = encodeError('error.timeout', { provider: 'grok', seconds: 5 });
+  const translated = `${ERROR_MARKER} ${t('error.timeout', { provider: 'Grok', seconds: 5 })}`;
+  const replies = [
+    ['chatgpt', `Error: example ${timeout} explained below`, `Error: example ${timeout} explained below`],
+    ['claude', `[Error: see ${timeout} for the format]`, `[Error: see ${timeout} for the format]`],
+    ['grok', `Error: Error: ${timeout}`, translated], // an error rethrown with its name
+  ] as const;
+  for (const [provider, payload] of replies) {
+    panel.receive({ action: 'RESPONSE_DONE', workflowId: 'running', provider, requestId: provider, payload });
+  }
+  panel.render();
+  const contents = Object.fromEntries(panel.ui.ChatArea.messages
+    .filter((message: { role: string }) => message.role === 'ai')
+    .map((message: { provider: string; content: string }) => [message.provider, message.content]));
+  assert.deepEqual(contents, Object.fromEntries(replies.map(([provider, , shown]) => [provider, shown])));
+});
+
 test('a reply saved mid-stream stays partial when its workflow ended while the panel was closed', () => {
   const panel = mountPanel(savedMidStream());
   // Nothing is running, so a stray chunk has no workflow to belong to.
