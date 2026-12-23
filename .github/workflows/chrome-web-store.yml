@@ -176,8 +176,15 @@ jobs:
       - name: Test the packaged extension against local provider pages
         if: inputs.publish_mode != 'status-only'
         id: smoke
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
+          set -euo pipefail
           npx playwright install --with-deps chromium
+          # Load the extension from the archive that will be uploaded, not from dist/.
+          export EXTENSION_DIR="$RUNNER_TEMP/extension"
+          python3 -m zipfile -e "$ARCHIVE" "$EXTENSION_DIR"
           npm run test:browser
 
       - name: Upload package artifact

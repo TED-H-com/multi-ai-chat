@@ -25,6 +25,7 @@ When developing or running UI and integration tests (located in `scripts/`), the
 - **Test Output:** Path to save test reports or JSON results.
   - `READINESS_OUTPUT`, `GEMINI_OUTPUT`, `GROK_OUTPUT`, `EXTENSION_SMOKE_OUTPUT`, `CHATGPT_OUTPUT`
 - **Specific Configurations:**
+  - `EXTENSION_DIR`: The unpacked build that `npm run test:browser` loads. Defaults to `dist/`.
   - `READINESS_LOCALES`: Comma-separated list of locales to test in the readiness UI.
   - `EXTENSION_SMOKE_LEXICAL_BUNDLE`: Set to bundle the Lexical editor for smoke tests.
   - `EXTENSION_SMOKE_EDITOR`: Specifies the editor kind ('textarea' or 'contenteditable') for smoke tests.
@@ -149,13 +150,15 @@ and version consistency. `npm run benchmark` runs the optional latency checks.
 The production-panel browser checks, including mode switching, selected-target
 dispatch and independent response aggregation, live in
 `scripts/check-readiness-ui.cjs`; they use simulated Chrome APIs and are not a
-live-provider E2E pass. Run the provider fixture scripts separately using the
+live-provider E2E pass. CI runs them on every change, together with the Gemini,
+ChatGPT and Grok fixture scripts. Locally, run each script with `node` and the
 browser variables above.
 
 On Linux, put OpenSSL on the path and run
 `npx playwright install --with-deps chromium` followed by
 `npm run test:browser`. The production extension runs with a disposable profile
-and a local HTTPS origin mapped to the four default provider hosts. The test
+and a local HTTPS origin mapped to the four default provider hosts. CI and the
+Store workflow load it from the extracted release archive. The test
 pins the fixture certificate key and retains a draft across a tab change.
 It checks both typed prompts and both streamed replies for each provider,
 then compares all ten finished messages before and after reload. Meta permissions

@@ -21,6 +21,7 @@ Multi-AI Chat 是以 TypeScript 和 React 開發的 Chrome 側邊面板擴充功
 
 1. `npm run verify` 依序檢查型別、建置正式版、執行回歸測試，並比對套件、鎖定檔與兩份資訊清單的版本。
 2. `npm run test:browser` 載入 `dist/`，在四個本機模擬網站檢查草稿保留、兩輪提問與串流回答，再確認重新載入面板後能讀回全部 10 則完整訊息。Linux 可先執行 `npx playwright install --with-deps chromium`。
+   設定 `EXTENSION_DIR` 可改載入其他解壓縮後的版本。CI 與商店工作流程都會改載入解壓縮後的發布 ZIP，CI 也會執行 `scripts/` 中的面板、Gemini、ChatGPT 與 Grok 瀏覽器檢查。
 3. `npm run benchmark` 檢查對話儲存、整理對話摘錄和更新串流回答的效能。
 
 ## 三個發布管道
