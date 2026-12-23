@@ -1,8 +1,8 @@
 # Chrome Web Store: submission pack
 
-Submission material for **Multi-AI Chat v0.4.1**. Source and both manifests are 0.4.1; [GitHub Release v0.4.1](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.4.1) provides `multi-ai-chat-store-v0.4.1.zip` and its checksum. See the [release notes](RELEASE-v0.4.1.md) for changes, validation, and known limits.
+Submission material for **Multi-AI Chat v0.5.0**. Source and both manifests are 0.5.0. [GitHub Release v0.5.0](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) provides `multi-ai-chat-store-v0.5.0.zip` and its checksum. See the [release notes](RELEASE-v0.5.0.md) for changes, validation and known limits.
 
-The public Chrome Web Store listing was verified as **v0.3.0** on 2026-11-06 (last listing update: 2026-09-23). The previous 0.4.0 upload and the new [status check](https://github.com/TED-H-com/multi-ai-chat/actions/runs/42181274959) both failed Google Cloud authentication before upload with `invalid_target`. Version 0.4.1 is available through GitHub; store submission requires restoring the publisher identity. See [publishing recovery](PUBLISHING-RECOVERY.md).
+The public Chrome Web Store listing was last verified as **v0.3.0** on 2026-11-06 (last listing update: 2026-09-23). Versions 0.4.0 and 0.4.1 were released on GitHub only, because Google Cloud authentication failed before any upload. The publishing identity was rebuilt on 2026-12-23 and now passes authentication. The service account still has to be linked once in the Developer Dashboard. See [publishing recovery](PUBLISHING-RECOVERY.md) for that step and for the commands that check access and submit v0.5.0.
 
 Required permissions and optional Meta AI access are unchanged from v0.3.0. Meta AI remains experimental and off by default; authenticated Meta send and receive remains unverified. Activating Meta requests optional access, and declining leaves it on standby. Its packaged content script is registered dynamically after access is granted.
 
@@ -14,7 +14,7 @@ Copy each listing block into the matching field when editing the listing. Items 
 
 1. **Register a developer account** at https://chrome.google.com/webstore/devconsole, one-time **US$5** fee (Google account + card). New accounts may need identity verification (can take a few days), and the publishing Google account must have **2-Step Verification** enabled.
 2. **Privacy policy.** Use the public repository copy at `https://github.com/TED-H-com/multi-ai-chat/blob/master/store/PRIVACY.md` (or mirror it on the developer's own domain). A privacy-policy URL is **required** because the extension reads page content.
-3. **Upload the package** `multi-ai-chat-store-v0.4.1.zip` (see §6), or restore publisher access and run the automatic submission workflow. Avoid creating a second submission while one is pending.
+3. **Upload the package** `multi-ai-chat-store-v0.5.0.zip` (see §6), or link the service account and run the submission workflow. Avoid creating a second submission while one is pending.
 4. **Add the screenshot and small promo tile** from `store/` (see §5).
 5. Fill the fields below, complete the **Privacy practices** tab (§4), then **Submit for review**.
 
@@ -134,15 +134,15 @@ load-unpacked extension, zip its contents:
 
 ```powershell
 # from the repo root
-Compress-Archive -Path dist\* -DestinationPath store\multi-ai-chat-store-v0.4.1.zip -Force
+Compress-Archive -Path dist\* -DestinationPath store\multi-ai-chat-store-v0.5.0.zip -Force
 ```
 
 ```sh
 # or with the zip CLI
-(cd dist && zip -r ../store/multi-ai-chat-store-v0.4.1.zip .)
+(cd dist && zip -r ../store/multi-ai-chat-store-v0.5.0.zip .)
 ```
 
-This filename is the v0.4.1 release asset. Its published SHA-256 is `4255487cbcdd08c9028ddf3079bc5851b951ed124e10b695d8981144e5606edc`, which identifies the **GitHub Release** ZIP that users download and verify.
+This filename is the v0.5.0 release asset. Its published SHA-256 is `__SHA256_V050__`, which identifies the **GitHub Release** ZIP that users download and verify.
 
 The Chrome Web Store workflow and GitHub release use the same deterministic packaging script, which sorts file names and normalizes ZIP timestamps and permissions:
 
@@ -150,7 +150,7 @@ The Chrome Web Store workflow and GitHub release use the same deterministic pack
 python3 scripts/package-extension.py
 ```
 
-Repeated packaging of the same build produces the same ZIP and checksum. The script writes both files in `store/`; the workflow uses `--output` to put them in its temporary directory. The manual ZIP commands above remain usable, but their metadata may produce a different checksum. Compare extracted file contents when checking a manually created archive.
+Repeated packaging of the same build produces the same ZIP and checksum. The script writes both files in `store/`; the workflows use `--output` to put them in a temporary directory. CI builds the archive on every run and fails when it differs from the committed checksum. The script refuses to replace an existing checksum with a different one unless you pass `--overwrite-checksum`, which is meant only for preparing a new release. The manual ZIP commands above remain usable, but their metadata may produce a different checksum. Compare extracted file contents when checking a manually created archive.
 
 Always run `npm run verify` first so `dist/` reflects the current source.
 
@@ -170,18 +170,21 @@ If the item has a policy warning or is taken down, the workflow permits only
 accidentally submitting it.
 
 The workflow checks authentication and publisher access before installing or
-building, verifies the source and committed `dist/`, then refreshes its short-lived
-Google Cloud credentials through Workload Identity Federation before upload.
-It rechecks store status before uploading and reports successful submission only
-when the API returns a recognized accepted state. See
+building, verifies the source and committed `dist/`, compares the built archive
+with the committed release checksum, then refreshes its short-lived Google Cloud
+credentials through Workload Identity Federation before upload. It rechecks store
+status before uploading. `staged` and `automatic` submit only after the upload
+response confirms the expected version, and the run reports a successful
+submission only when the API returns a recognized accepted state. The shell
+client needs Bash 3.2 or later, curl and jq. See
 [publishing recovery](PUBLISHING-RECOVERY.md) for failed or unconfirmed requests.
 The `chrome-web-store` GitHub Environment must define these variables:
 
 | Variable | Value |
 |---|---|
-| `GCP_PROJECT_ID` | `gen-lang-client-0134339345` |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/737791843417/locations/global/workloadIdentityPools/github-actions/providers/multi-ai-chat` |
-| `GCP_SERVICE_ACCOUNT` | `multi-ai-chat-cws-publisher@gen-lang-client-0134339345.iam.gserviceaccount.com` |
+| `GCP_PROJECT_ID` | `multi-ai-chat-cws-261222` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/308170900248/locations/global/workloadIdentityPools/github-actions/providers/multi-ai-chat` |
+| `GCP_SERVICE_ACCOUNT` | `multi-ai-chat-cws-publisher@multi-ai-chat-cws-261222.iam.gserviceaccount.com` |
 | `CWS_PUBLISHER_ID` | `12888b87-afac-40bd-877d-8fb7de1cdf1f` |
 | `CWS_EXTENSION_ID` | `nomhpmmhkmolkmpkjfeainjoifkipdah` |
 
