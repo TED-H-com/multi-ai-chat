@@ -44,20 +44,23 @@ WORKFLOWS
 • Roundtable: five rounds of structured debate that converge on an answer.
 
 WHY IT'S RELIABLE
-• All five AIs require an enabled Send button. The extension activates it once and checks for confirmation. It never falls back to Enter.
+• All five providers need an enabled Send button. The extension skips buttons clearly tied to another editor, allows shared layouts, clicks once and checks for confirmation. It never falls back to Enter.
 • Each request has an ID to match late replies to the correct step.
 • Stop cancels pending requests and asks provider pages to stop generating.
-• Roundtable lets you skip a contribution or cancel. Retry uses a new request ID and is disabled if the send succeeded or is uncertain.
+• Roundtable lets you skip a contribution or cancel. Retry uses a new request ID and is disabled if the send succeeded or is uncertain. Automatic recovery allows at most two attempts per turn, including the first, even across service-worker restarts.
 • Ready reflects signals on the page. Grok can show Ready from generation controls alone. Meta AI can show Ready with an enabled guest composer. You may still need to sign in.
+• Save drafts before reopening a chat. The provider can redirect a tab from the saved link. Even if you see Ready, check which chat opened. If the panel can’t record or complete a switch, Send stays disabled until you retry successfully. A saved pending switch still blocks Send after reopening.
 
 ALSO
 • New chat keeps the previous conversation in history. Select it and choose Delete to remove it. Chrome stores up to 30 chats locally. To stay within a 7,500,000-byte budget, the extension automatically drops older chats or trims the oldest messages if the newest chat alone is too large.
+• “Use new tab” leaves the draft in place and keeps the link until a new thread URL is captured. After confirmed submission, the saved link follows the thread URL even if the reply fails. A partial reply or error alone saves no link.
+• Use one panel at a time. If you edit in two panels, the last save wins.
 • Responses render as safe Markdown.
 • Five UI languages: English, Traditional Chinese, Japanese, German, Korean.
 • Optional one-click publish of a conversation to HackMD (using your own token).
 
 PRIVACY
-Follow-ups can include earlier messages you wrote. If you change recipients or open a fresh provider tab, the next prompt can also send other AIs’ answers to the new recipient. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
+Follow-ups can include earlier messages you wrote. After a recipient change, a fresh tab or a reopened chat, the panel tracks which providers still need earlier answers. If one does, all providers receiving that prompt can see the same excerpt, including other AIs’ answers. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
 Prompts go directly to provider pages. Settings, history and your optional HackMD token are stored locally. Only Publish sends the current conversation and token to HackMD. There is no developer server, analytics or model API key.
 
 NOTE
@@ -221,20 +224,23 @@ Multi-AI Chat 可從 Chrome 側邊面板直接操作你已登入的 ChatGPT、Cl
 • 道理辯證：四家 AI 五輪辯證，逐步收斂。
 
 為什麼可靠
-• 五家 AI 都需要可用的傳送按鈕。擴充功能只按一次，再確認是否送出。找不到按鈕時不會改按 Enter。
+• 五家 AI 都需要可用的傳送按鈕。擴充功能會略過明確屬於其他輸入框的按鈕，但允許多個輸入框共用同一區塊。只按一次按鈕，再確認是否送出，不會改按 Enter。
 • 每筆請求都有專屬 ID，方便將晚到的回答對應到正確的步驟。
 • 按「停止」會取消等待中的請求，並要求各 AI 網頁停止生成。
-• 道理辯證可略過這一棒或取消流程。重試會使用新的請求 ID。已送出或無法確認是否送出時，重試按鈕會停用。
+• 道理辯證可略過這一棒或取消流程。重試會使用新的請求 ID。已送出或無法確認是否送出時，重試按鈕會停用。自動復原每個步驟最多嘗試兩次，包含第一次。即使背景服務程式重新啟動，次數也不會歸零。
 • 「就緒」是根據網頁狀態判斷的。Grok 只要出現生成控制項就可能顯示就緒。Meta AI 的訪客輸入框可用時也能顯示就緒。送出時仍可能需要登入。
+• 重新開啟對話前請先儲存草稿。已連結的分頁會開啟儲存的網址，服務可能會重新導向。即使顯示「就緒」，也請確認是否開啟了原本的對話。如果無法切換對話或儲存切換狀態，必須重試成功才能「送出」。如果面板已記下未完成的切換，重新開啟面板後仍須重試。
 
 還有
 • 開啟「新對話」後，上一段對話仍會保留在記錄中。若要移除，請選取該對話並按「刪除」。本機最多保留 30 筆對話。超過 7,500,000 位元組的儲存預算時，擴充功能會自動移除較舊的對話。若最新一筆就超出預算，會從最早的訊息開始刪減。
+• 「改用新分頁」會保留原分頁的草稿，取得新對話的網址前也會保留原連結。確認送出後，即使回答途中發生錯誤，仍會更新對話連結。若只有回答片段或錯誤訊息，無法確認是否送出，就不會儲存新連結。
+• 請一次只用一個面板。同時編輯時，以最後儲存的內容為準。
 • 回應用安全的 Markdown 呈現。
 • 五種 UI 語言：English、繁體中文、日本語、Deutsch、한국어。
 • 可選的一鍵發佈：用你自己的 token 把對話發到 HackMD。
 
 隱私
-追問時，系統可能會附上你先前的訊息。更換傳送對象或為 AI 開啟新分頁後，下次提問也可能把其他 AI 的回答一併傳給新的對象。最多會引用 16 則訊息，每則最多 2,500 字，合計最多 12,000 字。工作流程也會將一家 AI 的回答交給另一家。討論敏感內容時，請先開啟「新對話」再更換傳送對象。
+追問時，系統可能會附上你先前的訊息。更換傳送對象、改用新分頁或重新開啟對話後，面板會分別記錄哪些 AI 還需要先前的回答。只要其中一家需要，這次收到提問的所有 AI 都可能收到同一份摘錄，包含其他 AI 的回答。最多會引用 16 則訊息，每則最多 2,500 字，合計最多 12,000 字。工作流程也會將一家 AI 的回答交給另一家。討論敏感內容時，請先開啟「新對話」再更換傳送對象。
 提示詞直接送到各 AI 網頁。設定、對話記錄和選填的 HackMD 權杖都存在本機。只有按「發佈」才會將目前的對話和權杖送到 HackMD。沒有開發者伺服器或分析追蹤，也不需要模型 API 金鑰。
 
 說明
@@ -256,20 +262,23 @@ Multi-AI Chat は Chrome のサイドパネルから、ログイン済みの Cha
 • 円卓討論：4つの AI が5ラウンドで議論し収束。
 
 信頼性
-• 5つの AI すべてで、有効な送信ボタンが必要です。ボタンを1回押して送信を確認します。代わりに Enter キーを押すことはありません。
+• どの AI でも有効な送信ボタンが必要です。別の入力欄専用のボタンは除外しますが、複数の入力欄が同じ枠内にあっても送信できます。ボタンを1回押して送信を確認し、代わりに Enter を押すことはありません。
 • リクエストごとに ID を付け、遅れて届いた回答を元の手順に対応付けます。
 • 「停止」で応答待ちを解除し、各 AI のページに生成の停止を求めます。
-• 円卓討論では発言をスキップするか、処理を中止できます。再試行には新しいリクエスト ID を使います。送信済みの場合や送信結果が不明な場合、再試行は無効です。
+• 円卓討論では発言をスキップするか、処理を中止できます。再試行には新しいリクエスト ID を使います。送信済みの場合や送信結果が不明な場合、再試行は無効です。自動復旧の試行は、各ステップで初回を含めて最大2回です。サービスワーカーが再起動しても回数は引き継がれます。
 • 「準備完了」はページの状態から判断します。Grok は生成中の操作ボタンだけで、Meta AI はゲスト用の入力欄が使えれば準備完了になることがあります。送信時にログインを求められる場合があります。
+• 会話を開き直す前に下書きを保存してください。各タブで保存済みのリンクを開きますが、転送される場合があります。「準備完了」でも元の会話が開いたか確認してください。会話の切り替えやその記録に失敗したら、再試行が成功するまで「送信」は使えません。未完了の切り替えが記録されている場合は、パネルを開き直しても再試行が必要です。
 
 その他
 • 「新しい会話」を始めても、前の会話は履歴に残ります。消すには会話を選んで「削除」を押します。端末に保存する会話は最大30件です。保存容量の目安は7,500,000バイトで、超えると古い会話から自動的に削除します。最新の会話だけで超える場合は、その中の古いメッセージから削ります。
+• 「新しいタブを使う」では元の下書きが残り、新しい会話の URL を取得するまで元のリンクも残ります。送信を確認すると、回答がエラーで終わっても会話の URL に合わせてリンクを更新します。送信を確認できず、回答の一部やエラーしか届かない場合は保存しません。
+• 同時に編集すると最後の保存が優先されるため、パネルは一度に1つだけ使ってください。
 • 応答は安全な Markdown で表示。
 • 5言語UI：English、繁體中文、日本語、Deutsch、한국어。
 • 任意のワンクリック公開：自分のトークンで会話を HackMD に投稿。
 
 プライバシー
-追加の質問には、以前のあなたのメッセージが含まれることがあります。送信先を変えたり、AI のタブを新しく開いたりすると、次の質問と一緒に他の AI の回答も新しい送信先に渡ることがあります。履歴の引用は最大16件、1件あたり2,500文字、合計12,000文字までです。ワークフローでは、ある AI の回答を別の AI に渡すこともあります。機密情報を扱う場合は、送信先を変える前に「新しい会話」を始めてください。
+追加の質問には、以前のあなたのメッセージが含まれることがあります。送信先を変えたり、新しいタブを使ったり、会話を開き直したりすると、パネルは過去の回答が必要かどうかを AI ごとに記録します。1つでも必要な場合は、その質問の送信先すべてに他の AI の回答を含む同じ抜粋が届くことがあります。履歴の引用は最大16件、1件あたり2,500文字、合計12,000文字までです。ワークフローでは、ある AI の回答を別の AI に渡すこともあります。機密情報を扱う場合は、送信先を変える前に「新しい会話」を始めてください。
 質問は各 AI のページに直接送信します。設定、履歴、任意の HackMD トークンは端末に保存します。「公開」を選んだ場合だけ、今の会話とトークンを HackMD に送信します。開発者のサーバーやアクセス解析はなく、モデルの API キーも不要です。
 
 注意
@@ -291,20 +300,23 @@ Modi
 • Rundtisch: vier KIs debattieren in fünf Runden bis zur Konvergenz.
 
 Warum zuverlässig
-• Bei allen fünf Anbietern muss die Sendetaste auf der Seite aktiv sein. Die Erweiterung klickt einmal und prüft die Bestätigung. Sie weicht nie auf die Eingabetaste (Enter) aus.
+• Alle fünf Dienste brauchen eine aktive Sendetaste. Auch in einem gemeinsamen Bereich überspringt die Erweiterung Tasten, die eindeutig zu einem anderen Eingabefeld gehören. Sie klickt einmal, prüft den Versand und drückt nie Enter.
 • Eine eigene ID pro Anfrage ordnet verspätete Antworten dem richtigen Schritt zu.
 • „Stopp“ beendet das Warten auf Antworten und fordert die Anbieter auf, die Ausgabe zu stoppen.
-• Am Rundtisch kannst du einen Beitrag überspringen oder abbrechen. Jeder neue Versuch erhält eine eigene Anfrage-ID. Bei erfolgreichem oder unklarem Versand ist „Erneut versuchen“ deaktiviert.
+• Am Rundtisch kannst du Beiträge überspringen oder abbrechen. „Erneut versuchen“ nutzt eine neue ID und ist bei bestätigtem oder unklarem Versand gesperrt. Die automatische Wiederherstellung erlaubt höchstens zwei Versuche pro Beitrag. Der erste zählt mit, auch nach einem Neustart des Service Workers.
 • „Bereit“ hängt von der Seite ab. Bei Grok können schon Bedienelemente für die laufende Antwort genügen, bei Meta AI ein aktives Eingabefeld für Gäste. Beim Senden kann eine Anmeldung nötig sein.
+• Sichere Entwürfe vor dem Chatwechsel. Die Tabs öffnen die gespeicherten Links. Prüfe nach einer Weiterleitung auch bei „Bereit“, welcher Chat offen ist. Scheitert der Wechsel oder das Speichern, bleibt „Senden“ bis zum erfolgreichen Neuversuch gesperrt. Ein als offen gespeicherter Wechsel blockiert „Senden“ auch nach erneutem Öffnen des Panels.
 
 Außerdem
-• „Neuer Chat“ lässt das bisherige Gespräch im Verlauf. Zum Entfernen wähle es aus und klicke auf „Löschen“. Lokal bleiben bis zu 30 Chats gespeichert. Bei mehr als 7.500.000 Byte entfernt die Erweiterung automatisch ältere Chats. Ist der neueste Chat allein zu groß, kürzt sie ihn um die ältesten Nachrichten.
+• „Neuer Chat“ behält den bisherigen Chat. Zum Entfernen wähle ihn aus und klicke auf „Löschen“. Lokal bleiben bis zu 30 Chats. Bei mehr als 7.500.000 Byte entfallen ältere Chats. Ist der neueste allein zu groß, entfallen seine ältesten Nachrichten.
+• „Neuer Tab“ behält den Entwurf und den Link zum bisherigen Chat, bis eine neue Chat-URL vorliegt. Nach bestätigtem Versand folgt der Link der Chat-URL auch bei Fehlern. Eine Teilantwort oder ein Fehler allein genügt nicht.
+• Nutze nur ein Panel. Bei parallelen Änderungen zählt der letzte Speicherstand.
 • Antworten werden als sicheres Markdown dargestellt.
 • Fünf UI-Sprachen: English, 繁體中文, 日本語, Deutsch, 한국어.
 • Optionale Ein-Klick-Veröffentlichung eines Gesprächs auf HackMD (mit deinem eigenen Token).
 
 Datenschutz
-Bei Rückfragen können frühere Nachrichten von dir mitgesendet werden. Wechselst du den Empfänger oder öffnest du einen neuen Anbieter-Tab, kann der neue Empfänger mit der nächsten Frage auch Antworten anderer KIs erhalten. Der Auszug umfasst höchstens 16 Nachrichten mit je bis zu 2.500 Zeichen und insgesamt bis zu 12.000 Zeichen. Workflows können Antworten eines Anbieters an einen anderen weitergeben. Wähle bei sensiblen Themen vor dem Empfängerwechsel „Neuer Chat“.
+Rückfragen können frühere Nachrichten von dir enthalten. Nach Empfängerwechsel, neuem Tab oder erneutem Öffnen merkt sich das Panel für jeden Anbieter, ob er frühere Antworten braucht. Dann können alle Empfänger denselben Auszug mit KI-Antworten erhalten (maximal 16 Nachrichten, je 2.500 Zeichen, insgesamt 12.000 Zeichen). Workflows können Antworten an andere Anbieter weitergeben. Bei sensiblen Themen vor dem Wechsel „Neuer Chat“ wählen.
 Prompts gehen direkt an die Seiten der Anbieter. Einstellungen, Verlauf und optionaler HackMD-Token liegen lokal im Browser. Nur „Veröffentlichen“ sendet den aktuellen Chat und das Token an HackMD. Es gibt keinen Entwicklerserver, keine Nutzungsanalyse und keine Modell-API-Schlüssel.
 
 Hinweis
@@ -326,20 +338,23 @@ Multi-AI Chat는 Chrome 측면 패널에서 로그인한 ChatGPT, Claude, Gemini
 • 원탁 토론: 4개 AI가 5라운드로 토론하며 수렴.
 
 안정성
-• 다섯 AI 모두 활성화된 전송 버튼이 필요합니다. 확장 프로그램은 버튼을 한 번 누르고 전송 여부를 확인합니다. 대신 Enter 키를 누르지 않습니다.
+• 다섯 AI 모두 활성화된 전송 버튼이 필요합니다. 다른 입력란 전용 버튼은 건너뛰지만 여러 입력란이 한 영역에 있어도 전송할 수 있습니다. 버튼을 한 번 누른 뒤 전송 여부를 확인하며 대신 Enter 키를 누르지 않습니다.
 • 요청마다 ID를 부여해 늦게 도착한 답변도 해당 단계에 연결합니다.
 • 중지를 누르면 응답 대기를 취소하고 각 AI 페이지에 생성을 멈추도록 요청합니다.
-• 원탁 토론에서 이번 발언을 건너뛰거나 취소할 수 있습니다. 다시 시도할 때는 새 요청 ID를 사용합니다. 이미 전송했거나 전송 여부가 불확실하면 다시 시도 버튼이 비활성화됩니다.
+• 원탁 토론에서 이번 발언을 건너뛰거나 취소할 수 있습니다. 다시 시도할 때는 새 요청 ID를 사용합니다. 이미 전송했거나 전송 여부가 불확실하면 다시 시도 버튼이 비활성화됩니다. 자동 복구 시 단계별 시도 횟수는 첫 시도를 포함해 최대 두 번입니다. 서비스 워커가 다시 시작돼도 횟수는 유지됩니다.
 • ‘준비됨’은 페이지 상태를 기준으로 표시됩니다. Grok은 답변 생성 제어 버튼만 보여도, Meta AI는 게스트 입력란을 사용할 수 있어도 준비됨으로 표시될 수 있습니다. 전송 시 로그인이 필요할 수 있습니다.
+• 대화를 다시 열기 전에 초안을 저장하세요. 연결된 탭에서 저장된 링크를 열어도 다른 페이지로 이동할 수 있습니다. ‘준비됨’이 표시돼도 원래 대화가 열렸는지 확인하세요. 대화 전환이나 전환 상태 저장에 실패하면 다시 시도해 성공할 때까지 ‘전송’이 비활성화됩니다. 미완료 상태가 저장됐다면 패널을 다시 열어도 재시도해야 합니다.
 
 그 외
 • ‘새 대화’를 시작해도 이전 대화는 기록에 남습니다. 지우려면 대화를 선택하고 ‘삭제’를 누르세요. 기기에 최대 30개 대화를 저장합니다. 저장 기준인 7,500,000바이트를 넘으면 오래된 대화부터 자동으로 삭제합니다. 최신 대화 하나만으로 기준을 넘으면 그 대화에서 가장 오래된 메시지부터 줄입니다.
+• ‘새 탭 사용’은 기존 탭에 초안을 남기고 새 대화 주소를 확인할 때까지 기존 링크를 유지합니다. 전송이 확인되면 답변 도중 오류가 나도 대화 주소에 맞춰 링크를 갱신합니다. 전송 확인 없이 답변 일부나 오류만 받으면 링크를 저장하지 않습니다.
+• 두 패널에서 동시에 편집하면 마지막에 저장한 내용이 남습니다. 한 번에 패널 하나만 사용하세요.
 • 응답은 안전한 Markdown으로 표시.
 • 5개 언어 UI: English, 繁體中文, 日本語, Deutsch, 한국어.
 • 선택적 원클릭 게시: 본인 토큰으로 대화를 HackMD에 게시.
 
 개인정보
-추가 질문에는 이전에 작성한 메시지가 포함될 수 있습니다. 전송 대상을 바꾸거나 AI 탭을 새로 열면 다음 질문과 함께 다른 AI의 답변도 새 대상에게 전달될 수 있습니다. 이전 대화는 최대 16개 메시지, 메시지당 2,500자, 총 12,000자까지 포함됩니다. 워크플로에서도 한 AI의 답변을 다른 AI에 전달할 수 있습니다. 민감한 주제라면 전송 대상을 바꾸기 전에 ‘새 대화’를 시작하세요.
+추가 질문에는 이전에 작성한 메시지가 포함될 수 있습니다. 전송 대상을 바꾸거나 새 탭을 사용하거나 대화를 다시 열면 패널은 이전 답변이 필요한 AI를 개별적으로 기록합니다. 한 곳이라도 필요하면 이번 질문을 받는 모든 AI에 다른 AI의 답변이 담긴 같은 발췌문이 전달될 수 있습니다. 이전 대화는 최대 16개 메시지, 메시지당 2,500자, 총 12,000자까지 포함됩니다. 워크플로에서도 한 AI의 답변을 다른 AI에 전달할 수 있습니다. 민감한 주제라면 전송 대상을 바꾸기 전에 ‘새 대화’를 시작하세요.
 질문은 각 AI 페이지로 직접 전송됩니다. 설정, 기록, 선택 사항인 HackMD 토큰은 기기에 저장합니다. ‘게시’를 누를 때만 현재 대화와 토큰을 HackMD에 보냅니다. 개발자 서버나 이용 분석 기능은 없으며 모델 API 키도 필요 없습니다.
 
 참고
