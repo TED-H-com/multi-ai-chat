@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { interruptResponses, updateResponse } from '../src/sidepanel/responseMessages.ts';
+import { interruptResponses, resumeResponse, updateResponse } from '../src/sidepanel/responseMessages.ts';
 
 test('duplicate final responses are idempotent and retain their original attribution', () => {
   const first = updateResponse([], 'grok', 'request', 'complete', true, 'role.judge');
@@ -56,4 +56,19 @@ test('a checkpoint final replaces only its own persisted interruption exactly on
   assert.equal(resumed[0].content, 'complete');
   assert.equal(resumed[0].modeRole, 'role.pro');
   assert.equal(updateResponse(resumed, 'claude', 'r', 'duplicate', true), resumed);
+});
+
+test('a saved partial reopens only for its own provider and request, then streams and finishes normally', () => {
+  const stream = updateResponse([], 'claude', 'r', 'half', false, 'role.pro');
+  const saved = JSON.parse(JSON.stringify(interruptResponses(stream, '⚠️ Interrupted')));
+  assert.equal(resumeResponse(saved, 'grok', 'r'), saved);
+  assert.equal(resumeResponse(saved, 'claude', 'other'), saved);
+  const reopened = resumeResponse(saved, 'claude', 'r');
+  assert.equal(reopened[0].id, 'r-streaming');
+  assert.equal(resumeResponse(reopened, 'claude', 'r'), reopened);
+  const streaming = updateResponse(reopened, 'claude', 'r', 'half and more', false);
+  assert.equal(streaming[0].content, 'half and more');
+  assert.equal(streaming[0].modeRole, 'role.pro');
+  const final = updateResponse(streaming, 'claude', 'r', 'whole', true);
+  assert.deepEqual([final.length, final[0].id, final[0].content], [1, 'r', 'whole']);
 });

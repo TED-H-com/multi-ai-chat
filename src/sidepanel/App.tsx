@@ -59,7 +59,7 @@ import {
   activeWorkflowAfterStatus,
   shouldClearStepRecovery,
 } from './stepRecoveryMessages';
-import { interruptResponses, shouldInterruptResponses, updateResponse } from './responseMessages';
+import { interruptResponses, resumeResponse, shouldInterruptResponses, updateResponse } from './responseMessages';
 import { mergeProviderUrls, type ProviderTabVersions } from './providerUrls';
 import { planReplay, replayAfterDiagnostic } from './replay';
 import ConnectionBar from './components/ConnectionBar';
@@ -157,8 +157,11 @@ export default function App() {
   const [mode, setMode] = useState<ChatMode>('free');
   const [roles, setRoles] = useState<ModeRoles>(DEFAULT_DEBATE_ROLES);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Requests whose saved partial reply may still be streaming after a reload.
+  const resumableRequestIdsRef = useRef(new Set<string>());
   const interruptStreams = useCallback(() => {
     const warning = `${ERROR_MARKER} ${t('chat.partial')}`;
+    resumableRequestIdsRef.current.clear();
     setMessages(current => interruptResponses(current, warning));
   }, []);
   const [standbyProvider, setStandbyProvider] = useState<AIProvider>(DEFAULT_STANDBY_PROVIDER);
@@ -302,7 +305,13 @@ export default function App() {
         const initial = savedConversations.length ? savedConversations : [selected];
         const savedTargets = selectedActiveTargets(stored.freeTargets, standby);
         const nextRoles = conversationRoles(selected, standby);
-        const nextMessages = Array.isArray(selected.messages) ? selected.messages : [];
+        const savedMessages = Array.isArray(selected.messages) ? selected.messages : [];
+        // A reply saved mid-stream never finishes if its workflow ended while
+        // no panel was listening. Show it as partial until a chunk says otherwise.
+        const nextMessages = interruptResponses(savedMessages, `${ERROR_MARKER} ${t('chat.partial')}`);
+        resumableRequestIdsRef.current = new Set(savedMessages.flatMap(message => (
+          message.requestId && message.id === `${message.requestId}-streaming` ? [message.requestId] : []
+        )));
         const nextUrls = selected.providerUrls && typeof selected.providerUrls === 'object' && !Array.isArray(selected.providerUrls)
           ? selected.providerUrls
           : {};
@@ -381,7 +390,10 @@ export default function App() {
           const done = message.action === 'RESPONSE_DONE';
           const text = String((message.payload as string | undefined) ?? '');
           const content = done ? humanizeError(text) : text;
-          setMessages(current => updateResponse(current, provider, requestId, content, done, role));
+          const resumed = requestId && resumableRequestIdsRef.current.delete(requestId) && !done ? requestId : undefined;
+          setMessages(current => updateResponse(
+            resumed ? resumeResponse(current, provider, resumed) : current, provider, requestId, content, done, role,
+          ));
           break;
         }
         case 'STEP_RECOVERY_REQUIRED': {
@@ -778,10 +790,13 @@ export default function App() {
     activeWorkflowIdRef.current = undefined;
     const committed = commitCurrentConversation();
     const nextRoles = conversationRoles(conversation, standbyProvider);
+    // No workflow can still be writing a reply saved mid-stream in another chat.
+    const nextMessages = interruptResponses(conversation.messages ?? [], `${ERROR_MARKER} ${t('chat.partial')}`);
+    resumableRequestIdsRef.current.clear();
     persistInputsRef.current = {
       conversations: committed,
       activeConversationId: conversation.id,
-      messages: conversation.messages ?? [],
+      messages: nextMessages,
       mode: conversation.mode,
       roles: nextRoles,
       providerUrls: conversation.providerUrls ?? {},
@@ -789,9 +804,9 @@ export default function App() {
     setConversations(committed);
     setActiveConversationId(conversation.id);
     activeConversationIdRef.current = conversation.id;
-    setMessages(conversation.messages ?? []);
+    setMessages(nextMessages);
     setProviderUrls(conversation.providerUrls ?? {});
-    setReplayProviders(conversation.messages?.length ? PROVIDERS : []);
+    setReplayProviders(nextMessages.length ? PROVIDERS : []);
     setMode(conversation.mode);
     setRoles(nextRoles);
     setTrace([]);

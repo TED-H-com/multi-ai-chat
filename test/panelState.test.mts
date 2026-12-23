@@ -6,6 +6,7 @@ import { setImmediate } from 'node:timers/promises';
 import vm from 'node:vm';
 import ts from 'typescript-legacy';
 import type { Conversation } from '../src/shared/types.ts';
+import { ERROR_MARKER } from '../src/shared/errors.ts';
 import { t } from '../src/shared/i18n.ts';
 import { ALL_PROVIDERS } from '../src/shared/providerSelection.ts';
 import { mergeProviderUrls } from '../src/sidepanel/providerUrls.ts';
@@ -103,10 +104,12 @@ function mountPanel(selected = chat('local')) {
   };
   let receive!: (message: object) => void;
   const sent: any[] = [];
+  const clients: { clientId: string; sessionId: string }[] = [];
   const runtime = {
     onMessage: { addListener(fn: typeof receive) { receive = fn; }, removeListener() {} },
     async sendMessage(message: any) {
       if (message.action === 'SEND_MESSAGE') sent.push(message.payload);
+      if (message.action === 'GET_CONNECTIONS') clients.push(message.payload);
       if (message.action === 'RESET_PROVIDER_SESSIONS') return new Promise(() => {});
       return { ok: true };
     },
@@ -167,6 +170,8 @@ function mountPanel(selected = chat('local')) {
   reads.length = 0;
   return {
     stored, reads, writes, ui, sent, receive, render,
+    // The scope this panel last announced to the worker.
+    client: () => clients.at(-1)!,
     focus: () => window.dispatchEvent(new Event('focus')),
     visibility(state: string) {
       document.visibilityState = state;
@@ -310,4 +315,85 @@ test('a turn started during a focus read survives a foreign revision and saves o
   assert.equal(panel.writes.length, 2);
   assert.equal(panel.stored.conversations[0].messages.at(-1)?.content, 'answer');
   assert.equal(panel.stored.conversationRevision, 6);
+});
+
+function savedMidStream(): Conversation {
+  const saved = chat('local');
+  saved.messages.push({ id: 'r-streaming', role: 'ai', provider: 'claude', requestId: 'r', content: 'half', timestamp: 2 });
+  return saved;
+}
+const PARTIAL = `${ERROR_MARKER} ${t('chat.partial')}\n\nhalf`;
+const lastMessage = (panel: ReturnType<typeof mountPanel>) => {
+  const { id, content } = panel.ui.ChatArea.messages.at(-1);
+  return { id, content };
+};
+
+test('a reply saved mid-stream reopens as partial and resumes while its workflow is still running', () => {
+  const panel = mountPanel(savedMidStream());
+  assert.deepEqual(lastMessage(panel), { id: 'r-interrupted', content: PARTIAL });
+  // Loading the saved partial is not an edit.
+  panel.close();
+  assert.deepEqual(panel.writes, []);
+
+  const scope = { ...panel.client(), workflowId: 'running' };
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: 'workflow.starting' } });
+  panel.receive({ action: 'RESPONSE_CHUNK', workflowId: 'running', provider: 'claude', requestId: 'r', payload: 'half and more' });
+  panel.render();
+  assert.deepEqual(lastMessage(panel), { id: 'r-streaming', content: 'half and more' });
+  panel.receive({ action: 'RESPONSE_DONE', workflowId: 'running', provider: 'claude', requestId: 'r', payload: 'whole' });
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: '', done: true } });
+  panel.render();
+  assert.deepEqual(lastMessage(panel), { id: 'r', content: 'whole' });
+  assert.equal(panel.ui.ChatArea.messages.length, 2);
+});
+
+test('a reply saved mid-stream stays partial when its workflow ended while the panel was closed', () => {
+  const panel = mountPanel(savedMidStream());
+  // Nothing is running, so a stray chunk has no workflow to belong to.
+  panel.receive({ action: 'RESPONSE_CHUNK', workflowId: 'gone', provider: 'claude', requestId: 'r', payload: 'stray' });
+  panel.render();
+  assert.deepEqual(lastMessage(panel), { id: 'r-interrupted', content: PARTIAL });
+
+  panel.ui.InputBar.onSend('next question');
+  panel.render();
+  const scope = panel.sent[0];
+  panel.receive({ action: 'RESPONSE_DONE', workflowId: scope.workflowId, provider: 'grok', requestId: 'n', payload: 'new answer' });
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: '', done: true } });
+  panel.render();
+  // The old partial keeps a single warning and is not rewritten by the new turn.
+  assert.deepEqual(panel.ui.ChatArea.messages.map((message: { id: string }) => message.id).slice(1, 2), ['r-interrupted']);
+  assert.equal(panel.ui.ChatArea.messages[1].content, PARTIAL);
+  assert.equal(lastMessage(panel).content, 'new answer');
+});
+
+test('a saved partial cannot be reopened after its workflow reports the end', () => {
+  const panel = mountPanel(savedMidStream());
+  const scope = { ...panel.client(), workflowId: 'running' };
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: 'workflow.starting' } });
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: '', done: true } });
+  panel.receive({ action: 'RESPONSE_CHUNK', workflowId: 'running', provider: 'claude', requestId: 'r', payload: 'late' });
+  panel.render();
+  assert.deepEqual(lastMessage(panel), { id: 'r-interrupted', content: PARTIAL });
+  // A recovered final answer may still replace it once.
+  panel.receive({ action: 'RESPONSE_DONE', workflowId: 'running', provider: 'claude', requestId: 'r', payload: 'whole' });
+  panel.render();
+  assert.deepEqual(lastMessage(panel), { id: 'r', content: 'whole' });
+});
+
+test('switching to a chat saved mid-stream shows its reply as partial', () => {
+  const panel = mountPanel();
+  panel.stored.conversations = [chat('local'), savedMidStream()];
+  panel.stored.conversations[1].id = 'other';
+  panel.stored.conversations[1].title = 'other';
+  panel.stored.conversationRevision++;
+  panel.focus();
+  return setImmediate().then(() => {
+    panel.render();
+    panel.render();
+    panel.ui[t('app.menu')].onClick();
+    panel.render();
+    panel.ui.other.onClick();
+    panel.render();
+    assert.deepEqual(lastMessage(panel), { id: 'r-interrupted', content: PARTIAL });
+  });
 });

@@ -30,6 +30,16 @@ export function interruptResponses(messages: ChatMessage[], warning: string): Ch
     : message);
 }
 
+// A reopened panel marks a saved streaming reply as interrupted before it can
+// know whether the workflow is still running. Let its next chunk reopen it.
+export function resumeResponse(messages: ChatMessage[], provider: AIProvider, requestId: string): ChatMessage[] {
+  const index = messages.findIndex(message => message.id === `${requestId}-interrupted` && message.provider === provider);
+  if (index < 0) return messages;
+  const copy = messages.slice();
+  copy[index] = { ...messages[index], id: `${requestId}-streaming` };
+  return copy;
+}
+
 export function shouldInterruptResponses(status: Pick<WorkflowStatusPayload, 'done' | 'cancelled'>): boolean {
   // A tab can close after a chunk and leave only a separate system error.
   return Boolean(status.done);
