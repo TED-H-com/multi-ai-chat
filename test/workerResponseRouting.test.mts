@@ -75,6 +75,27 @@ test('malformed provider diagnostics cannot smuggle text or invalid counts into 
   }
 });
 
+// The worker derives the code of a failed reply and of the recovery it opens
+// itself. A well-formed key the extension never reports is page text too.
+for (const [key, expected] of [
+  ['private.client.name', 'unstructured_provider_error'],
+  ['error.send_rejected', 'error.send_rejected'],
+] as const) {
+  test(`a reply envelope with ${key} gives the response and recovery diagnostics ${expected}`, async t => {
+    const { app, running, request } = await start(t);
+    app.fail(request, `[Error: ${encodeError(key)}]`);
+    await setImmediate();
+    const decision = recovery(app);
+    assert.ok(decision);
+    const codes = Object.fromEntries(diagnostics(app)
+      .filter(event => event.stage === 'response_error' || event.stage === 'recovery_required')
+      .map(event => [event.stage, event.failureCode]));
+    assert.deepEqual(codes, { response_error: expected, recovery_required: expected });
+    assert.equal((await app.command({ action: 'RESOLVE_STEP_RECOVERY', payload: { ...decision, action: 'cancel' } })).ok, true);
+    await running;
+  });
+}
+
 test('out-of-scope submission reports cannot save a thread link or disable a legitimate Retry', async t => {
   const { app, request, running } = await start(t);
   const report = { ...request, action: 'PROVIDER_REQUEST_STATE',
