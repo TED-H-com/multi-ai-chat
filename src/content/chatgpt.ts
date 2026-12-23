@@ -62,6 +62,7 @@ createContentScript({
   ],
   sendButtonFilter: isChatGptSendControl,
   userMessageSelectors: CHATGPT_USER_MESSAGE_SELECTORS,
+  userMessageTracking: 'semantic-count',
   requireSameComposerForClearConfirmation: true,
 
   // Response container — ChatGPT uses multiple assistant messages

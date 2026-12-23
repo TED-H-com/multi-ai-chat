@@ -23,6 +23,7 @@ function content(t: TestContext, options: {
   deferFirstInjection?: boolean;
   injectMismatch?: boolean;
   useGrokAdapter?: boolean;
+  useChatGptAdapter?: boolean;
   loggedOut?: boolean;
   useGeminiAdapter?: boolean;
   useClaudeAdapter?: boolean;
@@ -84,6 +85,7 @@ function content(t: TestContext, options: {
     isConnected = true;
     focus() { document.activeElement = this; }
     closest(_selector: string): unknown { return null; }
+    matches(_selector: string) { return false; }
     getAttribute() { return null; }
     hasAttribute() { return false; }
     getClientRects() { return [{}]; }
@@ -176,6 +178,11 @@ function content(t: TestContext, options: {
     load(fileURLToPath(new URL('../src/content/grok.ts', import.meta.url)));
     captureAdapter = false;
   }
+  if (options.useChatGptAdapter) {
+    captureAdapter = true;
+    load(fileURLToPath(new URL('../src/content/chatgpt.ts', import.meta.url)));
+    captureAdapter = false;
+  }
   if (options.useGeminiAdapter) {
     captureAdapter = true;
     load(fileURLToPath(new URL('../src/content/gemini.ts', import.meta.url)));
@@ -186,11 +193,11 @@ function content(t: TestContext, options: {
     load(fileURLToPath(new URL('../src/content/claude.ts', import.meta.url)));
     captureAdapter = false;
   }
-  const singleMode = Boolean(options.single || options.useGeminiAdapter || options.useClaudeAdapter);
+  const singleMode = Boolean(options.single || options.useGeminiAdapter || options.useClaudeAdapter || options.useChatGptAdapter);
   load(fileURLToPath(new URL('../src/content/base.ts', import.meta.url))).createContentScript({
     ...adapterConfig,
     provider: 'grok', inputSelectors: ['#input'], sendButtonSelectors: options.useClaudeAdapter ? adapterConfig.sendButtonSelectors : ['#send'],
-    userMessageSelectors: ['#user'], userMessageTracking: 'semantic-count',
+    userMessageSelectors: ['#user'], userMessageTracking: options.useChatGptAdapter ? adapterConfig.userMessageTracking : 'semantic-count',
     sendConfirmation: options.useGrokAdapter || options.useClaudeAdapter ? adapterConfig.sendConfirmation
       : singleMode ? 'single-activation' : options.strict === false ? 'heuristic' : 'matching-user-message',
     userMessageText: options.useGrokAdapter ? adapterConfig.userMessageText : undefined,
@@ -214,7 +221,7 @@ function content(t: TestContext, options: {
         return new Promise<void>(resolve => { releaseInjection = resolve; });
       }
     },
-    doneDelay: 1000, chunkDebounce: 0,
+    doneDelay: options.useChatGptAdapter ? adapterConfig.doneDelay : 1000, chunkDebounce: 0,
   });
   t.after(() => window.__multiAiChat_grok.dispose());
   const command = (message: any): Promise<any> => new Promise(resolve => listener(message, {}, resolve));
@@ -245,6 +252,8 @@ function content(t: TestContext, options: {
     stopClicks: () => stopClicks,
     accepted(text = 'prompt') {
       const user = Object.assign(new Element(), { textContent: text });
+      const earlier = new Set(responses);
+      user.compareDocumentPosition = (candidate?: Element) => candidate && earlier.has(candidate) ? 2 : 4;
       if (options.grokPromptMarkdown) {
         const promptMarkdown = Object.assign(new Element(), {
           textContent: text,
@@ -256,6 +265,7 @@ function content(t: TestContext, options: {
       users.push(user); mutation();
     },
     answer(text: string, notify = true) { responses.push(Object.assign(new Element(), { textContent: text })); if (notify) mutation(); },
+    unmountLastAnswer() { responses.pop(); mutation(); },
     remountAnswers() {
       const texts = responses.map((response) => response.textContent);
       responses.splice(0, responses.length, ...texts.map((textContent) => Object.assign(new Element(), { textContent })));
@@ -607,6 +617,46 @@ test('an orphan response during awaited single-mode insertion cannot finish or r
   assert.equal(app.done().length, 1);
   assert.equal(app.done()[0]?.payload, 'response after actual Send');
   assert.equal(app.chunks().some((message) => message.payload === 'orphan during injection'), false);
+});
+
+test('ChatGPT delivers only C when history shrinks from A and B to A after Send', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.answer('A'); app.answer('B');
+  await app.send(); await app.advance(800);
+  app.unmountLastAnswer();
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+  app.answer('B'); app.answer('C');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks().map(message => message.payload), ['C']);
+  assert.deepEqual(app.done().map(message => message.payload), ['C']);
+});
+
+test('a same-count replacement must follow the new matching user turn', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.answer('old answer');
+  await app.send(); await app.advance(800);
+  app.unmountLastAnswer(); app.answer('old answer with restored formatting');
+  assert.deepEqual(app.chunks(), []);
+  app.accepted();
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+  app.unmountLastAnswer(); app.answer('current answer');
+  await app.advance(3500);
+  assert.deepEqual(app.done().map(message => message.payload), ['current answer']);
+});
+
+test('remounting a previous copy of the ChatGPT prompt cannot confirm a changed historical answer', async t => {
+  const app = content(t, { useChatGptAdapter: true });
+  app.accepted(); app.answer('old answer');
+  await app.send(); await app.advance(800);
+  app.remountUser({ textContent: 'prompt', isConnected: true, compareDocumentPosition: () => 4 });
+  app.unmountLastAnswer(); app.answer('old answer with restored formatting');
+  await app.advance(3500);
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
 });
 
 test('semantic single-mode tracking ignores a remount of the same old response after Send', async t => {

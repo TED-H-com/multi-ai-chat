@@ -575,9 +575,9 @@ export function createContentScript(config: ContentScriptConfig): void {
     return (element as HTMLElement).innerText || element.textContent || '';
   }
 
-  function hasNewMatchingUserMessage(): boolean {
+  function hasNewMatchingUserMessage(requireLiveAnchor = anchorSemanticResponsesAfterMatchingUserMessage): boolean {
     if (sawMatchingUserMessage) {
-      if (!anchorSemanticResponsesAfterMatchingUserMessage || matchingUserMessageElement?.isConnected) {
+      if (!requireLiveAnchor || matchingUserMessageElement?.isConnected) {
         return true;
       }
       // React may remount the confirmed user bubble. Reacquire the actual live element so
@@ -672,17 +672,22 @@ export function createContentScript(config: ContentScriptConfig): void {
 
   function getLatestResponseText(): string | null {
     if (sendConfirmation === 'single-activation' && !sendDispatched) return null;
-    const currentTurnConfirmed = !requireMatchingUserMessageForGenerationSignals
-      || hasNewMatchingUserMessage();
+    if (requireMatchingUserMessageForGenerationSignals && !hasNewMatchingUserMessage()) return null;
     if (responseTracking === 'semantic-latest') {
+      const responses = querySemanticResponses();
+      // A change in a historical slot is only attributable to this request
+      // when the slot now follows its newly submitted user message.
+      const currentTurnConfirmed = responses.length > semanticResponseBaseline.count
+        || (responses.length === semanticResponseBaseline.count && responses.length > 0
+          && hasNewMatchingUserMessage(true) && matchingUserMessageElement !== undefined
+          && responsesFollowingAnchor(responses.slice(-1), matchingUserMessageElement).length > 0);
       return currentSemanticResponseText(
-        querySemanticResponses(),
+        responses,
         semanticResponseBaseline,
         extractResponseText,
         currentTurnConfirmed,
       );
     }
-    if (!currentTurnConfirmed) return null;
     const responses = queryResponses();
     for (let index = responses.length - 1; index >= 0; index -= 1) {
       const response = responses[index];
