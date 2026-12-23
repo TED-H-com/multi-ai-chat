@@ -21,18 +21,19 @@ Ask once and put four AIs to work. Multi-AI Chat is a lightweight Chrome Side Pa
 A provider tab has stopped responding. Let the current run finish or stop it before switching tabs.
 
 1. **AI connections** Select the provider to focus its tab. Sign in if asked.
-2. **Use new tab** If the page is stuck, open a fresh chat. Your draft stays in the original tab.
+2. **Use new tab** If the page is stuck, open a fresh chat. Your draft stays in the original tab. The saved link stays available until the extension captures a new thread URL.
 3. **Check the model** Choose an available model on the provider page and wait for Ready.
 4. **Continue** Check the last message on the site before sending again.
 
-- To return to a saved thread, choose Reopen this conversation. This navigates linked tabs, so save any drafts in those tabs first. Retry a failed switch before sending.
+- Save drafts first. **Reopen this conversation** opens the saved links in the connected tabs. A provider may redirect you to sign-in, its home page or a different URL. **Ready** means the page appears usable. Check which thread opened.
+- If the panel cannot record or complete a switch, **Send** stays disabled until you retry successfully. If the panel saved the pending switch, reopening it won’t enable Send.
 - If a local save fails, retry or export before closing. Selecting an older chat cannot evict newer history to make it fit.
-- After Stop or a worker interruption, partial answers stay visible and are excluded from follow-ups. A recovered final answer can replace its partial once. Step recovery removes the failed request’s partial.
+- After Stop, an error or a worker interruption, partial answers stay visible and are excluded from follow-ups. A recovered final answer can replace its partial once. Step recovery removes the failed request’s partial.
 - Meta AI requires site access. HackMD publishing times out after 20 seconds, rejects redirects and checks the note link.
 
 ### Run the local Chromium test
 
-Use Node.js 22.18 or later. Publishing tests need a POSIX shell with Bash and jq. Packaging needs Python 3. For the Chromium smoke test on Linux, install OpenSSL and run the commands below from the project root. Four local fixtures stream two turns. The test checks the draft and reloads the saved chat.
+Use Node.js 22.18 or later. Publishing tests need a POSIX shell with Bash and jq. Packaging needs Python 3. `npm run verify` checks types, builds the extension, runs tests and checks versions. On Linux, install OpenSSL and run these commands from the project root. Chromium checks the draft, both prompts and streamed replies on four local pages, then reloads all ten finished messages.
 
 ```sh
 npm ci
@@ -57,9 +58,9 @@ The worker verifies tab origins and serializes connection changes. Old ChatGPT l
 
 ## What changed in v0.5.0
 
-- **Connections.** Open a fresh tab without disturbing the original draft. Retry a failed conversation switch. Restore older ChatGPT links.
+- **Connections.** After confirmed submission, the saved link follows the thread URL even if the reply fails. A partial reply or error alone saves no link.
 - **Sending.** Grok and Gemini check native input. The adapters protect drafts and avoid repeating uncertain sends.
-- **History.** Retry a failed save or export the chat. The panel limits replay and scans recent replies first.
+- **History.** An idle panel reloads changed history when it regains focus or becomes visible. Closing it starts any pending save immediately. Use one panel at a time. With simultaneous edits, the last save wins.
 - **Verification.** Chromium tests two turns with local fixtures. Live signed-in flows remain unverified. Meta AI is experimental and off by default. [Release notes](./store/RELEASE-v0.5.0.md)
 
 ## Choose your edition
@@ -92,7 +93,9 @@ Both editions use the providers' web sessions and do not require model API keys.
 
 Roundtable lets you skip a contribution or cancel. Retry uses a new request ID and is disabled if the send succeeded or is uncertain. In manual recovery you have four minutes to decide.
 
-On all five provider pages, the extension needs an enabled Send button. It clicks once and checks for confirmation. If the button is missing, it stops without pressing Enter.
+Automatic recovery allows at most two attempts per turn, including the first, even across service-worker restarts. If saving progress at startup or restore fails, or cleanup fails, the run ends and you can change connections again.
+
+All five providers need an enabled Send button. The extension skips buttons clearly tied to another editor, allows shared layouts, clicks once and checks for confirmation. It never falls back to Enter.
 
 The interface language is separate from the answer language. Instructions prioritize explicit language or translation requests, then applicable preferences from this conversation, then the language of your task. Quotes and earlier AI replies are reference material. Replay may omit older messages and shorten long ones.
 
@@ -106,13 +109,13 @@ Gemini uses native text insertion and checks the full prompt, including line bre
 
 [Install Multi-AI Chat from the Chrome Web Store](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah). Chrome installs approved updates automatically, so this is the best option for regular use.
 
-The Chrome Web Store listing is **v0.3.0** (updated 2026-09-23) and includes experimental Meta AI. Chrome rolls updates out gradually, so a given user may not have v0.3.0 yet.
+The Chrome Web Store updates separately from GitHub, after the Store workflow uploads the package and Google approves it. The listing may show an older version (v0.3.0 at the time of writing). [Publishing procedure](./store/PUBLISHING-RECOVERY.md)
 
 ### Manual or developer install
 
 The GitHub Release ZIP is a manual backup that can be loaded as an unpacked extension; no source build is required.
 
-> Use the GitHub v0.5.0 ZIP for manual installation. Chrome Web Store submission is pending.
+> Use the [GitHub v0.5.0 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) for manual installation.
 
 1. Download [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) and its [checksum file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256).
 2. Verify the archive. The expected SHA-256 is `__SHA256_V050__`.
@@ -133,7 +136,7 @@ For updates, export important conversations first. Replace the contents of the s
 
 ### Build from source
 
-Use Chrome 114+, Node.js 22.18 or later, npm and Git. Publishing tests require a POSIX shell with Bash and jq. Packaging requires Python 3.
+Use Chrome 114+, Node.js 22.18 or later, npm and Git. Publishing tests require a POSIX shell with Bash and jq. Packaging requires Python 3. The Store client uses Bash 3.2+, curl and jq.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git
@@ -173,7 +176,7 @@ Keep the Side Panel open while a serial workflow is running.
 
 Prompts go directly to provider pages. There is **no Multi-AI Chat server, analytics, tracking, advertising, telemetry or model API key**. Only trusted extension contexts can read the optional HackMD token. Provider and HackMD privacy policies apply.
 
-Follow-ups can include earlier messages you wrote. If you change recipients or open a fresh provider tab, the next prompt can also send other AIs’ answers to the new recipient. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
+Follow-ups can include earlier messages you wrote. After a recipient change, a fresh tab or a reopened chat, the panel tracks which providers still need earlier answers. If one does, all providers receiving that prompt can see the same excerpt, including other AIs’ answers. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
 
 New chat keeps the previous conversation in history. Select it and choose Delete to remove it. Chrome stores up to 30 chats locally. To stay within a 7,500,000-byte budget, the extension automatically drops older chats or trims the oldest messages if the newest chat alone is too large.
 

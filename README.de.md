@@ -21,18 +21,19 @@ Einmal fragen, vier KIs gemeinsam einsetzen. Multi-AI Chat ist ein leichtes Chro
 Wenn ein Tab nicht reagiert, warte das Ende des Durchlaufs ab oder stoppe ihn vor dem Wechsel.
 
 1. **KI-Verbindungen** Wähle den Dienst, um seinen Tab anzuzeigen. Melde dich bei Bedarf an.
-2. **Neuer Tab** Hängt die Seite, öffne einen neuen Chat. Der Entwurf bleibt im alten Tab.
+2. **Neuer Tab** Hängt die Seite, öffne einen neuen Chat. Der Entwurf bleibt im alten Tab. Der gespeicherte Link bleibt erhalten, bis die Erweiterung die neue Chat-URL erfasst.
 3. **Modell prüfen** Wähle auf der Seite ein verfügbares Modell und warte auf „Bereit“.
 4. **Weiterfragen** Prüfe vor erneutem Senden auf der Seite, ob die letzte Nachricht angekommen ist.
 
-- Mit „Chat erneut öffnen“ kehrst du zum gespeicherten Gespräch zurück. Sichere vorher Entwürfe in den verknüpften Tabs, da diese andere Seiten laden. Bei einem Fehler wiederhole den Wechsel vor dem Senden.
+- Sichere zuerst deine Entwürfe. „Chat erneut öffnen“ ruft die gespeicherten Links in den verknüpften Tabs auf. Der Dienst kann dich zur Anmeldung, zur Startseite oder zu einer anderen URL weiterleiten. „Bereit“ bezieht sich nur auf die Seite. Prüfe, welcher Chat geöffnet ist.
+- Schlägt der Chatwechsel oder das Speichern des Wechsels fehl, bleibt „Senden“ bis zum erfolgreichen Neuversuch gesperrt. Ein als offen gespeicherter Wechsel sperrt „Senden“ auch nach erneutem Öffnen des Panels.
 - Schlägt das Speichern fehl, versuche es erneut oder exportiere den Chat vor dem Schließen. Die Auswahl eines alten Chats verdrängt bei Platzmangel keine neueren Gespräche.
-- Nach „Stopp“ oder einer Unterbrechung des Workers bleibt die Teilantwort sichtbar. Sie wird bei Rückfragen ausgelassen. Eine wiederhergestellte vollständige Antwort kann sie einmal ersetzen. Bei der Wiederherstellung eines fehlgeschlagenen Schritts entfernt das Panel dessen Teilantwort.
+- Nach „Stopp“, einem Fehler oder einer Unterbrechung des Workers bleibt die Teilantwort sichtbar. Sie wird bei Rückfragen ausgelassen. Eine wiederhergestellte vollständige Antwort kann sie einmal ersetzen. Bei der Wiederherstellung eines fehlgeschlagenen Schritts entfernt das Panel dessen Teilantwort.
 - Meta AI benötigt Websitezugriff. Beim Veröffentlichen auf HackMD gilt ein Zeitlimit von 20 Sekunden. Die Erweiterung lehnt Weiterleitungen ab und prüft den Link zur Notiz.
 
 ### Chromium lokal testen
 
-Verwende Node.js ab 22.18. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. Installiere für den Chromium-Test unter Linux OpenSSL und führe die Befehle im Projektverzeichnis aus. Der Test prüft zwei Streaming-Runden mit vier lokalen Testseiten, den Entwurf und das Neuladen des Chats.
+Verwende Node.js ab 22.18. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. `npm run verify` prüft die Typen, baut die Erweiterung, führt die Tests aus und gleicht die Versionen ab. Installiere unter Linux OpenSSL und führe die Befehle im Projektverzeichnis aus. Chromium prüft den Entwurf und auf vier lokalen Testseiten beide Fragen und die gestreamten Antworten. Danach lädt es alle zehn vollständigen Nachrichten neu.
 
 ```sh
 npm ci
@@ -57,9 +58,9 @@ Der Worker prüft die Herkunft der Tabs und führt Verbindungswechsel nacheinand
 
 ## Änderungen in v0.5.0
 
-- **Verbindungen.** Öffne einen neuen Tab und behalte den Entwurf im bisherigen Tab. Wiederhole einen fehlgeschlagenen Chatwechsel oder öffne alte ChatGPT-Links.
+- **Verbindungen.** Nach bestätigtem Versand wird der Link auch bei einem Antwortfehler auf die neue Chat-URL aktualisiert. Eine Teilantwort oder ein Fehler allein reicht dafür nicht aus.
 - **Versand.** Grok und Gemini prüfen die Eingabe im nativen Editor. Die Erweiterung schützt Entwürfe und sendet bei unklarem Ergebnis nicht automatisch erneut.
-- **Verlauf.** Versuche bei einem Speicherfehler erneut zu speichern oder exportiere den Chat. Das Panel begrenzt Auszüge und durchsucht die neuesten Antworten zuerst.
+- **Verlauf.** Ein inaktives Panel lädt den geänderten Verlauf neu, sobald es wieder sichtbar ist oder den Fokus erhält. Beim Schließen startet es ausstehende Speichervorgänge sofort. Nutze immer nur ein Panel. Bei gleichzeitigen Änderungen gilt der zuletzt gespeicherte Stand.
 - **Tests.** Chromium prüft zwei Runden mit lokalen Testseiten. Live-Tests mit angemeldeten Konten stehen aus. Meta AI bleibt experimentell und standardmäßig deaktiviert. [Versionshinweise](./store/RELEASE-v0.5.0.md)
 
 ## Die passende Version wählen
@@ -92,7 +93,9 @@ Beide Versionen verwenden die Web-Sitzungen der Provider und benötigen keine Mo
 
 Am Rundtisch kannst du einen Beitrag überspringen oder abbrechen. Jeder neue Versuch erhält eine eigene Anfrage-ID. Bei erfolgreichem oder unklarem Versand ist „Erneut versuchen“ deaktiviert. Bei manueller Wiederherstellung hast du vier Minuten Zeit für die Entscheidung.
 
-Auf allen fünf Anbieterseiten braucht die Erweiterung eine aktive Schaltfläche zum Senden. Sie klickt einmal und prüft die Bestätigung. Fehlt die Schaltfläche, bricht sie ab, ohne Enter zu drücken.
+Die automatische Wiederherstellung erlaubt pro Beitrag höchstens zwei Versuche einschließlich des ersten. Der Zähler bleibt bei einem Neustart des Service Workers erhalten. Scheitert das Speichern beim Start oder Fortsetzen oder das Löschen am Ende, endet der Lauf und du kannst die Verbindungen wieder ändern.
+
+Alle fünf Dienste brauchen eine aktive Sendetaste. Die Erweiterung überspringt Tasten, die eindeutig zu einem anderen Eingabefeld gehören. Ein gemeinsamer Bereich ist kein Hindernis. Sie klickt einmal, prüft die Bestätigung und weicht nie auf Enter aus.
 
 Die Sprache der Oberfläche bestimmt die Antwortsprache nicht. Vorrang haben ausdrückliche Sprach- oder Übersetzungswünsche, dann noch gültige Vorgaben aus diesem Chat und zuletzt die Sprache deiner Aufgabe. Zitate und frühere KI-Antworten dienen als Quellen. Im Auszug können ältere Nachrichten fehlen und lange Texte gekürzt sein.
 
@@ -106,13 +109,13 @@ Bei Gemini fügt die Erweiterung den Text mit der Editorfunktion ein. Sie prüft
 
 [Installiere Multi-AI Chat aus dem Chrome Web Store](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah). Chrome installiert freigegebene Updates automatisch; für die normale Nutzung ist dies die beste Option.
 
-Der Eintrag im Chrome Web Store ist **v0.3.0** (aktualisiert am 2026-09-23) und enthält Meta AI als experimentellen Standby. Chrome rollt Updates schrittweise aus, daher hat ein bestimmter Nutzer v0.3.0 möglicherweise noch nicht.
+Der Chrome Web Store wird unabhängig von GitHub aktualisiert. Bis der Store-Workflow das Paket hochgeladen und Google es freigegeben hat, kann dort eine ältere Version stehen (bei Redaktionsschluss v0.3.0). [Anleitung zur Veröffentlichung](./store/PUBLISHING-RECOVERY.md)
 
 ### Manuelle oder Entwickler-Installation
 
 Die ZIP-Datei aus GitHub Releases dient als manuelle Alternative und kann direkt als entpackte Erweiterung geladen werden; ein Build aus dem Quellcode ist nicht erforderlich.
 
-> Für die manuelle Installation gibt es die ZIP-Datei zu v0.5.0 auf GitHub. Die Einreichung im Chrome Web Store steht noch aus.
+> Lade v0.5.0 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) herunter.
 
 1. Lade [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256) herunter.
 2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `__SHA256_V050__`.
@@ -133,7 +136,7 @@ Exportiere vor dem Update wichtige Gespräche. Ersetze den Inhalt desselben Ordn
 
 ### Aus dem Quellcode bauen
 
-Du brauchst Chrome ab 114, Node.js ab 22.18, npm und Git. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3.
+Du brauchst Chrome ab 114, Node.js ab 22.18, npm und Git. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. Der Store-Client benötigt Bash ab 3.2, curl und jq.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git
@@ -173,7 +176,7 @@ Lass das Side Panel geöffnet, solange ein serieller Workflow läuft.
 
 Prompts gehen direkt an die Seiten der Anbieter. Es gibt **keinen Multi-AI-Chat-Server, keine Analyse, kein Tracking, keine Werbung, keine Telemetrie und keine Modell-API-Schlüssel**. Nur vertrauenswürdige Teile der Erweiterung können das optionale HackMD-Token lesen. Es gelten die Datenschutzrichtlinien der Anbieter und von HackMD.
 
-Bei Rückfragen können frühere Nachrichten von dir mitgesendet werden. Wechselst du den Empfänger oder öffnest du einen neuen Anbieter-Tab, kann der neue Empfänger mit der nächsten Frage auch Antworten anderer KIs erhalten. Der Auszug umfasst höchstens 16 Nachrichten mit je bis zu 2.500 Zeichen und insgesamt bis zu 12.000 Zeichen. Workflows können Antworten eines Anbieters an einen anderen weitergeben. Wähle bei sensiblen Themen vor dem Empfängerwechsel „Neuer Chat“.
+Bei Rückfragen können frühere Nachrichten von dir mitgesendet werden. Wenn du Empfänger änderst, einen neuen Tab verwendest oder einen Chat erneut öffnest, merkt sich das Panel für jeden Anbieter, ob er frühere Antworten braucht. Ist das bei einem Anbieter der Fall, können alle Empfänger dieser Frage denselben Auszug mit Antworten anderer KIs erhalten. Der Auszug umfasst höchstens 16 Nachrichten mit je bis zu 2.500 Zeichen und insgesamt bis zu 12.000 Zeichen. Workflows können Antworten eines Anbieters an einen anderen weitergeben. Wähle bei sensiblen Themen vor dem Empfängerwechsel „Neuer Chat“.
 
 „Neuer Chat“ lässt das bisherige Gespräch im Verlauf. Zum Entfernen wähle es aus und klicke auf „Löschen“. Lokal bleiben bis zu 30 Chats gespeichert. Bei mehr als 7.500.000 Byte entfernt die Erweiterung automatisch ältere Chats. Ist der neueste Chat allein zu groß, kürzt sie ihn um die ältesten Nachrichten.
 
