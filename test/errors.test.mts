@@ -3,13 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { sep } from 'node:path';
 import { encodeError, decodeError, ERROR_MARKER } from '../src/shared/errors.ts';
+import { t } from '../src/shared/i18n.ts';
 import { sourceLoader } from './helpers/sourceModule.mts';
 
 const failureCodes = sourceLoader({}).load('src/shared/failureCodes.ts');
 const FAILURE_KEYS = failureCodes.FAILURE_KEYS as ReadonlySet<string>;
 const failureCode = failureCodes.failureCode as (reason: string) => string;
-import { t } from '../src/shared/i18n.ts';
 
 // 錯誤訊息必須活著穿過三層：content script 的 [Error: …] 信封、
 // 背景 sendSystemError 的 Error: … 信封，中途還被包成 Error 物件再丟出。
@@ -96,7 +97,8 @@ test('只有背景 worker 載入診斷錯誤鍵清單，content script 和側邊
   // is not tree-shaken, so the list must stay in a module only the worker uses.
   const root = new URL('../src/', import.meta.url);
   const importers = readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .filter(file => /\.tsx?$/.test(file) && /from '[./]+(?:shared\/)?failureCodes'/.test(readFileSync(new URL(file, root), 'utf8')));
+    .filter(file => /\.tsx?$/.test(file) && /from '[./]+(?:shared\/)?failureCodes'/.test(readFileSync(new URL(file, root), 'utf8')))
+    .map(file => file.split(sep).join('/'));
   assert.deepEqual(importers, ['background/service-worker.ts']);
   assert.doesNotMatch(readFileSync(new URL('shared/errors.ts', root), 'utf8'), /error\.[a-z_]+'/);
 });
