@@ -1,0 +1,46 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+
+  // Core-correctness lint. `npm run lint` runs inside `npm run verify` and in CI,
+  // so it has to stay green.
+  //
+  // Tool. This project compiles with the native TypeScript 7 compiler, which has
+  // no JavaScript API. Linters that load `typescript` at runtime (typescript-eslint)
+  // cannot parse the code here. oxlint parses TypeScript and TSX itself, and
+  // oxlint-tsgolint supplies type information from the same native compiler.
+  //
+  // Scope. Only rules that catch code that is wrong or dead: the "correctness"
+  // category (with type information), the React hook rules and switch
+  // fallthrough. Style, naming and formatting preferences are not enforced,
+  // because they would block a release without preventing a defect.
+  "plugins": ["typescript", "unicorn", "oxc", "react"],
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "no-fallthrough": "error",
+    "react/rules-of-hooks": "error",
+
+    // React Compiler readiness checks, not defects. The panel is not built with
+    // the compiler. It keeps the latest state in refs on purpose, so that the
+    // save that runs while the panel closes and the long-lived worker listener
+    // never read a stale closure.
+    "react/refs": "off",
+    "react/set-state-in-effect": "off"
+  },
+  "overrides": [
+    {
+      // `test()` and `describe()` from node:test return promises that the test
+      // runner tracks itself.
+      "files": ["test/**"],
+      "rules": {
+        "typescript/no-floating-promises": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["dist/"]
+}
