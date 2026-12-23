@@ -2,19 +2,19 @@
 
 **English** · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [한국어](./README.ko.md)
 
-[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Official website](https://ted-h-com.github.io/multi-ai-chat/) · [v0.5.0 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) · [Desktop edition](https://ted-h-com.github.io/multi-ai-chat-desktop/)
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Official website](https://ted-h-com.github.io/multi-ai-chat/) · [v0.5.1 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1) · [Desktop edition](https://ted-h-com.github.io/multi-ai-chat-desktop/)
 
 Ask once and put four AIs to work. Multi-AI Chat is a lightweight Chrome Side Panel that coordinates your signed-in **ChatGPT, Claude, Gemini, and Grok** tabs. It uses the provider pages you already have access to. There are no model API keys and no separate chat backend.
 
-**Current release: v0.5.0** · Chrome 114+ · Manifest V3 · Five interface languages · MIT
+**Current release: v0.5.1** · Chrome 114+ · Manifest V3 · Five interface languages · MIT
 
-**v0.5.0 includes experimental Meta AI as a standby provider that stays off by default.** The original four remain active by default. In **Settings → Standby provider**, choose one of them to activate Meta AI in its place; exactly four providers stay active. Activating Meta asks for access to meta.ai, and declining keeps Meta on standby. Targets and workflow roles follow the selection, which persists across restarts. Existing tabs and sign-ins are preserved. Meta guest access depends on the current site/region, and an inert or disabled composer is not treated as ready.
+**v0.5.1 includes experimental Meta AI as a standby provider that stays off by default.** The original four remain active by default. In **Settings → Standby provider**, choose one of them to activate Meta AI in its place; exactly four providers stay active. Activating Meta asks for access to meta.ai, and declining keeps Meta on standby. Targets and workflow roles follow the selection, which persists across restarts. Existing tabs and sign-ins are preserved. Meta guest access depends on the current site/region, and an inert or disabled composer is not treated as ready.
 
 > Multi-AI Chat automates third-party web interfaces. A provider redesign can temporarily break page selectors, and automated use may be governed by each provider's terms. Use only accounts and content you are authorized to use.
 
 ![Multi-AI Chat running a multi-provider workflow in Chrome](./store/screenshot-1280x800.png)
 
-## Using v0.5.0
+## Using v0.5.1
 
 ### Reconnect without losing a draft
 
@@ -55,6 +55,12 @@ Local work only. Median time before and after the changes over nine runs on Node
 The worker verifies tab origins and serializes connection changes. Old ChatGPT links move to chatgpt.com without the legacy model parameter. Fresh Claude and Gemini sessions start at /new and /app. The panel caches React separately and sizes history on write.
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## What changed in v0.5.1
+
+- **Answers.** A numbered list that is split, for example by a code block, keeps its numbers, text after a nested list stays in place and code inside a step stays inside it when exported. Content the page hides from screen readers stays out of answers.
+- **Sending and Stop.** ChatGPT and Grok no longer replace a draft that the page restores on focus. Claude no longer stops a prompt whose quoted text spans lines as an existing draft. Transparent controls and hidden Claude Stop buttons are ignored. Grok confirms prompts whose numbered list does not start at 1.
+- **Verification.** CI tests the release ZIP in Chromium against local provider pages and, on every change, runs the side panel check and the Gemini, ChatGPT and Grok page checks. [Release notes](./store/RELEASE-v0.5.1.md)
 
 ## What changed in v0.5.0
 
@@ -115,17 +121,17 @@ The Chrome Web Store updates separately from GitHub, after the Store workflow up
 
 The GitHub Release ZIP is a manual backup that can be loaded as an unpacked extension; no source build is required.
 
-> Use the [GitHub v0.5.0 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) for manual installation.
+> Use the [GitHub v0.5.1 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1) for manual installation.
 
-1. Download [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) and its [checksum file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256).
-2. Verify the archive. The expected SHA-256 is `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`.
+1. Download [`multi-ai-chat-store-v0.5.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip) and its [checksum file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip.sha256).
+2. Verify the archive. The expected SHA-256 is `58d524f472e2e58d9fbfc65a5b98fb1bd16b2da8a9c9461f54db3948da018ce7`.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.1.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.0.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.1.zip
    ```
 
 3. Extract the ZIP to a permanent folder. Its root contains `manifest.json`.
