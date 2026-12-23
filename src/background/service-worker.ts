@@ -910,7 +910,10 @@ async function sendAndWait(
     checkAborted(workflowId);
     const providerError = response.match(/^\[Error:\s*(.+)]$/s);
     if (providerError) {
-      throw new ProviderRequestError(provider, workflowId, requestId, new Error(providerError[1]), true, submission());
+      // A scoped terminal error can confirm an insertion failure. The durable
+      // dispatch guard alone is not evidence that the provider clicked Send.
+      const evidence = pendingResponse?.submission ?? submission();
+      throw new ProviderRequestError(provider, workflowId, requestId, new Error(providerError[1]), true, evidence);
     }
     if (!response.trim()) {
       throw new ProviderRequestError(provider, workflowId, requestId, new Error(encodeError('error.no_response_text', { provider })), true, submission());
@@ -919,7 +922,9 @@ async function sendAndWait(
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     if (error instanceof ProviderRequestError) throw error;
-    throw new ProviderRequestError(provider, workflowId, requestId, error, false, submission());
+    // No prompt can have been delivered before a document was bound.
+    const evidence = pendingResponse && !pendingResponse.documentId ? pendingResponse.submission : submission();
+    throw new ProviderRequestError(provider, workflowId, requestId, error, false, evidence);
   }
 }
 
@@ -964,7 +969,10 @@ function relayProviderRequestState(message: ExtensionMessage, sender: chrome.run
   if (!shouldAcceptProviderState(waiter.providerState, state)) return;
   waiter.providerState = state;
   waiter.submission = preserveStrongestSubmissionEvidence(waiter.submission, payload.submission);
-  void checkpointProviderState(message.requestId, state, waiter.submission, waiter.documentId);
+  void checkpointProviderState(message.requestId, state, waiter.submission, waiter.documentId).catch(() => {
+    // The awaited attempt checkpoint still guards against replay on restart.
+    console.warn('Could not persist provider request state', { provider: waiter.provider, state });
+  });
   void sendWorkflowDiagnostic({
     provider: waiter.provider,
     requestId: message.requestId,
@@ -1247,6 +1255,10 @@ async function checkpointProviderState(
 ): Promise<void> {
   const checkpoint = activeCheckpoint;
   if (!checkpoint?.current || checkpoint.current.requestId !== requestId) return;
+  // Progress reports precede the click and can be the last write to succeed.
+  if (state === 'prompt_inserting' || state === 'prompt_inserted' || state === 'idle') {
+    submission = preserveStrongestSubmissionEvidence(submission, 'uncertain');
+  }
   let next = checkpointTurnState(checkpoint, requestId, state, submission);
   if (documentId && next.current) next = { ...next, current: { ...next.current, documentId } };
   await persistCheckpoint(next);
@@ -1265,7 +1277,9 @@ async function checkpointTurnAttempt(
     provider,
     requestId,
     state: 'prompt_inserting',
-    submission: 'not_submitted',
+    // Persist the risk before delivery. The content script need not wait for
+    // the worker to receive its submission_pending notification before Send.
+    submission: 'uncertain',
     attempt,
   }));
 }
@@ -1475,7 +1489,12 @@ async function reconcileCheckpointRequest(): Promise<void> {
   const state = isProviderRequestState(snapshot?.state) ? snapshot.state : 'idle';
   const observedSubmission = snapshot?.submission === 'not_submitted' || snapshot?.submission === 'uncertain' || snapshot?.submission === 'submitted'
     ? snapshot.submission : submissionEvidenceForState(state);
-  const submission = preserveStrongestSubmissionEvidence(current.submission, observedSubmission);
+  const confirmedUnsent = snapshot?.submission === 'not_submitted'
+    && (state === 'existing_draft' || state === 'recoverable_failure')
+    && (current.state === 'prompt_inserting' || current.state === 'prompt_inserted')
+    && current.submission !== 'submitted';
+  const submission = confirmedUnsent ? 'not_submitted'
+    : preserveStrongestSubmissionEvidence(current.submission, observedSubmission);
   await checkpointProviderState(current.requestId, state, submission, documentId);
   checkAborted(checkpoint.workflowId);
   if (state === 'response_complete' && typeof snapshot?.response === 'string') {
@@ -1545,33 +1564,29 @@ async function resolveCheckpointUncertainty(
   current: NonNullable<WorkflowCheckpoint['current']>,
   submission: SubmissionEvidence,
 ): Promise<void> {
-  if (submission === 'not_submitted') {
-    const checkpoint = activeCheckpoint;
-    if (checkpoint?.current?.requestId === current.requestId) {
-      await persistCheckpoint({ ...checkpoint, current: undefined, updatedAt: Date.now(), lastCheckpointAt: Date.now() });
-    }
-    return;
-  }
+  // An idle or missing document has no evidence about an earlier dispatch,
+  // including for older checkpoints that recorded insertion as not_submitted.
   await resolveCheckpointFailure(current, new ProviderRequestError(
     current.provider,
     activeWorkflowId ?? '',
     current.requestId,
     new Error(encodeError('error.send_unconfirmed', { provider: current.provider })),
     true,
-    submission,
-  ));
+    preserveStrongestSubmissionEvidence(submission, 'uncertain'),
+  ), { manualOnly: true });
 }
 
 async function resolveCheckpointFailure(
   current: NonNullable<WorkflowCheckpoint['current']>,
   error: ProviderRequestError,
+  options: { manualOnly?: boolean } = {},
 ): Promise<void> {
   checkAborted(error.workflowId);
   activeTurn = { key: current.turnKey, provider: current.provider, ...checkpointMetadata(current) };
   const attempt = current.attempt;
   await checkpointFailure(current.turnKey, error, attempt);
   checkAborted(error.workflowId);
-  const automatic = chooseAutonomousRecoveryAction({
+  const automatic = options.manualOnly ? 'manual' : chooseAutonomousRecoveryAction({
     settings: activeCheckpoint?.recovery ?? DEFAULT_AUTONOMOUS_RECOVERY,
     failureKind: classifyProviderFailure(error.message),
     reason: error.message,
@@ -1595,6 +1610,7 @@ async function resolveCheckpointFailure(
   }
   const action = await requestStepRecovery(current.provider, error, error.workflowId, current.requestId, {
     failureAlreadyRecorded: true,
+    manualOnly: options.manualOnly,
   });
   checkAborted(error.workflowId);
   if (action === 'skip') {
@@ -1933,7 +1949,7 @@ async function requestStepRecovery(
   error: unknown,
   workflowId: string,
   failedRequestId: string,
-  options: { failureAlreadyRecorded?: boolean } = {},
+  options: { failureAlreadyRecorded?: boolean; manualOnly?: boolean } = {},
 ): Promise<'retry' | 'skip' | 'cancel'> {
   checkAborted(workflowId);
   if (!activeSessionId || !activeClientId) throw new DOMException('Workflow cancelled', 'AbortError');
@@ -1956,7 +1972,7 @@ async function requestStepRecovery(
     failureCode,
   });
   checkAborted(workflowId);
-  const automatic = chooseAutonomousRecoveryAction({
+  const automatic = options.manualOnly ? 'manual' : chooseAutonomousRecoveryAction({
     settings: checkpoint?.recovery ?? DEFAULT_AUTONOMOUS_RECOVERY,
     failureKind,
     reason: errorMessage(error),

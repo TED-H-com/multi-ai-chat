@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { AI_PROVIDERS } from '../src/shared/constants.ts';
+import type { WorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
 import { worker, waitUntil, completeRemaining } from './helpers/workerHarness.mts';
 
 const reconnect = { action: 'GET_CONNECTIONS', payload: { clientId: 'panel-2', sessionId: 'session' } };
@@ -36,4 +38,111 @@ test('a cancelled restore cannot put its completed answer in a newer workflow', 
   assert.deepEqual(structuredClone(app.local.multiAiWorkflowCheckpoint), before);
   assert.equal(app.broadcasts.some(message => message.payload === 'answer from A'), false);
   await completeRemaining(app, running);
+});
+
+type App = ReturnType<typeof worker>;
+
+function checkpoint(app: App) {
+  return app.local.multiAiWorkflowCheckpoint as WorkflowCheckpoint;
+}
+
+function reportState(app: App, request: App['sent'][number], state: string, submission: string) {
+  const { provider, requestId, workflowId, tabId, documentId } = request;
+  app.receive({ action: 'PROVIDER_REQUEST_STATE', provider, requestId, workflowId, payload: { state, submission } }, {
+    tab: { id: tabId, url: AI_PROVIDERS[provider as keyof typeof AI_PROVIDERS].url }, documentId, frameId: 0,
+  });
+}
+
+function recovery(app: App) {
+  return app.broadcasts.find(message => message.action === 'STEP_RECOVERY_REQUIRED')?.payload;
+}
+
+test('failed pending and accepted writes cannot replay a submitted turn on restart', async t => {
+  const rejected: string[] = [];
+  const first = worker({}, false, {}, [], {
+    beforeLocalSet(updates) {
+      const state = (updates.multiAiWorkflowCheckpoint as WorkflowCheckpoint)?.current?.state;
+      if (state === 'submission_pending' || state === 'submission_accepted') {
+        rejected.push(state);
+        throw new Error('QUOTA_BYTES exceeded');
+      }
+    },
+  });
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'dispatch');
+  const request = first.sent[0];
+  reportState(first, request, 'prompt_inserted', 'not_submitted');
+  reportState(first, request, 'submission_pending', 'uncertain');
+  reportState(first, request, 'submission_accepted', 'submitted');
+  await waitUntil(() => rejected.length === 2, 'both rejected writes');
+  assert.deepEqual(rejected, ['submission_pending', 'submission_accepted']);
+  assert.equal(checkpoint(first).current?.submission, 'uncertain');
+
+  const app = worker(first.local, false, {}, [], { session: first.session });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await waitUntil(() => recovery(app) || app.sent.length > 0, 'recovery after quota errors');
+  assert.equal(app.sent.length, 0);
+  assert.equal(recovery(app).retryAllowed, false);
+  assert.equal(checkpoint(app).current?.submission, 'uncertain');
+});
+
+test('a replaced document cannot disprove a send after the last prompt-inserted report', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('roundtable', undefined, { recovery: { enabled: true, policy: 'safe' } });
+  await waitUntil(() => first.sent.length === 1, 'dispatch');
+  const request = first.sent[0];
+  assert.equal(checkpoint(first).current?.submission, 'uncertain');
+  reportState(first, request, 'prompt_inserted', 'not_submitted');
+  await waitUntil(() => checkpoint(first).current?.state === 'prompt_inserted', 'last persisted progress');
+  assert.equal(checkpoint(first).current?.submission, 'uncertain');
+
+  const app = worker(first.local, false, {}, [], { session: first.session });
+  t.after(app.close);
+  await app.ready;
+  app.setDocumentId(request.tabId, 'new-document');
+  await app.command(reconnect);
+  await waitUntil(() => recovery(app) || app.sent.length > 0, 'decision after document replacement');
+  assert.equal(app.sent.length, 0);
+  assert.equal(recovery(app).retryAllowed, false);
+  assert.equal(checkpoint(app).current?.submission, 'uncertain');
+});
+
+test('an idle script cannot authorize replay of a legacy prompt-inserted checkpoint', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'dispatch');
+  const legacy = structuredClone(checkpoint(first));
+  legacy.current!.state = 'prompt_inserted';
+  legacy.current!.submission = 'not_submitted';
+
+  const app = worker({ multiAiWorkflowCheckpoint: legacy }, false, {}, [], { session: first.session });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await waitUntil(() => recovery(app) || app.sent.length > 0, 'legacy request decision');
+  assert.equal(app.sent.length, 0);
+  assert.equal(recovery(app).retryAllowed, false);
+});
+
+test('provider delivery waits for durable dispatch risk and stops if that write fails', async t => {
+  const app = worker({}, false, {}, [], {
+    beforeLocalSet(updates) {
+      const current = (updates.multiAiWorkflowCheckpoint as WorkflowCheckpoint)?.current;
+      if (current?.submission === 'uncertain') throw new Error('QUOTA_BYTES exceeded');
+    },
+  });
+  t.after(app.close);
+  await app.ready;
+  const running = app.send('coding');
+  await waitUntil(() => app.sent.length > 0 || app.broadcasts.some(message => message.payload?.done), 'dispatch or stop');
+  assert.equal(app.sent.length, 0);
+  await running;
 });

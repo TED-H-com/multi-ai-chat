@@ -56,6 +56,7 @@ export function worker(
     panelBehaviorError?: boolean;
     fetch?: typeof fetch;
     resumeSnapshot?: { state: string; submission: 'not_submitted' | 'uncertain' | 'submitted'; response?: string };
+    beforeLocalSet?: (updates: Record<string, unknown>) => void | Promise<void>;
   } = {},
 ) {
   const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -109,6 +110,7 @@ export function worker(
       },
       set: async (updates: Record<string, unknown>) => {
         if (extras.beforeStorageSet) await extras.beforeStorageSet(values === local ? 'local' : 'session', updates);
+        if (values === local && extras.beforeLocalSet) await extras.beforeLocalSet(updates);
         Object.assign(values, updates);
       },
       remove: async (key: string) => { delete values[key]; },
