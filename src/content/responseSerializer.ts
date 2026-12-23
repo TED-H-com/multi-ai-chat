@@ -234,7 +234,7 @@ function tableCellText(cell: Element): string {
 
 // Read literal text without reintroducing omitted descendants via textContent.
 // Table cells separate fragments, while inline tokens can span adjacent nodes.
-function plainText(element: Element, padding = '', lineBreak = ' '): string {
+function plainText(element: Element, padding = ''): string {
   let output = '';
   for (const child of Array.from(element.childNodes ?? [])) {
     if (child.nodeType === TEXT_NODE) {
@@ -244,8 +244,41 @@ function plainText(element: Element, padding = '', lineBreak = ' '): string {
     const childElement = child as Element;
     if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
     if (isOmitted(childElement)) continue;
-    if (tagName(childElement) === 'BR') output += lineBreak;
-    else output += padding + plainText(childElement, padding, lineBreak) + padding;
+    if (tagName(childElement) === 'BR') output += ' ';
+    else output += padding + plainText(childElement, padding) + padding;
+  }
+  return output;
+}
+
+const OMITTED_SELECTOR = [...Array.from(OMITTED_TAGS, (tag) => tag.toLowerCase()), '[aria-hidden="true"]'].join(', ');
+
+// Read code node by node so a hidden code preview stays out, keeping the line
+// boundaries that <br> and block-level lines render, as innerText would.
+function codeText(element: Element): string {
+  let output = '';
+  const endLine = () => {
+    if (output && !output.endsWith('\n')) output += '\n';
+  };
+  for (const child of Array.from(element.childNodes ?? [])) {
+    if (child.nodeType === TEXT_NODE) {
+      output += child.textContent ?? '';
+      continue;
+    }
+    const childElement = child as Element;
+    if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
+    if (isOmitted(childElement)) continue;
+    if (tagName(childElement) === 'BR') {
+      output += '\n';
+      continue;
+    }
+    const display = typeof getComputedStyle === 'function' ? getComputedStyle(childElement).display : '';
+    if (display === 'none') continue;
+    const isBlock = display ? !/^(?:inline|contents|ruby|table-cell)/.test(display) : BLOCK_TAGS.has(tagName(childElement));
+    if (isBlock) endLine();
+    output += childElement.querySelector?.(OMITTED_SELECTOR)
+      ? codeText(childElement)
+      : (childElement as HTMLElement).innerText ?? childElement.textContent ?? '';
+    if (isBlock) endLine();
   }
   return output;
 }
@@ -257,7 +290,7 @@ function protectCodeBlock(element: Element, context: SerializationContext): stri
   // nodes. innerText retains those line boundaries and indentation. It would
   // also read a hidden code preview, so a block with one is read node by node.
   const text = !codeElement && element.querySelector?.('code')
-    ? plainText(element, '', '\n')
+    ? codeText(element)
     : (codeRoot as HTMLElement).innerText || codeRoot.textContent || '';
   const code = text.replace(/\r\n?/g, '\n');
   const language = (codeElement ? codeLanguage(codeElement) : '') || codeLanguage(element);

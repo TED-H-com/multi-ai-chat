@@ -347,3 +347,29 @@ test('a picture or labelled image wrapper in a hidden placeholder is not generat
   const real = element('div', [placeholders[0], element('img', [], { alt: 'Generated map' })]);
   assert.equal(extractResponseContent(turn(real), grokResponseContentRoot), '[Image generated: Generated map]');
 });
+
+test('a code block with a hidden preview keeps the line boundaries of its visible lines', () => {
+  const preview = () => element('code', ['preview'], { 'aria-hidden': 'true' });
+  const divs = element('pre', [
+    preview(),
+    element('div', [element('span', ['def f():'])]),
+    element('div', [element('span', ['    return 1'])]),
+  ]);
+  assert.equal(serializeResponseText(element('div', [divs])), '```\ndef f():\n    return 1\n```');
+  // Highlighters can also render each line as a block-level span.
+  const spans = element('pre', [
+    preview(),
+    element('span', ['first'], { class: 'line' }),
+    element('span', ['not shown'], { class: 'gone' }),
+    element('span', ['second'], { class: 'line' }),
+  ]);
+  const scope = globalThis as { getComputedStyle?: unknown };
+  const original = scope.getComputedStyle;
+  const display: Record<string, string> = { line: 'block', gone: 'none' };
+  scope.getComputedStyle = (node: Element) => ({ display: display[node.getAttribute('class') ?? ''] ?? 'inline' });
+  try {
+    assert.equal(serializeResponseText(element('div', [spans])), '```\nfirst\nsecond\n```');
+  } finally {
+    scope.getComputedStyle = original;
+  }
+});
