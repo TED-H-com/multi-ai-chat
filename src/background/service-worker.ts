@@ -1350,7 +1350,7 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
   // Revoke write ownership before waiting for earlier writes in the marker gate.
   releaseWorkflow(targetWorkflowId);
   try {
-    await clearPersistedWorkflow(targetWorkflowId);
+    await clearPersistedWorkflow(targetWorkflowId, true);
   } finally {
     if (activeTurn === turn) activeTurn = undefined;
     await sendWorkflowStatus({ key: '', done: true, cancelled: true }, targetWorkflowId, targetSessionId, targetClientId);
@@ -1461,6 +1461,10 @@ async function beginWorkflow(params: SendParams): Promise<void> {
         },
       }));
       await persistCheckpoint(activeCheckpoint);
+      // Keep the old cancellation until the new checkpoint has replaced it.
+      await workflowMarkerGate.run(async () => {
+        if (activeWorkflowId === params.workflowId) await chrome.storage.session.remove('multiAiCancelledWorkflow').catch(() => {});
+      });
     } catch (error) {
       // Roll back before releasing the start gate to queued connection changes.
       await clearPersistedWorkflow(params.workflowId).catch(() => {});
@@ -1646,6 +1650,11 @@ async function initializeCheckpointRestore(
 ): Promise<WorkflowCheckpoint | undefined> {
   await providerSelectionReady;
   if (activeWorkflowId || checkpoint.sessionId !== target.sessionId) return undefined;
+  const session = await chrome.storage.session.get('multiAiCancelledWorkflow').catch(() => undefined);
+  if (session?.multiAiCancelledWorkflow === checkpoint.workflowId) {
+    await clearPersistedWorkflow(checkpoint.workflowId).catch(() => {});
+    return undefined;
+  }
   // The panel may have started switching while restore waited for the start gate.
   const stored = await chrome.storage.local.get('pendingConversationSwitch');
   if (stored.pendingConversationSwitch === target.sessionId) return undefined;
@@ -2023,8 +2032,10 @@ function checkpointMetadata(current: NonNullable<WorkflowCheckpoint['current']>)
   };
 }
 
-async function clearPersistedWorkflow(workflowId: string): Promise<void> {
+async function clearPersistedWorkflow(workflowId: string, cancelled = false): Promise<void> {
   await workflowMarkerGate.run(async () => {
+    // A local storage failure can leave the checkpoint intact after Stop.
+    if (cancelled) await chrome.storage.session.set({ multiAiCancelledWorkflow: workflowId }).catch(() => {});
     // The two records live in different storage areas. A failure in one must
     // not keep the other, or a finished workflow could be restored or reported
     // as interrupted.

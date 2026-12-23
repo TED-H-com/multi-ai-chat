@@ -583,3 +583,28 @@ test('a late marker write cannot reconnect a conversation the panel has left', a
   await setImmediate();
   assert.deepEqual(reconnects().map(call => call.arguments[0].payload.sessionId), [next]);
 });
+
+test('Stop shows failed checkpoint cleanup in the conversation', async context => {
+  const { panel, send } = mountSwitchPanel(context);
+  panel.ui.InputBar.onSend('question');
+  panel.render();
+  send.mock.mockImplementationOnce(async () => ({ ok: false, error: 'cannot invalidate checkpoint' }));
+  panel.ui.InputBar.onCancel();
+  await setImmediate();
+  panel.render();
+  assert.equal(lastMessage(panel).content, `${ERROR_MARKER} cannot invalidate checkpoint`);
+  assert.equal(panel.ui.InputBar.isProcessing, false);
+});
+
+test('a late Stop error cannot appear in a different conversation', async context => {
+  const { panel, send } = mountSwitchPanel(context);
+  panel.ui.InputBar.onSend('question');
+  panel.render();
+  send.mock.mockImplementationOnce(async () => ({ ok: false, error: 'cannot invalidate checkpoint' }));
+  panel.ui.InputBar.onCancel();
+  panel.render();
+  panel.ui[t('app.new')].onClick();
+  await setImmediate();
+  panel.render();
+  assert.equal(panel.ui.ChatArea.messages.length, 0);
+});

@@ -281,3 +281,114 @@ test('closing the last checking tab releases the restore wait', async t => {
   assert.deepEqual(app.sent.map(message => message.provider), ['chatgpt', 'grok', 'gemini']);
   assert.equal(app.pendingTimerCount(), 0);
 });
+
+const completed = { state: 'response_complete', submission: 'submitted', response: 'late answer' } as const;
+
+test('failed checkpoint removal and invalidation cannot restart a stopped Debate at Claude', async t => {
+  const first = worker({}, false, {}, [], {
+    beforeLocalRemove() { throw new Error('cannot remove checkpoint'); },
+    beforeLocalSet(updates) {
+      if (updates.multiAiWorkflowCheckpoint === null) throw new Error('cannot invalidate checkpoint');
+    },
+  });
+  t.after(first.close);
+  const running = first.send('debate');
+  await waitUntil(() => first.sent.length === 1, 'opening argument');
+  const payload = { workflowId: first.sent[0].workflowId, sessionId: 'session', clientId: 'client' };
+  const result = await first.command({ action: 'CANCEL_WORKFLOW', payload });
+  await running;
+  assert.equal(result.ok, false);
+  assert.match(result.error, /cannot invalidate checkpoint/);
+  assert.ok(first.local.multiAiWorkflowCheckpoint);
+  assert.equal(first.session.multiAiActiveWorkflow, undefined);
+  assert.equal(first.session.multiAiCancelledWorkflow, payload.workflowId);
+
+  const app = worker(first.local, false, {}, [], { session: first.session, resumeSnapshot: completed });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  assert.deepEqual(app.sent.map(message => message.provider), []);
+  assert.equal(app.broadcasts.some(message => message.action === 'WORKFLOW_STATUS'), false);
+  assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+});
+
+test('an unrelated cancellation leaves an interrupted Debate free to continue at Claude', async t => {
+  const { local } = await interruptedDebate(t);
+  const app = worker(local, true, {}, [], {
+    session: { multiAiCancelledWorkflow: crypto.randomUUID() }, resumeSnapshot: completed,
+  });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  assert.deepEqual(app.sent.map(message => message.provider), debateOrder.slice(1));
+  assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+});
+
+test('a new workflow replaces the cancelled checkpoint before forgetting its cancellation', async t => {
+  const previous = savedDebate();
+  let failWrite = true;
+  const app = worker({ multiAiWorkflowCheckpoint: previous }, false, {}, [], {
+    session: { multiAiCancelledWorkflow: previous.workflowId },
+    beforeLocalSet() { if (failWrite) throw new Error('local storage unavailable'); },
+  });
+  t.after(app.close);
+  assert.equal((await app.send('free', ['gemini'])).ok, false);
+  assert.equal(app.local.multiAiWorkflowCheckpoint, previous);
+  assert.equal(app.session.multiAiCancelledWorkflow, previous.workflowId);
+  failWrite = false;
+  const running = app.send('free', ['gemini']);
+  await waitUntil(() => app.sent.length === 1, 'new workflow');
+  assert.equal(app.session.multiAiCancelledWorkflow, undefined);
+  app.complete(app.sent[0]);
+  await running;
+});
+
+test('a failed cancellation record does not prevent Stop or the local invalidation fallback', async t => {
+  let attempted = false;
+  const app = worker({}, false, {}, [], {
+    beforeStorageSet(area, updates) {
+      if (area === 'session' && updates.multiAiCancelledWorkflow) {
+        attempted = true;
+        throw new Error('session write unavailable');
+      }
+    },
+    beforeLocalRemove() { throw new Error('cannot remove checkpoint'); },
+  });
+  t.after(app.close);
+  const running = app.send('debate');
+  await waitUntil(() => app.sent.length === 1, 'opening argument');
+  const payload = { workflowId: app.sent[0].workflowId, sessionId: 'session', clientId: 'client' };
+  assert.equal((await app.command({ action: 'CANCEL_WORKFLOW', payload })).ok, true);
+  await running;
+  assert.equal(attempted, true);
+  assert.equal(app.session.multiAiActiveWorkflow, undefined);
+  assert.equal(app.local.multiAiWorkflowCheckpoint, null);
+});
+
+test('a delayed rollback after the cancellation lookup preserves the replacement workflow', async t => {
+  const checkpoint = savedDebate();
+  const read = Promise.withResolvers<void>();
+  let rollingBack = false;
+  const app = worker({ multiAiWorkflowCheckpoint: checkpoint }, false, {}, [], {
+    beforeStorageSet(area, updates) {
+      if (area !== 'session' || (updates.multiAiActiveWorkflow as { workflowId: string })?.workflowId !== checkpoint.workflowId) return;
+      // Delay only the cleanup read after the cancellation lookup.
+      app.holdSessionGets(() => { rollingBack = true; return read.promise; });
+      throw new Error('quota exceeded');
+    },
+  });
+  t.after(() => { read.resolve(); app.close(); });
+  await app.command(reconnect);
+  await waitUntil(() => rollingBack, 'failed restore cleanup');
+  const next = app.send('free', ['gemini']);
+  await setImmediate();
+  app.holdSessionGets();
+  read.resolve();
+  await waitUntil(() => app.sent.length === 1, 'replacement send');
+  const { workflowId } = app.sent[0];
+  assert.notEqual(workflowId, checkpoint.workflowId);
+  assert.equal((app.session.multiAiActiveWorkflow as { workflowId: string }).workflowId, workflowId);
+  assert.equal((app.local.multiAiWorkflowCheckpoint as WorkflowCheckpoint).workflowId, workflowId);
+  app.complete(app.sent[0]);
+  await next;
+});

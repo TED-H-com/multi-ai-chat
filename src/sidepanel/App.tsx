@@ -640,7 +640,9 @@ export default function App() {
     if (workflowId) ignoreWorkflow(workflowId, ignoredWorkflowIdsRef);
     activeWorkflowIdRef.current = undefined;
     const cancellation = createWorkflowCancellation(activeConversationIdRef.current, clientIdRef.current, workflowId);
-    if (cancellation) chrome.runtime.sendMessage({ action: 'CANCEL_WORKFLOW', payload: cancellation }).catch(() => {});
+    if (cancellation) chrome.runtime.sendMessage({ action: 'CANCEL_WORKFLOW', payload: cancellation })
+      .then(response => response?.error && activeConversationIdRef.current === cancellation.sessionId
+        && setMessages(current => updateResponse(current, 'system' as AIProvider, undefined, `${ERROR_MARKER} ${response.error}`, true))).catch(() => {});
     setWorkflowStatus(null);
     stepRecoveryRef.current = null;
     setStepRecovery(null);
