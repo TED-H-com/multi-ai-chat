@@ -1907,6 +1907,7 @@ async function requestStepRecovery(
     failureKind,
     failureCode,
   });
+  checkAborted(workflowId);
   const automatic = chooseAutonomousRecoveryAction({
     settings: checkpoint?.recovery ?? DEFAULT_AUTONOMOUS_RECOVERY,
     failureKind,

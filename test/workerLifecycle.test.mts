@@ -47,3 +47,30 @@ test('manual recovery still allows Retry when document lookup failed before disp
   assert.equal(app.sent[0].provider, recovery.provider);
   assert.notEqual(app.sent[0].requestId, recovery.failedRequestId);
 });
+
+test('cancelling during the recovery diagnostic leaves no prompt or timer', async (t) => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  let release: (() => void) | undefined;
+  app.holdBroadcasts(message => {
+    if (message.action === 'WORKFLOW_DIAGNOSTIC' && message.payload.stage === 'recovery_required') {
+      return new Promise<void>(resolve => { release = resolve; });
+    }
+  });
+  const running = app.send('debate');
+  await waitUntil(() => app.sent.length === 1, 'first Debate request');
+  app.fail(app.sent[0]);
+  await waitUntil(() => !!release, 'held recovery diagnostic');
+  const cancelled = await app.command({
+    action: 'CANCEL_WORKFLOW',
+    payload: { workflowId: app.sent[0].workflowId, sessionId: 'session', clientId: 'client' },
+  });
+  assert.equal(cancelled.ok, true);
+  release!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.pendingTimerCount(), 0);
+  assert.equal(app.broadcasts.some(m => m.action === 'STEP_RECOVERY_REQUIRED'), false);
+  await running;
+  assert.equal((await app.command({ action: 'OPEN_LOGIN', provider: 'claude', payload: { fresh: true } })).ok, true);
+});
