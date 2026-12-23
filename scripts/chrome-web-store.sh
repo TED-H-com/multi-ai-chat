@@ -138,7 +138,7 @@ printf '%s\n' "$upload_response" | jq .
 upload_state="$(jq -r '.uploadState // empty' <<<"$upload_response")"
 uploaded_version="$(jq -r '.crxVersion // empty' <<<"$upload_response")"
 if [[ ( "$upload_state" == 'SUCCEEDED' || -n "$uploaded_version" ) && "$uploaded_version" != "$EXPECTED_VERSION" ]]; then
-  echo "Chrome Web Store reported version $uploaded_version; expected $EXPECTED_VERSION." >&2
+  echo "Chrome Web Store reported version ${uploaded_version:-missing}; verify version $EXPECTED_VERSION manually." >&2
   exit 1
 fi
 for attempt in {1..30}; do
@@ -146,18 +146,23 @@ for attempt in {1..30}; do
     SUCCEEDED|FAILED)
       break
       ;;
-    IN_PROGRESS|UPLOAD_STATE_UNSPECIFIED|NOT_FOUND|'')
+    IN_PROGRESS)
       sleep 10
       status_response="$(request --max-time 60 \
         --retry 3 \
         --header "$auth_header" \
         "$api/v2/$item:fetchStatus")"
       validate_item "$status_response"
+      submitted_state="$(jq -r '.submittedItemRevisionStatus.state // empty' <<<"$status_response")"
+      if [[ "$submitted_state" == "PENDING_REVIEW" || "$submitted_state" == "STAGED" ]]; then
+        echo "An existing submission is $submitted_state; refusing to replace it." >&2
+        exit 1
+      fi
       upload_state="$(jq -r '.lastAsyncUploadState // empty' <<<"$status_response")"
       echo "Upload status ($attempt/30): ${upload_state:-not-reported}"
       ;;
     *)
-      echo "Chrome Web Store returned an unknown upload state: $upload_state" >&2
+      echo "Chrome Web Store returned an unknown upload state: ${upload_state:-missing}. Verify the upload manually." >&2
       exit 1
       ;;
   esac
@@ -165,6 +170,12 @@ done
 
 if [[ "$upload_state" != "SUCCEEDED" ]]; then
   echo "Chrome Web Store upload did not succeed (state: ${upload_state:-missing})." >&2
+  exit 1
+fi
+
+# fetchStatus reports item-wide success, not the version of this upload.
+if [[ "$PUBLISH_MODE" != "upload-only" && "$uploaded_version" != "$EXPECTED_VERSION" ]]; then
+  echo "The upload did not confirm version $EXPECTED_VERSION. Verify it manually in the Chrome Web Store before submitting." >&2
   exit 1
 fi
 

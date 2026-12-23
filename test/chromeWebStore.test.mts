@@ -150,10 +150,43 @@ for (const [mode, publishType] of [['automatic', 'DEFAULT_PUBLISH'], ['staged', 
   });
 }
 
-test('async upload is polled to completion before submission', () => {
-  const result = run([published, { ...identity, uploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'SUCCEEDED' }, submitted]);
+test('a versioned async upload is polled to completion before submission', () => {
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: 'SUCCEEDED' }, submitted]);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET', 'GET', 'POST']);
+});
+
+test('a stale item-wide success cannot submit an unversioned async upload', () => {
+  const stale = { ...published, lastAsyncUploadState: 'SUCCEEDED' };
+  for (const mode of ['automatic', 'staged']) {
+    const result = run([stale, { ...identity, uploadState: 'IN_PROGRESS' }, stale, submitted], { mode });
+    assert.equal(result.calls.filter((call: any) => call.url.endsWith(':publish')).length, 0);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /manually.*0\.4\.1|0\.4\.1.*manually/i);
+    assert.equal(result.output.upload_state, 'not-confirmed');
+  }
+});
+
+test('only IN_PROGRESS permits polling for upload success', () => {
+  for (const state of [undefined, 'UPLOAD_STATE_UNSPECIFIED', 'NOT_FOUND', 'UNKNOWN']) {
+    const success = { ...published, lastAsyncUploadState: 'SUCCEEDED' };
+    const initial = run([published, { ...uploaded, uploadState: state }, success, submitted]);
+    assert.equal(initial.calls.length, 2);
+    assert.notEqual(initial.status, 0);
+    const poll = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, { ...published, lastAsyncUploadState: state }, success, submitted]);
+    assert.equal(poll.calls.length, 3);
+    assert.notEqual(poll.status, 0);
+  }
+});
+
+test('a pending or staged submission discovered during polling blocks publication', () => {
+  for (const state of ['PENDING_REVIEW', 'STAGED']) {
+    const status = { ...published, lastAsyncUploadState: 'SUCCEEDED', submittedItemRevisionStatus: { state } };
+    const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, status, submitted]);
+    assert.equal(result.calls.length, 3);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /refusing to replace/);
+  }
 });
 
 test('failed, mismatched, and unknown uploads never submit', () => {
