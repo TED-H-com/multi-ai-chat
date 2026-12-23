@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { encodeError } from '../src/shared/errors.ts';
 import { createWorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
 import { worker, waitUntil, completeRemaining } from './helpers/workerHarness.mts';
 
@@ -165,4 +166,68 @@ test('successful discovery with no linked tabs needs no navigation', async (t) =
   assert.equal((await app.command(restoreChat)).ok, true);
   assert.deepEqual(app.navigated, []);
   assert.deepEqual(app.created, []);
+});
+
+const getUrls = { action: 'GET_PROVIDER_URLS' };
+
+test('Free mode excludes the unrelated URL when an existing draft prevents submission', async (t) => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  const url = 'https://claude.ai/chat/unrelated';
+  app.updateTab(2, { url });
+  app.holdSendAcknowledgements(message => {
+    app.receive({ ...message, action: 'PROVIDER_REQUEST_STATE', payload: {
+      state: 'existing_draft', submission: 'not_submitted',
+    } }, { tab: { id: 2, url } });
+    const error = encodeError('error.existing_draft', { provider: 'claude' });
+    app.fail(message, `[Error: ${error}]`);
+    return { ok: false, error, failureAlreadyReported: true };
+  });
+  await app.send('free', ['claude']);
+  assert.equal(app.sent.length, 1);
+  assert.deepEqual(Object.keys(await app.command(getUrls)), []);
+});
+
+test('URL capture requires submission evidence even after an early acknowledgement', async (t) => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  app.updateTab(1, { url: savedChat });
+  const running = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 1, 'Free request');
+  const request = app.sent[0];
+  const sender = { tab: { id: 1, url: savedChat } };
+  app.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
+    state: 'submission_pending', submission: 'uncertain',
+  } }, sender);
+  assert.deepEqual(Object.keys(await app.command(getUrls)), []);
+  app.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
+    state: 'submission_accepted', submission: 'submitted',
+  } }, sender);
+  app.fail(request);
+  await running;
+  assert.equal((await app.command(getUrls)).chatgpt, savedChat);
+});
+
+test('a completed Free reply keeps the submitting tab’s URL after a fresh tab takes over', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  const url = 'https://claude.ai/chat/submitted';
+  app.updateTab(2, { url });
+  await app.send('free', ['claude']);
+  assert.equal((await app.command(freshClaude)).ok, true);
+  app.updateTab(101, { url: 'https://claude.ai/chat/unrelated', status: 'complete' });
+  assert.equal((await app.command(getUrls)).claude, url);
+});
+
+test('URL capture does not follow later navigation in the submitting tab', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  app.updateTab(1, { url: savedChat });
+  await app.send('free', ['chatgpt']);
+  app.updateTab(1, { url: 'https://chatgpt.com/c/unrelated' });
+  assert.equal((await app.command(getUrls)).chatgpt, savedChat);
 });

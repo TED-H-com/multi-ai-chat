@@ -161,7 +161,7 @@ const sessionNavigationProviders = new Map<AIProvider, {
 }>();
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
-const workflowProviders = new Set<AIProvider>();
+const workflowProviders = new Map<AIProvider, string>();
 let workflowAborted = false;
 let activeWorkflowId: string | undefined;
 let activeSessionId: string | undefined;
@@ -753,16 +753,8 @@ async function focusOrOpenProvider(provider: AIProvider, fresh: boolean): Promis
 }
 
 async function getProviderUrls(): Promise<Partial<Record<AIProvider, string>>> {
-  const urls: Partial<Record<AIProvider, string>> = {};
-  await Promise.all([...workflowProviders].map(async (provider) => {
-    const tabId = connections[provider].tabId;
-    if (!tabId) return;
-    try {
-      const tab = await chrome.tabs.get(tabId);
-      if (tab.url && getProviderFromUrl(tab.url) === provider) urls[provider] = tab.url;
-    } catch {}
-  }));
-  return urls;
+  // Return the validated sending tab's URL even if ownership or its page has since changed.
+  return Object.fromEntries(workflowProviders);
 }
 
 async function resetProviderSessions(targets?: AIProvider[]): Promise<void> {
@@ -876,7 +868,6 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
     && connections[provider].tabId === tabId
   );
   if (!isCurrentRequest()) return;
-  workflowProviders.add(provider);
   const result = await deliverToTab(provider, tabId, {
     action: 'SEND_MESSAGE',
     provider,
@@ -1009,6 +1000,9 @@ function relayProviderRequestState(message: ExtensionMessage, sender: chrome.run
     || (payload.submission !== 'not_submitted' && payload.submission !== 'uncertain' && payload.submission !== 'submitted')) return;
   const state = payload.state;
   if (!shouldAcceptProviderState(waiter.providerState, state)) return;
+  if (payload.submission === 'submitted' && waiter.documentId && activeWorkflowId === waiter.workflowId) {
+    workflowProviders.set(waiter.provider, sender.tab.url);
+  }
   waiter.providerState = state;
   waiter.submission = preserveStrongestSubmissionEvidence(
     waiter.submission, preserveStrongestSubmissionEvidence(payload.submission, submissionEvidenceForState(state)),
@@ -1059,6 +1053,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
     || !sender.tab.url || getProviderFromUrl(sender.tab.url) !== waiter.provider
     || (waiter.documentId !== undefined && (sender.documentId !== waiter.documentId || sender.frameId !== 0))) return;
   const done = message.action === 'RESPONSE_DONE';
+  const responseUrl = sender.tab.url;
   const requiresText = activeCheckpoint?.workflowId === waiter.workflowId
     && (activeCheckpoint.mode === 'coding' || activeCheckpoint.mode === 'roundtable');
   const missingText = isMissingWorkflowText(message.payload);
@@ -1071,6 +1066,9 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
   waiter.relayTail = waiter.relayTail.then(async () => {
     await waiter.deliveryReady;
     if (!waiter.deliveryAccepted || responseWaiters.get(requestId) !== waiter) return;
+    if (done && waiter.documentId && activeWorkflowId === waiter.workflowId && !/^\[Error:.*]$/s.test(response)) {
+      workflowProviders.set(waiter.provider, responseUrl);
+    }
     await chrome.runtime.sendMessage({
       action: done ? 'RESPONSE_DONE' : 'RESPONSE_CHUNK',
       provider: waiter.provider,
