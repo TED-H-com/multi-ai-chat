@@ -152,6 +152,20 @@ function unreadyHtml(name) {
 <body><p>${name} controlled unready fixture. No live account.</p></body></html>`;
 }
 
+// waitForFunction treats a pending Chrome API promise as truthy, even if it resolves false.
+async function eventually(check) {
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+}
+
 async function run() {
   const cdpUrl = process.env.EXTENSION_SMOKE_CDP_URL?.trim();
   assert.ok(cdpUrl, `EXTENSION_SMOKE_CDP_URL is required. ${prepareProfile}`);
@@ -246,7 +260,7 @@ async function run() {
       await panel.getByRole('button', { name: 'Settings', exact: true }).click();
       const dialog = panel.getByRole('dialog');
       await dialog.locator('#standby-provider').selectOption(provider);
-      await panel.waitForFunction(provider => chrome.storage.local.get('standbyProvider').then(s => s.standbyProvider === provider), provider);
+      await eventually(async () => assert.equal((await stored()).standbyProvider, provider));
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     };
     await standby('grok');
@@ -254,8 +268,10 @@ async function run() {
     report.passed.push('Settings swaps standby through the real worker; no storage write bypass');
     const meta = await context.newPage(); ownedPages.push(meta);
     meta.on('pageerror', error => report.errors.push(error.message));
-    const waitMetaStatus = status => panel.waitForFunction(status => chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS' })
-      .then(connections => connections.meta.status === status), status);
+    const waitMetaStatus = status => eventually(async () => {
+      const connections = await panel.evaluate(() => chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS' }));
+      assert.equal(connections.meta.status, status);
+    });
     await meta.goto('https://www.meta.ai/?wall=1');
     await waitMetaStatus('login-required');
     await meta.goto('https://www.meta.ai/');
@@ -270,14 +286,13 @@ async function run() {
     assert.equal(await panel.locator('textarea').isDisabled(), true);
     await panel.getByRole('button', { name: 'Open unready AIs', exact: true }).click();
     await panel.getByRole('button', { name: 'Open unready AIs', exact: true }).waitFor();
-    const openedHosts = [];
-    for (const page of context.pages()) {
-      try { openedHosts.push(new URL(page.url()).hostname); } catch { openedHosts.push(''); }
-    }
-    for (const host of ['chatgpt.com', 'claude.ai', 'gemini.google.com']) {
-      assert.ok(openedHosts.some(opened => opened === host), `expected an opened tab for ${host}`);
-    }
-    assert.equal(openedHosts.some(opened => opened === 'grok.com' || opened === 'www.grok.com'), false);
+    await eventually(() => {
+      const openedHosts = context.pages().map(page => URL.parse(page.url())?.hostname);
+      for (const host of ['chatgpt.com', 'claude.ai', 'gemini.google.com']) {
+        assert.ok(openedHosts.includes(host), `expected an opened tab for ${host}`);
+      }
+      assert.equal(openedHosts.some(opened => opened === 'grok.com' || opened === 'www.grok.com'), false);
+    });
     await panel.getByRole('button', { name: 'Free', exact: true }).click();
     await panel.getByRole('button', { name: 'Select ready AIs only', exact: true }).click();
     assert.deepEqual(await selected(), ['Meta AI']);
