@@ -343,3 +343,31 @@ test('Strict recovery counts a failure only once when the worker restarts during
   assert.equal(recovery(app).retryAllowed, true);
   assert.deepEqual(Array.from(checkpoint(app).failures, failure => failure.attempt), [1, 2]);
 });
+
+test('a submitted prompt saves its chat link when the reply fails after a worker restart', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'dispatch');
+  const request = first.sent[0];
+  reportState(first, request, 'submission_accepted', 'submitted');
+  await waitUntil(() => checkpoint(first).current?.submission === 'submitted', 'accepted checkpoint');
+
+  const app = worker(first.local, false, {}, [], {
+    session: first.session,
+    resumeSnapshot: { state: 'generating', submission: 'submitted' },
+  });
+  t.after(app.close);
+  await app.ready;
+  const thread = new URL('/c/created-by-this-prompt', AI_PROVIDERS[request.provider as keyof typeof AI_PROVIDERS].url).href;
+  app.updateTab(request.tabId, { url: thread });
+  await app.command(reconnect);
+  await waitUntil(() => app.pendingResponseCount() === 1, 'resumed request');
+  const sender = { tab: { id: request.tabId, url: thread } };
+  app.receive({ ...request, action: 'RESPONSE_CHUNK', payload: 'partial' }, sender);
+  app.receive({ ...request, action: 'RESPONSE_DONE', payload: '[Error: quota]' }, sender);
+  await waitUntil(() => !!recovery(app), 'decision after the failed reply');
+  assert.equal(recovery(app).retryAllowed, false);
+  assert.equal((await app.command({ action: 'GET_PROVIDER_URLS' }))[request.provider], thread);
+});
