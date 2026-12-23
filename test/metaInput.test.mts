@@ -13,7 +13,7 @@ function inputHarness() {
   const events: any[] = [];
   const selected: unknown[] = [];
   let selectionObserved = false;
-  let activeElement: Editor | null = null;
+  const focusState = { activeElement: null as Editor | null };
   let selectionTarget: Editor | null = null;
   class Editor {
     textContent = 'existing draft';
@@ -23,7 +23,7 @@ function inputHarness() {
     closest() { return null; }
     getClientRects() { return [{}]; }
     contains(node: unknown) { return node === this; }
-    focus() { activeElement = this; }
+    focus() { focusState.activeElement = this; }
     onEvent: (event: any) => void = () => {};
     dispatchEvent(event: any) { events.push(event); this.onEvent(event); return !event.defaultPrevented; }
     replaceChildren() { throw new Error('must not mutate editor-owned DOM'); }
@@ -68,7 +68,7 @@ function inputHarness() {
       getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
     },
     document: {
-      get activeElement() { return activeElement; },
+      get activeElement() { return focusState.activeElement; },
       createRange: () => ({
         commonAncestorContainer: null as Editor | null,
         selectNodeContents(editor: Editor) { this.commonAncestorContainer = editor; selected.push(editor); },
@@ -273,10 +273,10 @@ for (const kind of ['Input', 'Textarea'] as const) {
     const app = inputHarness();
     const control = new app[kind]();
     const prototype = Object.getPrototypeOf(control);
-    const nativeGetter = Object.getOwnPropertyDescriptor(prototype, 'value')!.get!;
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value')!;
     // React may install an own setter to track programmatic value changes.
     Object.defineProperty(control, 'value', {
-      get() { return nativeGetter.call(this); },
+      get() { return descriptor.get!.call(this); },
       set() { throw new Error('must use the native value setter'); },
     });
     let committed = '';
@@ -295,9 +295,9 @@ test('Meta Textarea keeps multiline Unicode and blank lines in the native value'
   const control = new app.Textarea();
   const text = '第一行 ✓\n\n**粗體** 與 `code`\n👩‍💻';
   const prototype = Object.getPrototypeOf(control);
-  const nativeGetter = Object.getOwnPropertyDescriptor(prototype, 'value')!.get!;
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value')!;
   Object.defineProperty(control, 'value', {
-    get() { return nativeGetter.call(this); },
+    get() { return descriptor.get!.call(this); },
     set() { throw new Error('must use the native value setter'); },
   });
   await app.injectMetaInput(control, text);

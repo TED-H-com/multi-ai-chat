@@ -423,7 +423,6 @@ test('SettingsModal manages local session state and avoids late updates', async 
   setLocale('en');
   const logged: unknown[][] = [];
   const stateUpdates: unknown[] = [];
-  let tokenSet: string | null = null;
   const reactImpl = new Proxy(React, {
     get(target, prop, receiver) {
       if (prop === 'useState') {

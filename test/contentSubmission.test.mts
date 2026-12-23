@@ -90,7 +90,7 @@ function content(t: TestContext, options: {
       return node === this || Boolean(node.parentElement && this.contains(node.parentElement));
     }
     focus() { document.activeElement = this; }
-    closest(_selector: string): unknown { return null; }
+    closest(this: void, _selector: string): unknown { return null; }
     matches(_selector: string) { return false; }
     getAttribute() { return null; }
     hasAttribute() { return false; }

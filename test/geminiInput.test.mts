@@ -14,7 +14,7 @@ function inputHarness() {
   const events: any[] = [];
   const commands: Array<{ command: string; showUi: boolean; text: string }> = [];
   const selected: unknown[] = [];
-  let activeElement: Editor | null = null;
+  const focusState = { activeElement: null as Editor | null };
   let selectedEditor: Editor | null = null;
   let selectionAvailable = true;
   let redirectedSelection: Editor | null = null;
@@ -34,7 +34,7 @@ function inputHarness() {
     onEvent: (event: any) => void = () => {};
     get textContent() { return this.childNodes.map(child => child.textContent).join(''); }
     get innerText() { return this.childNodes.map(child => readInline(child)).join('\n'); }
-    focus() { activeElement = this; }
+    focus() { focusState.activeElement = this; }
     contains(node: unknown) { return node === this; }
     getClientRects() { return this.visible ? [{}] : []; }
     getAttribute(name: string) { return name === 'contenteditable' ? 'true' : null; }
@@ -76,7 +76,7 @@ function inputHarness() {
       getSelection: () => selectionAvailable ? selection : null,
     },
     document: {
-      get activeElement() { return activeElement; },
+      get activeElement() { return focusState.activeElement; },
       createRange: () => {
         let selectedNode: unknown;
         return {
@@ -110,7 +110,7 @@ function inputHarness() {
     config, Editor, events, commands, selected,
     selectionTarget: () => selectedEditor,
     setExecCommand: (handler: (command: string, showUi: boolean, text: string) => boolean) => { onExecCommand = handler; },
-    setActiveElement: (element: Editor | null) => { activeElement = element; },
+    setActiveElement: (element: Editor | null) => { focusState.activeElement = element; },
     setSelectionAvailable: (available: boolean) => { selectionAvailable = available; },
     redirectSelectionTo: (element: Editor | null) => { redirectedSelection = element; },
   };

@@ -76,7 +76,7 @@ export function worker(
   const broadcastHold: { current?: (message: any) => Promise<void> | void } = {};
   const sessionGetHold: { current?: () => Promise<void> } = {};
   const navigationHold: { current?: (tabId: number, options?: { url?: string }) => Promise<void> } = {};
-  const sendAcknowledgement: { current?: (message: any) => Promise<unknown> | unknown } = {};
+  const sendAcknowledgement: { current?: (message: any) => unknown } = {};
   const documentProbeHold: { current?: (tabId: number) => Promise<void> } = {};
   const scriptExecutions: any[] = [];
   const statusProbeErrors = new Map<AIProvider, string>();
@@ -309,7 +309,7 @@ export function worker(
     holdSessionGets(handler?: () => Promise<void>) { sessionGetHold.current = handler; },
     holdNavigations(handler?: (tabId: number, options?: { url?: string }) => Promise<void>) { navigationHold.current = handler; },
     holdDocumentProbes(handler?: (tabId: number) => Promise<void>) { documentProbeHold.current = handler; },
-    holdSendAcknowledgements(handler?: (message: any) => Promise<unknown> | unknown) { sendAcknowledgement.current = handler; },
+    holdSendAcknowledgements(handler?: (message: any) => unknown) { sendAcknowledgement.current = handler; },
     documentId(tabId: number) { return documentIds.get(tabId); },
     setDocumentId(tabId: number, documentId?: string) {
       if (documentId) documentIds.set(tabId, documentId);

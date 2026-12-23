@@ -11,6 +11,7 @@ import { capturedMetaResponse } from './helpers/capturedMetaResponse.mts';
 import { completeRemaining, waitUntil, worker } from './helpers/workerHarness.mts';
 
 const META_CONTENT_SCRIPT_ID = 'meta-ai';
+const compareProviders = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 const META_DEBATE: DebateRoles = { pro: 'meta', con: 'chatgpt', judge: 'claude', summary: 'gemini' };
 const META_CONSULT: ConsultRoles = { first: 'meta', second: 'chatgpt', reviewer: 'claude', summary: 'gemini' };
@@ -37,7 +38,7 @@ test('worker default fanout excludes Meta even with all five tabs connected', as
   t.after(app.close);
   await app.ready;
   assert.equal((await app.send('free', ALL_PROVIDERS)).ok, true);
-  assert.deepEqual(app.sent.map((message) => message.provider).sort(), activeProviders('meta').sort());
+  assert.deepEqual(app.sent.map((message) => message.provider).sort(compareProviders), activeProviders('meta').sort(compareProviders));
   assert.equal((await app.command({ action: 'OPEN_LOGIN', provider: 'meta' })).ok, false);
 });
 
@@ -91,7 +92,7 @@ test('worker swaps Meta into fanout and leaves standby tabs untouched during ses
   assert.equal(app.local.standbyProvider, 'grok');
   assert.deepEqual(Array.from(result.freeTargets), ['chatgpt', 'claude', 'gemini', 'meta']);
   await app.send('free', ALL_PROVIDERS);
-  assert.deepEqual(app.sent.map((message) => message.provider).sort(), activeProviders('grok').sort());
+  assert.deepEqual(app.sent.map((message) => message.provider).sort(compareProviders), activeProviders('grok').sort(compareProviders));
   await app.command({ action: 'RESET_PROVIDER_SESSIONS' });
   assert.deepEqual(app.navigated, [1, 2, 3, 5]);
   await app.command({ action: 'RESTORE_PROVIDER_SESSIONS', payload: {
@@ -1142,7 +1143,7 @@ for (const mode of ['debate', 'roundtable'] as const) {
     await waitUntil(() => app.sent.length === 2, 'second turn');
     assert.match(app.sent[1].payload.text, /current answer/);
     assert.doesNotMatch(app.sent[1].payload.text, /unattributed response/);
-    assert.deepEqual(app.broadcasts.filter((message) => message.requestId === first.requestId && /^RESPONSE_/.test(message.action)).map((message) => message.payload), ['current partial', 'current answer']);
+    assert.deepEqual(app.broadcasts.filter((message) => message.requestId === first.requestId && String(message.action).startsWith('RESPONSE_')).map((message) => message.payload), ['current partial', 'current answer']);
     app.complete(first, 'late answer');
     await flushWorkerTurns();
     assert.equal(app.broadcasts.some((message) => message.payload === 'late answer'), false);
@@ -1174,7 +1175,7 @@ test('accepted response chunks and completion are relayed in order before the ne
   release?.();
   app.holdBroadcasts();
   await waitUntil(() => app.sent.length === 2, 'next Debate stage');
-  const responseActions = app.broadcasts.filter((message) => message.requestId === first.requestId && /^RESPONSE_/.test(message.action));
+  const responseActions = app.broadcasts.filter((message) => message.requestId === first.requestId && String(message.action).startsWith('RESPONSE_'));
   assert.deepEqual(responseActions.map((message) => message.action), ['RESPONSE_CHUNK', 'RESPONSE_DONE']);
   await completeRemaining(app, running);
 });

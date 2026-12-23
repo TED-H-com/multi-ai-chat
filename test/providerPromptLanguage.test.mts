@@ -102,7 +102,7 @@ function promptWorker(bundle: boolean, provider: AIProvider) {
   else load(path.join(root, 'src/background/service-worker.ts'));
   return {
     ready: new Promise<void>(resolve => setImmediate(resolve)), failures,
-    close() { for (const timer of timers) clearTimeout(timer); timers.clear(); },
+    close(this: void) { for (const timer of timers) clearTimeout(timer); timers.clear(); },
     async run(mode: ChatMode, task: typeof tasks[number]) {
       const configured = [provider, ...providers.filter(name => name !== provider && name !== standby)];
       // Rotate each provider through every seat, including Meta as judge,
