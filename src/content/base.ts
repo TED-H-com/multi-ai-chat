@@ -561,13 +561,15 @@ export function createContentScript(config: ContentScriptConfig): void {
     const matches = (button: Element) => {
       if (config.sendButtonFilter && !config.sendButtonFilter(button, input)) return false;
       if (inputs.length === 1) return true;
-      // Send can sit outside the editor wrapper. The nearest ancestor with
-      // usable editors must identify this composer alone, even in a shared form.
+      // With several editors on the page, the nearest ancestor of the control
+      // that holds any editor shows whose control it is. Reject the control
+      // only when that ancestor does not hold this editor. Sharing it with
+      // another editor is not proof of foreign ownership: rich-text editors
+      // keep a hidden helper editable next to the real one.
       for (let parent = button.parentElement; parent; parent = parent.parentElement) {
-        const editors = inputs.filter(editor => parent.contains(editor));
-        if (editors.length) return editors.length === 1 && editors[0] === input;
+        if (inputs.some(editor => parent.contains(editor))) return parent.contains(input);
       }
-      return false;
+      return true;
     };
     const container = input.closest?.('form, fieldset, [data-testid*="composer"], [class*="composer"], [class*="input-area"]');
     if (container) {

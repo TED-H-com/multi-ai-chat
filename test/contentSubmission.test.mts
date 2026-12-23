@@ -29,7 +29,7 @@ function content(t: TestContext, options: {
   useGeminiAdapter?: boolean;
   useClaudeAdapter?: boolean;
   otherClaudeForm?: boolean;
-  sendLayout?: 'other' | 'ambiguous' | 'nested' | 'own' | 'single' | 'inactive';
+  sendLayout?: 'other' | 'shared' | 'nested' | 'own' | 'single' | 'inactive' | 'helper';
   formatInjectedText?: (text: string) => string;
   grokPromptMarkdown?: boolean;
   prepareResponse?: (response: any) => boolean;
@@ -125,7 +125,7 @@ function content(t: TestContext, options: {
     });
     Object.assign(send, button(form));
     if (options.otherClaudeForm) {
-      claudeButtons.push(Object.assign(new Element(), button({}), { click() { clicks++; } }));
+      claudeButtons.push(Object.assign(new Element(), button({ contains: () => false }), { click() { clicks++; } }));
     }
   }
   const stop = Object.assign(new Element(), { click() { stopClicks++; stopAvailable = false; } });
@@ -179,6 +179,12 @@ function content(t: TestContext, options: {
     const actions = wrap(send);
     if (options.sendLayout === 'single') {
       wrap(own, actions);
+    } else if (options.sendLayout === 'helper') {
+      // Rich-text editors keep a second editable, used for paste handling,
+      // inside the same composer as the editor people type in.
+      const helper = Object.assign(new Textarea(), { isContentEditable: true, closest: input.closest, parentElement: own });
+      editors.push(helper);
+      wrap(own, actions);
     } else {
       const other = new Textarea();
       editors.push(other);
@@ -189,7 +195,7 @@ function content(t: TestContext, options: {
         input.closest = selector => selector.includes('[inert]') ? null : outer;
       }
       if (options.sendLayout === 'own') wrap(wrap(own, actions), unrelated);
-      if (options.sendLayout === 'ambiguous') wrap(own, unrelated, actions);
+      if (options.sendLayout === 'shared') wrap(own, unrelated, actions);
       if (options.sendLayout === 'inactive') {
         other.disabled = true;
         const hidden = Object.assign(new Textarea(), { getClientRects: () => [] });
@@ -382,7 +388,6 @@ for (const provider of ['ChatGPT', 'Gemini']) {
   const adapter = { useChatGptAdapter: provider === 'ChatGPT', useGeminiAdapter: provider === 'Gemini' };
   for (const [sendLayout, location] of [
     ['other', 'in another composer'],
-    ['ambiguous', 'shared by two composers'],
     ['nested', 'in a nested second composer'],
   ] as const) {
     test(`${provider} rejects Send ${location}`, async t => {
@@ -396,6 +401,8 @@ for (const provider of ['ChatGPT', 'Gemini']) {
     ['single', 'for a single composer'],
     ['own', 'for the selected composer of two'],
     ['inactive', 'despite hidden and disabled editors'],
+    ['helper', 'when the composer holds a second helper editable'],
+    ['shared', 'when it shares its nearest wrapper with another editor'],
   ] as const) {
     test(`${provider} clicks Send outside the local container ${condition}`, async t => {
       const app = content(t, { ...adapter, sendLayout });
