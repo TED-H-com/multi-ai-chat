@@ -548,3 +548,91 @@ test('Gemini rejects a busy page before admission and waits through streaming do
   await app.advance(12_000);
   assert.deepEqual(app.done(), ['complete Gemini reply']);
 });
+
+test('Meta distinguishes a hidden sign-in link, a localized login wall and a usable guest composer', async t => {
+  const app = page(t, 'meta');
+  const dialog = app.body.add('div', { role: 'dialog' });
+  const login = dialog.add('a', { 'aria-label': '登入' });
+  login.visible = false;
+  const guest = app.body.append(new app.Textarea({ 'aria-label': 'Ask Meta AI' }));
+  guest.disabled = true;
+  app.change();
+  assert.equal(app.status(), null);
+  login.visible = true;
+  app.change();
+  assert.equal(app.status(), false);
+  assert.match((await app.send()).error, /error.not_ready/);
+
+  guest.disabled = false;
+  const send = app.body.add('button', { 'data-testid': 'composer-send-button' });
+  app.change();
+  assert.equal(app.status(), true);
+  await app.start();
+  assert.equal(guest.value, 'prompt');
+  assert.equal(send.clicks, 1);
+
+  guest.disabled = true;
+  app.change();
+  assert.equal(app.status(), false);
+  assert.match(app.done()[0], /error.not_ready/);
+  assert.equal((await app.state()).submission, 'uncertain');
+});
+
+test('Meta protects the guest draft next to a login button and an inert prehydration field', async t => {
+  const app = page(t, 'meta');
+  app.body.add('button', { 'data-testid': 'login-button' });
+  app.change();
+  assert.equal(app.status(), false);
+  const inert = app.body.add('div', { inert: '' });
+  const placeholder = inert.append(new app.Textarea({ 'data-testid': 'composer-input' }));
+  const guest = app.body.append(new app.Textarea({ 'aria-label': 'Ask Meta AI' }));
+  guest.value = 'my draft';
+  const send = app.body.add('button', { 'data-testid': 'composer-send-button' });
+  app.change();
+  assert.equal(app.status(), true);
+  const pending = app.send();
+  await app.advance(0);
+  await app.advance(2000);
+  assert.equal((await pending).ok, false);
+  assert.match(app.done()[0], /error.existing_draft/);
+  assert.equal(guest.value, 'my draft');
+  assert.equal(placeholder.value, '');
+  assert.equal(send.clicks, 0);
+});
+
+test('Meta streaming state confirms a send without Stop and withholds the unfinished answer', async t => {
+  const app = page(t, 'meta');
+  composer(app, 'meta');
+  await app.start();
+  const turn = app.body.add('div', { 'data-testid': 'assistant-message', 'data-streaming-state': 'STREAMING' });
+  const reply = turn.add('div', { class: 'ur-markdown' }, 'preview');
+  app.change();
+  await app.advance(40_000);
+  assert.equal((await app.state()).submission, 'submitted');
+  assert.deepEqual(app.done(), []);
+  assert.deepEqual(app.chunks(), []);
+  reply.textContent = 'complete answer';
+  turn.attrs['data-streaming-state'] = 'DONE';
+  app.change();
+  await app.advance(12_000);
+  assert.deepEqual(app.done(), ['complete answer']);
+});
+
+test('Meta streams readable text while its Stop button still prevents completion', async t => {
+  const app = page(t, 'meta');
+  const form = composer(app, 'meta');
+  await app.start();
+  const stop = form.add('button', { 'data-testid': 'composer-stop-button' });
+  const turn = app.body.add('div', { 'data-testid': 'assistant-message' });
+  const reply = turn.add('div', { class: 'ur-markdown' }, 'first part');
+  app.change();
+  await app.advance(15_000);
+  assert.deepEqual(app.chunks(), ['first part']);
+  assert.deepEqual(app.done(), []);
+  stop.visible = false;
+  reply.textContent = 'first part and final part';
+  app.change();
+  await app.advance(2000); // Let polling observe the end of generation before the quiet period.
+  await app.advance(12_000);
+  assert.deepEqual(app.done(), ['first part and final part']);
+});
