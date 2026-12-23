@@ -928,7 +928,7 @@ export function createContentScript(config: ContentScriptConfig): void {
     const stoppedRequest = waitingForResponse
       ? { requestId: activeRequestId, workflowId: activeWorkflowId, dispatched: sendDispatched }
       : failedRequestTombstone;
-    if (sendConfirmation === 'single-activation' && stoppedRequest?.dispatched === false) {
+    if (sendConfirmation !== 'heuristic' && stoppedRequest?.dispatched === false) {
       // This request never activated Send. A visible Stop belongs to another turn.
       resetResponseState();
       failedRequestTombstone = undefined;

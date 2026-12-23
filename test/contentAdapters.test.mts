@@ -325,3 +325,17 @@ test('Grok keeps a partial ProseMirror edit as a draft and never submits or repe
   assert.deepEqual(editor.edits, ['first and second']);
   assert.equal(send.clicks, 0);
 });
+
+test('cancelling Grok during editor lookup leaves an unrelated generation running', async t => {
+  const app = page(t, 'grok');
+  const stop = app.body.add('button', { 'data-testid': 'chat-stop' });
+  app.change();
+  assert.equal(app.status(), true); // Ready even while the composer is unmounted.
+  const pending = app.send();
+  assert.equal((await app.state()).submission, 'not_submitted');
+  assert.equal((await app.stop()).ok, true);
+  await app.advance(15_000);
+  assert.equal((await pending).ok, false);
+  assert.equal(stop.clicks, 0);
+  assert.deepEqual(app.done(), []);
+});
