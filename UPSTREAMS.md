@@ -36,7 +36,11 @@ provides TypeScript 6.0.3 for test fixtures that call `transpileModule`.
 | #106 | Bounded history and replay scans, incremental response updates and output checks against the regression benchmarks |
 
 The [CI workflow](./.github/workflows/ci.yml) verifies the committed bundle
-and exercises the four default providers in local Chromium. The
+and exercises the four default providers in local Chromium. It builds the ZIP
+and checks it against `store/multi-ai-chat-store-v<version>.zip.sha256` when
+that file exists. The [Store workflow](./.github/workflows/chrome-web-store.yml)
+also checks the archive before upload and requires version confirmation before
+submission. See the [publishing procedure](./store/PUBLISHING-RECOVERY.md). The
 [Pages workflow](./.github/workflows/pages.yml) publishes the static `site/`
 directory on relevant pushes to `master`. After merging, a maintainer can
 also dispatch it with `gh workflow run pages.yml --ref master`.
