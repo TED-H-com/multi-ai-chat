@@ -22,7 +22,8 @@ import {
 } from '../shared/constants';
 import { questionWithConversationContext } from '../shared/conversationContinuity';
 import { appendResponseLanguagePolicy } from '../shared/promptLanguage';
-import { decodeError, encodeError, failureCode } from '../shared/errors';
+import { decodeError, encodeError } from '../shared/errors';
+import { failureCode, isFailureCode } from '../shared/failureCodes';
 import {
   chooseAutonomousRecoveryAction,
   DEFAULT_AUTONOMOUS_RECOVERY,
@@ -1283,10 +1284,9 @@ function sanitizeProviderRequestDiagnostics(value: unknown): Partial<ProviderReq
       ? candidate
       : undefined;
   };
-  const failureCode = typeof source.failureCode === 'string'
-    && /^[a-z0-9_.-]{1,96}$/i.test(source.failureCode)
-    ? source.failureCode
-    : undefined;
+  // A content script reports the key of its own error. Keep only the codes
+  // the extension reports failures with.
+  const failureCode = isFailureCode(source.failureCode) ? source.failureCode : undefined;
   return {
     ...(count('responseCandidateCount') !== undefined ? { responseCandidateCount: count('responseCandidateCount') } : {}),
     ...(count('semanticResponseCandidateCount') !== undefined ? { semanticResponseCandidateCount: count('semanticResponseCandidateCount') } : {}),

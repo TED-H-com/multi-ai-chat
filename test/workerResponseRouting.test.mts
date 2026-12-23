@@ -53,7 +53,8 @@ test('provider failure diagnostics preserve bounded counts, false and a safe cod
 
 test('malformed provider diagnostics cannot smuggle text or invalid counts into the trace', async t => {
   const { app, running, request } = await start(t, 'free');
-  for (const failureCode of ['prompt: private text', 'x'.repeat(97)]) {
+  // A well-formed code that the extension never reports is page text too.
+  for (const failureCode of ['prompt: private text', 'x'.repeat(97), 'private.client.name']) {
     app.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
       state: 'recoverable_failure', submission: 'not_submitted',
       diagnostics: {

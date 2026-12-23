@@ -5,7 +5,7 @@ import {
   type ProviderRequestState,
 } from '../shared/providerRequestState';
 import type { SubmissionEvidence } from '../shared/autonomousRecovery';
-import { encodeError, failureCode } from '../shared/errors';
+import { decodeError, encodeError } from '../shared/errors';
 import {
   extractResponseContent,
   longerResponseText,
@@ -761,7 +761,8 @@ export function createContentScript(config: ContentScriptConfig): void {
         : undefined,
       currentResponseLength: currentText?.length ?? 0,
       generationObserved: sawGenerationActivity,
-      failureCode: failureCode(reason),
+      // The worker keeps only the codes the extension reports failures with.
+      failureCode: decodeError(reason)?.key ?? 'unstructured_provider_error',
     };
   }
 

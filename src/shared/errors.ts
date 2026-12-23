@@ -27,16 +27,3 @@ export function decodeError(text: string): ErrorInfo | null {
     return null;
   }
 }
-
-// The extension's error keys are dotted lowercase names such as error.timeout.
-const ERROR_KEY = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
-
-/**
- * A content-free diagnostic code for a failure reason: the extension's error
- * key, or a generic code when the text only looks like an envelope, as when
- * an answer quotes one.
- */
-export function failureCode(reason: string): string {
-  const key = decodeError(reason)?.key;
-  return key && key.length <= 96 && ERROR_KEY.test(key) ? key : 'unstructured_provider_error';
-}
