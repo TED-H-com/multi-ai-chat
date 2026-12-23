@@ -71,6 +71,7 @@ export function worker(
   const broadcasts: any[] = [];
   const navigated: number[] = [];
   const activations: number[] = [];
+  const focusedWindows: number[] = [];
   const navigations: { tabId: number; url?: string }[] = [];
   const created: { url: string }[] = [];
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -189,7 +190,11 @@ export function worker(
         return { ok: true };
       },
     },
-    windows: { update: async () => {} },
+    windows: {
+      update: async (id: number, options: { focused?: boolean }) => {
+        if (options.focused) focusedWindows.push(id);
+      },
+    },
     permissions: {
       contains: async (request: { origins?: string[] }) => (request.origins ?? []).every(origin => {
         const provider = getProviderFromUrl(origin.replace(/\*$/, ''));
@@ -316,7 +321,7 @@ export function worker(
   const ready = new Promise<void>((resolve) => setImmediate(resolve));
   return {
     command, receive, sent, stops, broadcasts, local, session, navigated, navigations, activations, created, ready, complete, fail, removeTab,
-    updateTab, replaceTab, scriptExecutions,
+    updateTab, replaceTab, scriptExecutions, focusedWindows,
     beginNavigation(tabId: number, url: string) {
       const tab = tabs.find(candidate => candidate.id === tabId);
       if (!tab) throw new Error(`missing tab ${tabId}`);
@@ -327,7 +332,7 @@ export function worker(
     addTab(tab: { id: number; url: string; status: string }) {
       tabs.push(tab);
     },
-    setTabState(tabId: number, changes: { status?: string; pendingUrl?: string; frozen?: boolean; discarded?: boolean }) {
+    setTabState(tabId: number, changes: { status?: string; url?: string; pendingUrl?: string; frozen?: boolean; discarded?: boolean; windowId?: number }) {
       const tab = tabs.find(candidate => candidate.id === tabId);
       if (!tab) throw new Error(`missing tab ${tabId}`);
       Object.assign(tab, changes);
