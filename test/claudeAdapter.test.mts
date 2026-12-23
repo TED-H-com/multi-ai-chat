@@ -1377,3 +1377,66 @@ test('Claude holds back completion while data-is-streaming="true" and finalizes 
   assert.equal(app.done().length, 1);
   assert.equal(app.done()[0]?.payload, 'Completed answer');
 });
+
+test('Claude ignores hidden Stop buttons when checking generation status, completing replies, or clicking Stop', async (t) => {
+  for (const hiddenKind of ['display-none', 'visibility-hidden', 'opacity-zero', 'zero-rects'] as const) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    const sendBtn = app.el('button', { 'data-testid': 'send-button' });
+    const hiddenStop = app.el('button', { 'aria-label': 'Stop' });
+    if (hiddenKind === 'display-none') hiddenStop.style.display = 'none';
+    if (hiddenKind === 'visibility-hidden') hiddenStop.style.visibility = 'hidden';
+    if (hiddenKind === 'opacity-zero') hiddenStop.style.opacity = '0';
+    if (hiddenKind === 'zero-rects') hiddenStop.rects = 0;
+
+    const fieldset = app.el('fieldset', {}, [editor, sendBtn, hiddenStop]);
+    app.body.replaceChildren(fieldset);
+    app.start();
+
+    // A CSS-hidden Stop button must not block sending with error.response_in_progress
+    const ack = await app.send(`Prompt with ${hiddenKind} Stop`);
+    assert.equal(ack.ok, true, `Hidden Stop (${hiddenKind}) falsely blocked SEND_MESSAGE`);
+    await app.advance(800);
+    assert.equal(sendBtn.clicks, 1);
+
+    // While a visible Stop button appears, completion is held back; hiding it via CSS lets RESPONSE_DONE fire
+    const liveStop = app.el('button', { 'aria-label': 'Stop response' });
+    fieldset.appendChild(liveStop);
+    const reply = app.el('div', { class: 'font-claude-response' });
+    reply.textContent = 'Answer text';
+    app.body.appendChild(reply);
+    app.mutate();
+
+    await app.advance(6000);
+    assert.equal(app.done().length, 0);
+
+    if (hiddenKind === 'display-none') liveStop.style.display = 'none';
+    if (hiddenKind === 'visibility-hidden') liveStop.style.visibility = 'hidden';
+    if (hiddenKind === 'opacity-zero') liveStop.style.opacity = '0';
+    if (hiddenKind === 'zero-rects') liveStop.rects = 0;
+    app.mutate();
+
+    await app.advance(6000);
+    assert.equal(app.done().length, 1, `Hiding Stop (${hiddenKind}) must allow RESPONSE_DONE`);
+    assert.equal(app.done()[0]?.payload, 'Answer text');
+  }
+
+  // Scoped STOP_GENERATION must skip an opacity: 0 Stop button and click the visible Stop button
+  const app = mountClaude(t);
+  const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const sendBtn = app.el('button', { 'data-testid': 'send-button' });
+  const transparentStop = app.el('button', { 'aria-label': 'Stop' });
+  transparentStop.style.opacity = '0';
+  app.body.replaceChildren(transparentStop, app.el('fieldset', {}, [editor, sendBtn]));
+  app.start();
+
+  assert.equal((await app.send('Stop target check')).ok, true);
+  await app.advance(800);
+  const visibleStop = app.el('button', { 'aria-label': 'Stop' });
+  visibleStop.addEventListener('click', () => visibleStop.remove());
+  app.body.appendChild(visibleStop);
+
+  assert.equal((await app.stop()).ok, true);
+  assert.equal(transparentStop.clicks, 0);
+  assert.equal(visibleStop.clicks, 1);
+});

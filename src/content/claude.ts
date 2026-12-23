@@ -25,6 +25,15 @@ function isUsableClaudeComposer(element: Element): boolean {
 // known labels; an unknown language falls back to Enter in the editor.
 const SEND_LABEL = /^(send( message)?|傳送訊息|送出|发送消息|送信|メッセージを送信|senden|nachricht senden|전송|메시지 보내기|envoyer( le message)?|enviar( mensaje| mensagem)?|invia( messaggio)?|kirim( pesan)?|संदेश भेजें)$/i;
 
+const STOP_BUTTON_SELECTORS = [
+  'button[aria-label="Stop Response"]',
+  'button[aria-label="Stop response"]',
+  'button[aria-label="Stop"]',
+  // 中文介面的 aria-label 不是英文，少了這兩行等於整個串流偵測只剩 data-is-streaming
+  'button[aria-label="停止回應"]',
+  'button[aria-label="停止"]',
+];
+
 function hasSendIdentity(element: Element): boolean {
   return element.getAttribute('data-testid') === 'send-button' || SEND_LABEL.test(element.getAttribute('aria-label') ?? '');
 }
@@ -115,13 +124,8 @@ createContentScript({
     '.font-claude-message',
   ],
 
-  stopButtonSelectors: [
-    'button[aria-label="Stop Response"]',
-    'button[aria-label="Stop response"]',
-    'button[aria-label="Stop"]',
-    'button[aria-label="停止回應"]',
-    'button[aria-label="停止"]',
-  ],
+  stopButtonSelectors: STOP_BUTTON_SELECTORS,
+  stopButtonFilter: isVisible,
 
   loginDetector: () => {
     // Missing markup can mean loading, navigation or usage gating, not logout.
@@ -134,13 +138,7 @@ createContentScript({
     // data-is-streaming="true" on response container (NOT just [data-is-streaming] — "false" also matches)
     if (document.querySelector('[data-is-streaming="true"]')) return true;
     // Stop button visible during generation
-    if (document.querySelector('button[aria-label="Stop Response"]')) return true;
-    if (document.querySelector('button[aria-label="Stop response"]')) return true;
-    if (document.querySelector('button[aria-label="Stop"]')) return true;
-    // 中文介面的 aria-label 不是英文，少了這兩行等於整個串流偵測只剩 data-is-streaming
-    if (document.querySelector('button[aria-label="停止回應"]')) return true;
-    if (document.querySelector('button[aria-label="停止"]')) return true;
-    return false;
+    return STOP_BUTTON_SELECTORS.some(selector => Array.from(document.querySelectorAll(selector)).some(isVisible));
   },
 
   // Custom input for ProseMirror — it needs special handling
