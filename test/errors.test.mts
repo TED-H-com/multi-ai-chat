@@ -74,17 +74,20 @@ test('failureCode 只收擴充功能真的會用的錯誤鍵，形狀像錯誤�
   }
 });
 
-test('原始碼編碼的每個錯誤鍵都列在 FAILURE_KEYS，而且都有英文訊息', () => {
+test('FAILURE_KEYS 正好是原始碼會用的錯誤鍵，而且都有英文訊息', () => {
+  // The list itself and the translations, which keep messages for keys that
+  // older versions stored, do not count as uses.
   const root = new URL('../src/', import.meta.url);
   const used = new Set<string>();
   for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
-    if (!/\.tsx?$/.test(file) || file.endsWith('i18n.ts')) continue;
+    if (!/\.tsx?$/.test(file) || file.endsWith('i18n.ts') || file.endsWith('failureCodes.ts')) continue;
     const source = readFileSync(new URL(file, root), 'utf8');
     for (const [, key] of source.matchAll(/encodeError\(\s*'([^']+)'/g)) used.add(key);
     for (const [, key] of source.matchAll(/'(error\.[a-z0-9_]+)'/g)) used.add(key);
   }
   assert.ok(used.size > 20);
   for (const key of used) assert.ok(FAILURE_KEYS.has(key), `${key} is missing from FAILURE_KEYS`);
+  for (const key of FAILURE_KEYS) assert.ok(used.has(key), `nothing in the source uses ${key}`);
   for (const key of FAILURE_KEYS) assert.notEqual(t(key, undefined, 'en'), key, `${key} has no English message`);
 });
 

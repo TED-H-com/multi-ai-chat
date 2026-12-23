@@ -17,7 +17,6 @@ export const FAILURE_KEYS: ReadonlySet<string> = new Set([
   'error.navigated_away',
   'error.no_response_text',
   'error.no_selection',
-  'error.no_target',
   'error.not_ready',
   'error.open_unready_failed',
   'error.provider_change_busy',
