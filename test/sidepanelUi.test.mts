@@ -24,6 +24,18 @@ test('Markdown display preserves intraword underscores in provider replies', () 
   assert.match(emphasis, /<strong[^>]*>strong<\/strong>/);
 });
 
+test('Markdown display shows code from a numbered step without the step indentation', () => {
+  const MarkdownText = loadComponent('../src/sidepanel/components/MarkdownText.tsx').default;
+  // How the response serializer writes a code block inside an ordered list item.
+  const text = '1. Install:\n\n   ```bash\n   npm i \\\n     --save-dev x\n\n   ```\n2. Run it.';
+  const html = renderToStaticMarkup(React.createElement(MarkdownText, { text }));
+  assert.match(html, /<code>npm i \\\n  --save-dev x\n<\/code>/);
+  assert.match(html, /<ol start="2"[^>]*><li[^>]*>Run it\.<\/li><\/ol>/);
+  // Code that is not in a list keeps all of its own indentation.
+  const flat = renderToStaticMarkup(React.createElement(MarkdownText, { text: '```\n  indented\n```' }));
+  assert.match(flat, /<code>  indented<\/code>/);
+});
+
 function loadComponent(
   relativePath: string,
   reactImpl: typeof React = React,

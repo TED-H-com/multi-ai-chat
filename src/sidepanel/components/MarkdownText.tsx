@@ -126,13 +126,19 @@ function renderBlocks(text: string): ReactNode[] {
       continue;
     }
     const key = `block-${blockIndex++}`;
-    const fence = lines[cursor].match(/^\s*(```|~~~)(.*)$/);
+    const fence = lines[cursor].match(/^(\s*)(```|~~~)(.*)$/);
     if (fence) {
-      const marker = fence[1];
-      const language = fence[2].trim();
+      // Code inside a list item is indented along with its fence. As in
+      // CommonMark, remove up to the fence's indentation from every code line.
+      const indent = fence[1].length;
+      const marker = fence[2];
+      const language = fence[3].trim();
       const code: string[] = [];
       cursor += 1;
-      while (cursor < lines.length && !lines[cursor].trimStart().startsWith(marker)) code.push(lines[cursor++]);
+      while (cursor < lines.length && !lines[cursor].trimStart().startsWith(marker)) {
+        const line = lines[cursor++];
+        code.push(line.slice(Math.min(indent, line.length - line.trimStart().length)));
+      }
       if (cursor < lines.length) cursor += 1;
       blocks.push(
         <div key={key} className="my-3 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950 text-zinc-100">
