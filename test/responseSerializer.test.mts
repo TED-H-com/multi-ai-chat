@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chatGptResponseContentRoot } from '../src/content/chatgptDom.ts';
-import { extractResponseContent, serializeResponseText } from '../src/content/responseSerializer.ts';
+import { grokResponseContentRoot } from '../src/content/grokDom.ts';
+import { metaResponseContentRoot } from '../src/content/metaDom.ts';
+import { extractResponseContent, longerResponseText, serializeResponseText } from '../src/content/responseSerializer.ts';
 import { element } from './helpers/responseDom.mts';
 
 test('ChatGPT keeps heading levels, line breaks and paragraph boundaries inside the assistant turn', () => {
@@ -89,4 +91,107 @@ test('preserving literal whitespace still normalizes line endings and excess bla
   const text = element('p', ['  Keep\t"a  b"  \r\n   二\r\r\rEnd   ']);
   assert.equal(serializeResponseText(text), 'Keep "a b" 二 End');
   assert.equal(serializeResponseText(text, { preserveTextWhitespace: true }), 'Keep\t"a  b"\n   二\n\nEnd');
+});
+
+test('fenced blocks preserve indentation, blank lines and embedded fences without mixing languages', () => {
+  const reply = element('div', [
+    element('pre', [
+      element('button', ['Copy']),
+      element('code', ['  line 1  \r\n\r\n\r\n```\r\tline 2\n'], { class: 'hljs language-c++' }),
+    ], { 'data-language': 'text' }),
+    element('p', ['Output']),
+    element('pre', ['  A  B']),
+  ], { class: 'font-claude-response' });
+
+  assert.equal(extractResponseContent(reply),
+    '````c++\n  line 1  \n\n\n```\n\tline 2\n````\n\nOutput\n\n```\n  A  B\n```');
+});
+
+test('code language falls back to the pre label and rejects display text as a fence language', () => {
+  const pre = element('pre', [element('code', ['x'], { 'data-lang': 'Copy code' })], { 'data-language': 'python' });
+  assert.equal(serializeResponseText(pre), '```python\nx\n```');
+  assert.equal(serializeResponseText(element('pre', ['y'], { 'data-language': 'js\nCopy' })), '```\ny\n```');
+});
+
+test('inline code retains literal spaces, folds newlines and fences backticks as data', () => {
+  const text = element('p', [
+    'Use ', element('code', ['a  +\n  b']), ' with ', element('code', ['`x`']),
+    ' or ', element('code', [' y ']), element('code'), '.',
+  ]);
+
+  assert.equal(serializeResponseText(text), 'Use `a  + b` with `` `x` `` or `  y  `.');
+});
+
+test('links escape Markdown delimiters and keep bare or unlabelled URLs only once', () => {
+  const url = 'https://example.org/doc';
+  const links = element('p', [
+    element('a', ['  Guide\t[A\\B] '], { href: 'https://example.org/a (b)' }),
+    ' ', element('a', [url], { href: url }),
+    ' ', element('a', [], { href: 'http://example.org' }),
+  ]);
+
+  assert.equal(serializeResponseText(links),
+    '[Guide \\[A\\\\B\\]](https://example.org/a%20%28b%29) https://example.org/doc http://example.org/');
+});
+
+test('unsafe, relative and control-bearing destinations leave only the visible link label', () => {
+  for (const href of ['javascript:alert(1)', 'data:text/plain,ignored', '/settings', 'https://ex\nample.org/']) {
+    assert.equal(serializeResponseText(element('a', ['Details'], { href })), 'Details', href);
+  }
+});
+
+test('tables preserve section order, escape cell delimiters and pad short rows to the widest row', () => {
+  const table = element('table', [
+    element('thead', [element('tr', [element('th', ['Path']), element('th', ['Notes'])])]),
+    element('tbody', [
+      element('tr', [
+        element('td', ['C:\\bin|lib']),
+        element('td', ['One', element('br'), 'two\t   words', element('button', ['Copy'])]),
+        element('td', ['✅']),
+      ]),
+      element('tr'),
+    ]),
+    element('tfoot', [element('tr', [element('td', [element('strong', ['Total'])]), element('td', ['1'])])]),
+  ]);
+
+  assert.equal(serializeResponseText(table), [
+    '| Path | Notes |  |',
+    '| --- | --- | --- |',
+    '| C:\\\\bin\\|lib | One two words | ✅ |',
+    '| Total | 1 |  |',
+  ].join('\n'));
+});
+
+test('Meta joins nonempty fragments once even when prose contains a code block', () => {
+  const turn = element('div', [
+    element('div', ['Example', element('pre', ['x'])], { class: 'ur-markdown' }),
+    element('div', [element('button', ['Copy'])], { class: 'ur-markdown' }),
+    element('div', [element('pre', ['preview'])], { hidden: '' }),
+    element('pre', ['y']),
+    element('p', ['Done'], { class: 'ur-markdown' }),
+  ], { 'data-testid': 'assistant-message' });
+
+  assert.equal(extractResponseContent(turn, metaResponseContentRoot),
+    'Example\n\n```\nx\n```\n\n```\ny\n```\n\nDone');
+});
+
+test('Grok falls back to media outside empty Markdown and prefers text as soon as it arrives', () => {
+  const turn = (text: string) => element('div', [
+    element('div', [text], { class: 'response-content-markdown' }),
+    element('img', [], { alt: '  雪山  ' }),
+  ], { 'data-testid': 'assistant-message' });
+
+  assert.equal(extractResponseContent(turn('  '), grokResponseContentRoot), '[Image generated: 雪山]');
+  assert.equal(extractResponseContent(turn('Here it is'), grokResponseContentRoot), 'Here it is');
+});
+
+test('media-only roots get a fallback while an empty streaming shell has no answer', () => {
+  assert.equal(extractResponseContent(element('canvas')), '[Image generated]');
+  assert.equal(extractResponseContent(element('div', [element('video')])), '[Image generated]');
+  assert.equal(extractResponseContent(element('div', [element('table'), element('button', ['Copy'])])), null);
+});
+
+test('a final read must grow past the cached length to replace it, even by one character', () => {
+  assert.equal(longerResponseText('Yes', 'No!'), 'Yes');
+  assert.equal(longerResponseText('Yes', 'Yes.'), 'Yes.');
 });
