@@ -60,7 +60,7 @@ ALSO
 • Optional one-click publish of a conversation to HackMD (using your own token).
 
 PRIVACY
-Follow-ups can include earlier messages you wrote. After a recipient change, a fresh tab or a reopened chat, the panel tracks which providers still need earlier answers. If one does, all providers receiving that prompt can see the same excerpt, including other AIs’ answers. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
+Follow-ups can include earlier messages you wrote. After a recipient change, a fresh or different tab, a reopened chat or a turn a provider missed, the panel tracks which providers still need earlier answers. If one does, all providers receiving that prompt can see the same excerpt, including other AIs’ answers. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
 Prompts go directly to provider pages. Settings, history and your optional HackMD token are stored locally. Only Publish sends the current conversation and token to HackMD. There is no developer server, analytics or model API key.
 
 NOTE

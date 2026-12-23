@@ -89,8 +89,10 @@ replay. A recovered final answer can replace its matching partial once.
 When the panel opens step recovery, it removes the failed request's partial.
 
 Follow-ups can include earlier user messages. The panel tracks which providers
-need earlier answers after a target change, a fresh tab or a reopened chat.
-It clears each provider's flag on confirmed submission or response extraction.
+need earlier answers after a target change, a fresh tab, a reopened chat, a
+move to another tab or a turn the provider did not confirm. Every turn marks
+all providers, and the panel clears each provider's flag on confirmed
+submission or response extraction.
 If any ready recipient needs those answers, the shared prompt can include
 them for all recipients on that turn.
 Replay prioritizes user messages and limits the excerpt to 16 entries,

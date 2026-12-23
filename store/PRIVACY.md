@@ -35,9 +35,10 @@ what it accesses and what it does **not** do.
 - **Provider pages.** When you send a prompt, selected providers receive your task
   and instructions such as the response language. Follow-ups may include earlier
   user messages from the same conversation. After you change targets, open a
-  fresh tab or reopen a conversation, the panel tracks which providers still
-  need earlier answers. If one needs them, all recipients of that prompt can
-  receive the same excerpt, including answers from other providers.
+  fresh tab or reopen a conversation, or when a provider moves to another tab
+  or misses a turn, the panel tracks which providers still need earlier
+  answers. If one needs them, all recipients of that prompt can receive the
+  same excerpt, including answers from other providers.
   Replay prioritizes your messages and includes up to 16 messages, up to 2,500
   characters of content each and 12,000 characters total including labels and
   separators. Older messages and parts of long messages may be omitted.

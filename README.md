@@ -176,7 +176,7 @@ Keep the Side Panel open while a serial workflow is running.
 
 Prompts go directly to provider pages. There is **no Multi-AI Chat server, analytics, tracking, advertising, telemetry or model API key**. Only trusted extension contexts can read the optional HackMD token. Provider and HackMD privacy policies apply.
 
-Follow-ups can include earlier messages you wrote. After a recipient change, a fresh tab or a reopened chat, the panel tracks which providers still need earlier answers. If one does, all providers receiving that prompt can see the same excerpt, including other AIs’ answers. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
+Follow-ups can include earlier messages you wrote. After a recipient change, a fresh or different tab, a reopened chat or a turn a provider missed, the panel tracks which providers still need earlier answers. If one does, all providers receiving that prompt can see the same excerpt, including other AIs’ answers. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
 
 New chat keeps the previous conversation in history. Select it and choose Delete to remove it. Chrome stores up to 30 chats locally. To stay within a 7,500,000-byte budget, the extension automatically drops older chats or trims the oldest messages if the newest chat alone is too large.
 
