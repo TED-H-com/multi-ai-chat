@@ -159,6 +159,11 @@ jobs:
             '.version == $version' >/dev/null
           sha256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
           printf '%s  %s\n' "$sha256" "$(basename "$ARCHIVE")" > "${ARCHIVE}.sha256"
+          release_checksum="store/multi-ai-chat-store-v${{ steps.package.outputs.version }}.zip.sha256"
+          if [[ -e "$release_checksum" || -L "$release_checksum" ]] && ! cmp -s "$release_checksum" "${ARCHIVE}.sha256"; then
+            echo "Built archive does not match the committed release checksum in $release_checksum." >&2
+            exit 1
+          fi
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
 
       - name: Upload package artifact
