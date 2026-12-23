@@ -739,6 +739,30 @@ test('injection guard captures the request generation across an awaited cancella
   assert.equal(app.draft(), 'new prompt');
 });
 
+test('a cancelled injection cannot read or reclassify a newer pending submission with the same id', async t => {
+  let reads = 0;
+  const app = content(t, {
+    single: true, preserveExistingDraft: true, deferFirstInjection: true,
+    readInputText: editor => { reads++; return editor.value; },
+  });
+  const old = app.send('same-id', 'old prompt'); await app.flush();
+  assert.equal((await app.stop('same-id')).ok, true);
+  app.clearComposer();
+  assert.equal((await app.send('same-id', 'new prompt')).ok, true);
+  await app.advance(800);
+  assert.equal((await app.queryRequest('same-id')).state, 'submission_pending');
+  const readsBeforeRelease = reads;
+  app.releaseInjection();
+  assert.equal((await old).ok, false);
+  const current = await app.queryRequest('same-id');
+  assert.equal(current.state, 'submission_pending');
+  assert.equal(current.submission, 'uncertain');
+  assert.equal(reads, readsBeforeRelease);
+  assert.equal(app.draft(), 'new prompt');
+  assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 2 });
+  assert.deepEqual(app.done(), []);
+});
+
 test('the Grok adapter waits for a genuine reply instead of emitting its submitted prompt Markdown', async t => {
   const app = content(t, { useGrokAdapter: true, grokPromptMarkdown: true });
   await app.send('grok', 'A long prompt with workflow instructions and response language policy');

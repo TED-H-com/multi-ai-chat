@@ -371,6 +371,7 @@ export function createContentScript(config: ContentScriptConfig): void {
       assertInputLanded(input, text);
       reportRequestState('prompt_inserted', 'not_submitted');
     } catch (error) {
+      if (!isActiveRequest(requestId, generation)) throw error;
       // A native rich-text edit can partially land even when the exact readback
       // fails (notably ProseMirror). Retrying that request into the nonempty
       // editor would collide with its draft. Classify it as an existing draft

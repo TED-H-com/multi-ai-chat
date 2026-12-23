@@ -109,6 +109,19 @@ test('Meta cancellation during selection settlement prevents the pending paste',
   assert.match(error.message, /cancelled/);
 });
 
+test('Meta skips composer readback when cancelled during reconciliation', async () => {
+  const app = inputHarness();
+  const editor = new app.Textarea();
+  let active = true;
+  const pending = app.injectMetaInput(editor, 'old prompt', () => active);
+  active = false;
+  let reads = 0;
+  Object.defineProperty(editor, 'value', { get() { reads++; return 'new prompt'; } });
+  const error = await pending.catch((reason: Error) => reason);
+  assert.equal(reads, 0);
+  assert.match(error.message, /cancelled/);
+});
+
 test('Meta preserves a draft restored while the Lexical selection settles', async () => {
   const app = inputHarness();
   const editor = new app.Editor();

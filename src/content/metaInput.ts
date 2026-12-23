@@ -57,6 +57,7 @@ export async function injectMetaInput(
   // Await editor reconciliation before base.ts verifies the text. If paste is
   // ignored/rejected, the existing assertion must fail instead of sending a draft.
   await nextTask();
+  if (!isActive()) throw new Error('request cancelled during input injection');
   // Shared compact matching treats "hello world" as "hello\nworld". Catch that
   // false positive here so a leftover draft cannot be sent as a multiline prompt.
   assertMetaPromptLanded(input, text);
