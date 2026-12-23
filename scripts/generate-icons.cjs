@@ -38,11 +38,6 @@ function getSector(normAngle) {
   return 2;
 }
 
-function sectorCenter(sectorIdx) {
-  const centers = [30, 150, 270]; // degree of center of each sector
-  return degToRad(centers[sectorIdx]);
-}
-
 // === Symbol drawing functions ===
 // Each returns true if (x,y) should be white (foreground) in that sector
 
