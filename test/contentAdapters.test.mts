@@ -1,0 +1,282 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import test, { type TestContext } from 'node:test';
+import ts from 'typescript-legacy';
+
+type Provider = 'chatgpt' | 'gemini' | 'grok' | 'meta';
+type Attributes = Record<string, string>;
+const compiled = new Map<string, string>();
+
+// Use the whole-script loader from chatgptStatusReporting, caching only the
+// compiled JS across tests. Each page gets its own modules, DOM and listeners.
+function loadAdapter(provider: Provider, context: vm.Context) {
+  const cache = new Map<string, unknown>();
+  function load(file: string): unknown {
+    if (cache.has(file)) return cache.get(file);
+    const module = { exports: {} };
+    cache.set(file, module.exports);
+    const code = compiled.get(file) ?? ts.transpileModule(readFileSync(file, 'utf8'), {
+      fileName: file,
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    compiled.set(file, code);
+    vm.runInContext(`(function(require, module, exports) {${code}\n})`, context, { filename: file })(
+      (relative: string) => load(path.resolve(path.dirname(file), `${relative}.ts`)), module, module.exports,
+    );
+    return module.exports;
+  }
+  load(fileURLToPath(new URL(`../src/content/${provider}.ts`, import.meta.url)));
+}
+
+function page(t: TestContext, provider: Provider) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10_000 });
+  const clock = { Date, setTimeout, clearTimeout, setInterval, clearInterval };
+  const messages: any[] = [];
+  let listener: Function;
+  let mutate: () => void;
+  let selected: Element | null = null;
+
+  class Element {
+    nodeType = 1;
+    tagName: string;
+    attrs: Attributes;
+    textContent = '';
+    visible = true;
+    opacity = '1';
+    disabled = false;
+    clicks = 0;
+    events: Event[] = [];
+    edits: string[] = [];
+    parentElement: Element | null = null;
+    children: Element[] = [];
+    constructor(tag = 'div', attrs: Attributes = {}, text = '') {
+      this.tagName = tag.toUpperCase();
+      this.attrs = attrs;
+      this.textContent = text;
+    }
+    get id() { return this.attrs.id ?? ''; }
+    get isContentEditable() { return this.attrs.contenteditable === 'true'; }
+    get isConnected() { return body.contains(this); }
+    getAttribute(name: string) { return this.attrs[name] ?? null; }
+    hasAttribute(name: string) { return name in this.attrs; }
+    getClientRects() { return this.visible ? [{}] : []; }
+    focus() { document.activeElement = this; }
+    click() { this.clicks++; }
+    dispatchEvent(event: Event) { this.events.push(event); return true; }
+    insertText(text: string) { this.textContent = text; }
+    append<T extends Element>(child: T): T {
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    add(tag = 'div', attrs: Attributes = {}, text = '') { return this.append(new Element(tag, attrs, text)); }
+    contains(other: Element): boolean { return this === other || this.children.some(child => child.contains(other)); }
+    compareDocumentPosition(other: Element) {
+      const nodes = body.querySelectorAll('*');
+      return this.contains(other) ? 4 | 16 : nodes.indexOf(other) > nodes.indexOf(this) ? 4 : 2;
+    }
+    // Only the selectors used by the fixtures. Query lists preserve DOM order
+    // and return each node once, including when both a turn and its body match.
+    matches(selectors: string): boolean {
+      return selectors.split(', ').some(selector => {
+        if (selector === '*') return true;
+        if (selector === '#prompt-textarea') return this.id === 'prompt-textarea';
+        if (selector === 'rich-textarea .ql-editor[contenteditable="true"]') {
+          return this.isContentEditable && this.attrs.class === 'ql-editor' && this.closest('rich-textarea');
+        }
+        if (selector === '.ProseMirror[contenteditable="true"]') {
+          return this.isContentEditable && this.attrs.class === 'ProseMirror';
+        }
+        if (selector === '[data-testid^="conversation-turn-"]') return this.attrs['data-testid']?.startsWith('conversation-turn-');
+        if (selector === '[data-testid="assistant-message"][data-streaming-state]') {
+          return this.attrs['data-testid'] === 'assistant-message' && this.hasAttribute('data-streaming-state');
+        }
+        const tag = this.tagName.toLowerCase();
+        if (selector === tag) return true;
+        const suffix = selector.startsWith(tag) ? selector.slice(tag.length) : selector;
+        if (suffix.startsWith('.')) return suffix.slice(1) === this.attrs.class;
+        const attr = suffix.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
+        return attr && this.hasAttribute(attr[1]) && (attr[2] === undefined || this.attrs[attr[1]] === attr[2]);
+      });
+    }
+    closest(selector: string): Element | null {
+      return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null;
+    }
+    querySelectorAll(selector: string): Element[] {
+      return this.children.flatMap(child => [
+        ...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector),
+      ]);
+    }
+    querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
+  }
+  class Textarea extends Element {
+    private nativeValue = '';
+    constructor(attrs: Attributes) { super('textarea', attrs); }
+    get value() { return this.nativeValue; }
+    set value(text: string) { this.nativeValue = text; }
+  }
+  const body = new Element('body');
+  const selection = {
+    removeAllRanges() { selected = null; },
+    addRange(range: { commonAncestorContainer: Element }) { selected = range.commonAncestorContainer; },
+    get rangeCount() { return selected ? 1 : 0; },
+    getRangeAt() { return { commonAncestorContainer: selected }; },
+  };
+  const window = {
+    ...clock, HTMLTextAreaElement: Textarea, HTMLInputElement: class extends Element {},
+    getComputedStyle: (node: Element) => ({ display: node.visible ? 'block' : 'none', visibility: 'visible', opacity: node.opacity }),
+    getSelection: () => selection,
+  };
+  const document = {
+    body,
+    activeElement: null as Element | null,
+    querySelectorAll: (selector: string) => body.querySelectorAll(selector),
+    createRange: () => ({
+      commonAncestorContainer: null as Element | null,
+      selectNodeContents(node: Element) { this.commonAncestorContainer = node; },
+    }),
+    execCommand(command: string, _showUi: boolean, text: string) {
+      if (command !== 'insertText' || !selected) return false;
+      selected.edits.push(text);
+      selected.insertText(text);
+      return true;
+    },
+  };
+  loadAdapter(provider, vm.createContext({
+    ...window, window, document, HTMLElement: Element,
+    InputEvent: class extends Event {
+      constructor(type: string, options: InputEventInit) { super(type, options); Object.assign(this, { data: options.data }); }
+    },
+    KeyboardEvent: Event,
+    MutationObserver: class {
+      constructor(callback: () => void) { mutate = callback; }
+      observe() {}
+      disconnect() {}
+    },
+    chrome: { runtime: {
+      id: 'test', sendMessage: async (message: any) => { messages.push(message); },
+      onMessage: { addListener(callback: Function) { listener = callback; }, removeListener() {} },
+    } },
+  }));
+  const scope = { provider, requestId: 'request', workflowId: 'workflow' };
+  const command = (action: string, payload?: unknown) => new Promise<any>(resolve =>
+    listener({ action, ...scope, payload }, {}, resolve));
+  const reports = (action: string) => messages.filter(message => message.action === action && message.provider === provider);
+  // Drain promise continuations between browser tasks, including the separate
+  // focus and readback tasks of a controlled editor.
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  async function advance(ms: number) {
+    await flush();
+    t.mock.timers.tick(ms);
+    await flush();
+  }
+  return {
+    body, Textarea, advance,
+    change: () => mutate(),
+    status: () => reports('STATUS_REPORT').at(-1)?.payload.loggedIn,
+    state: () => command('QUERY_PROVIDER_REQUEST_STATE'),
+    done: () => reports('RESPONSE_DONE').map(message => message.payload),
+    chunks: () => reports('RESPONSE_CHUNK').map(message => message.payload),
+    stop: () => command('STOP_GENERATION'),
+    send: (text = 'prompt') => command('SEND_MESSAGE', { text }),
+    async start(text = 'prompt') {
+      const ack = command('SEND_MESSAGE', { text });
+      await advance(0);
+      await advance(0);
+      await advance(1000);
+      assert.equal((await ack).ok, true);
+    },
+  };
+}
+
+test('Grok reports Ready from a generation control alone but a visible sign-up wall blocks sending', async t => {
+  const app = page(t, 'grok');
+  app.body.add('button', { 'aria-label': 'Stop' }); // unrelated media player
+  const stop = app.body.add('button', { 'data-testid': 'chat-stop-button' });
+  stop.visible = false;
+  app.change();
+  assert.equal(app.status(), null);
+  stop.visible = true;
+  app.change();
+  assert.equal(app.status(), true);
+  const wall = app.body.add('div', { 'data-testid': 'anon-paywall-sign-up-card' });
+  const editor = app.body.append(new app.Textarea({ 'aria-label': 'Ask Grok anything' }));
+  app.change();
+  assert.equal(app.status(), false);
+  assert.match((await app.send()).error, /error.not_ready/);
+  assert.equal(editor.value, '');
+  stop.visible = false;
+  wall.opacity = '0';
+  app.change();
+  assert.equal(app.status(), true);
+});
+
+test('Grok does not confirm a cleared textarea, a different user turn or an orphan answer', async t => {
+  const app = page(t, 'grok');
+  const unrelated = app.body.add('button', { 'aria-label': 'Submit' });
+  const composer = app.body.add('div', { 'data-testid': 'chat-input' });
+  const editor = composer.append(new app.Textarea({ 'aria-label': 'Ask Grok anything' }));
+  const send = composer.add('button', { 'aria-label': 'Submit' });
+  const prompt = 'Print "a  b"';
+  await app.start(prompt);
+  assert.equal(editor.value, prompt);
+  assert.deepEqual(editor.events.map(event => [event.type, event.bubbles]), [['input', true]]);
+  assert.equal(unrelated.clicks, 0);
+  editor.value = '';
+  app.body.add('div', { 'data-testid': 'user-message' }, 'Print "a b"');
+  app.body.add('div', { 'data-testid': 'assistant-message' }, 'stale answer');
+  app.change();
+  await app.advance(15_000);
+  assert.equal(send.clicks, 1);
+  assert.equal((await app.state()).submission, 'uncertain');
+  assert.match(app.done()[0], /error.send_unconfirmed/);
+  assert.deepEqual(app.chunks(), []);
+});
+
+test('Grok waits through nested streaming and thinking on the answer after the matching user message', async t => {
+  const app = page(t, 'grok');
+  const editor = app.body.add('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const send = app.body.add('button', { 'data-testid': 'chat-submit' });
+  await app.start();
+  assert.deepEqual(editor.edits, ['prompt']);
+  app.body.add('div', { 'data-testid': 'assistant-message' }, 'late reply to the previous request');
+  app.body.add('div', { 'data-testid': 'user-message' }, 'prompt');
+  app.change();
+  assert.equal((await app.state()).submission, 'submitted');
+  assert.deepEqual(app.chunks(), []);
+
+  const turn = app.body.add('div', { 'data-testid': 'assistant-message' });
+  const answer = turn.add('div', { class: 'response-content-markdown', 'data-is-streaming': 'true' }, 'partial');
+  app.change();
+  await app.advance(15_000);
+  assert.deepEqual(app.done(), []);
+  answer.attrs['data-is-streaming'] = 'false';
+  const thinking = turn.add('div', { class: 'thinking-container' }, 'Thinking…');
+  app.change();
+  await app.advance(15_000);
+  assert.deepEqual(app.done(), []);
+  thinking.textContent = 'Thought for 9s';
+  answer.textContent = 'full reply';
+  app.change();
+  await app.advance(15_000);
+  assert.deepEqual(app.done(), ['full reply']);
+  assert.equal(send.clicks, 1);
+});
+
+test('Grok keeps a partial ProseMirror edit as a draft and never submits or repeats it', async t => {
+  const app = page(t, 'grok');
+  const editor = app.body.add('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const send = app.body.add('button', { 'data-testid': 'chat-submit' });
+  editor.insertText = () => { editor.textContent = 'first'; };
+  const pending = app.send('first and second');
+  await app.advance(10_000);
+  assert.equal((await pending).ok, false);
+  assert.match(app.done()[0], /error.existing_draft/);
+  assert.equal((await app.state()).submission, 'not_submitted');
+  assert.equal(editor.textContent, 'first');
+  assert.deepEqual(editor.edits, ['first and second']);
+  assert.equal(send.clicks, 0);
+});
