@@ -13,8 +13,16 @@ export function hasDraftText(value: string): boolean {
   return /[^\s\u200B-\u200D\u2060\uFEFF]/.test(value);
 }
 
+// A textarea keeps its text exactly. Only a rich editor turns line breaks
+// into layout, so only there may they differ from the prompt.
+function isPlainInput(input: Element): boolean {
+  return input.tagName === 'TEXTAREA' || input.tagName === 'INPUT';
+}
+
 export function composerMatchesPrompt(input: Element, expected: string): boolean {
-  return collapseLineBreaks(readComposerText(input)).trim() === collapseLineBreaks(expected).trim();
+  const actual = readComposerText(input);
+  if (isPlainInput(input)) return actual.replace(/\r\n?/g, '\n').trim() === expected.replace(/\r\n?/g, '\n').trim();
+  return collapseLineBreaks(actual).trim() === collapseLineBreaks(expected).trim();
 }
 
 /**
@@ -25,21 +33,15 @@ export function composerMatchesPrompt(input: Element, expected: string): boolean
 export function draftMatchesPrompt(input: Element, expected: string): boolean {
   const actual = readComposerText(input).replace(/\r\n?/g, '\n');
   const prompt = expected.replace(/\r\n?/g, '\n');
-  if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') return actual === prompt;
+  if (isPlainInput(input)) return actual === prompt;
   const outerBreaks = /^\n+|\n+$/g;
   return collapseLineBreaks(actual).replace(outerBreaks, '') === collapseLineBreaks(prompt).replace(outerBreaks, '');
 }
 
-// Rich editors add layout breaks between paragraphs. Collapse only formatting
-// line breaks: preserve horizontal whitespace, word boundaries and quoted source.
+// A rich editor makes each line a paragraph. Pasting drops blank lines and
+// innerText puts one between paragraphs, so a run of line breaks is layout
+// wherever it appears, quoted text included. Spacing, indentation and the
+// word boundary a line break makes still count.
 function collapseLineBreaks(value: string): string {
-  const normalized = value.replace(/\r\n?/g, '\n');
-  const literals = /"(?:\\.|[^"\\])*"|(?<![\p{L}\p{N}_])'(?:\\.|[^'\\])*'(?![\p{L}\p{N}_])/gu;
-  let result = '';
-  let end = 0;
-  for (const match of normalized.matchAll(literals)) {
-    result += normalized.slice(end, match.index).replace(/\n+/g, '\n') + match[0];
-    end = match.index + match[0].length;
-  }
-  return result + normalized.slice(end).replace(/\n+/g, '\n');
+  return value.replace(/\r\n?/g, '\n').replace(/\n+/g, '\n');
 }

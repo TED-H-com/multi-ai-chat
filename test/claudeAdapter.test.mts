@@ -783,6 +783,31 @@ test('Claude skips hidden, disabled, read-only, non-editable, inert, and aria-hi
   assert.equal(sendBtn.clicks, 1);
 });
 
+test('Claude sends a prompt whose quoted text spans lines after the editor pastes each line as a paragraph', async (t) => {
+  for (const prompt of ['say "a\nb"', 'Run "echo a \\\nb" now', 'x = """doc\n\nmore"""']) {
+    const app = mountClaude(t);
+    const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    editor.addEventListener('paste', (event) => {
+      // ProseMirror pastes plain text as one paragraph per line and drops blank lines.
+      const pasted = event.clipboardData?.getData('text/plain') ?? '';
+      editor.replaceChildren();
+      for (const line of pasted.split(/\n+/)) {
+        const p = app.el('p');
+        p.textContent = line;
+        editor.appendChild(p);
+      }
+    });
+    const sendBtn = app.el('button', { 'data-testid': 'send-button' });
+    app.body.replaceChildren(app.el('fieldset', {}, [editor, sendBtn]));
+    app.start();
+
+    assert.equal((await app.send(prompt)).ok, true);
+    await app.advance(800);
+    assert.equal(sendBtn.clicks, 1, `${JSON.stringify(prompt)} was not sent`);
+    assert.deepEqual(app.done(), []);
+  }
+});
+
 test('Claude ProseMirror injection uses paste when handled, falls back to execCommand, and finally replaces paragraph DOM', async (t) => {
   // Tier 1: ProseMirror handles ClipboardEvent('paste') -> no execCommand or <p> fallback overwrite
   {
