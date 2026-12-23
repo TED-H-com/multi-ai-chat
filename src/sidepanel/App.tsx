@@ -219,8 +219,8 @@ export default function App() {
           setHydrated(false);
         },
       },
-      write: ({ conversations, activeConversationId }, conversationRevision) => chrome.storage.local.set({
-        ...toPersistPayload(conversations, activeConversationId), conversationRevision,
+      write: ({ conversations, activeConversationId, pendingConversationSwitch }, conversationRevision) => chrome.storage.local.set({
+        ...toPersistPayload(conversations, activeConversationId, pendingConversationSwitch), conversationRevision,
       }),
       onFailureChange: setSaveFailed,
     });
@@ -273,7 +273,7 @@ export default function App() {
     let cancelled = false;
     let retryTimer: number | undefined;
     let attempt = 0;
-    const keys = ['language', 'theme', 'conversations', 'activeConversationId', 'conversationRevision', 'freeTargets', 'standbyProvider', 'autonomousRecovery'];
+    const keys = ['language', 'theme', 'conversations', 'activeConversationId', 'conversationRevision', 'pendingConversationSwitch', 'freeTargets', 'standbyProvider', 'autonomousRecovery'];
     const load = () => {
       chrome.storage.local.get(keys, (stored) => {
         if (cancelled) return;
@@ -325,7 +325,9 @@ export default function App() {
           roles: nextRoles,
           providerUrls: nextUrls,
         };
-        persisterRef.current?.track({ conversations: initial, activeConversationId: selected.id });
+        const pendingConversationSwitch = stored.pendingConversationSwitch === selected.id ? selected.id : null;
+        setSessionState(pendingConversationSwitch ? 'failed' : 'idle');
+        persisterRef.current?.track({ conversations: initial, activeConversationId: selected.id, pendingConversationSwitch });
         persisterRef.current?.enable(stored.conversationRevision);
         persistEnabledRef.current = true;
         skipHydratePersistRef.current = true;
@@ -649,23 +651,37 @@ export default function App() {
     }, t('session.untitled'));
   };
 
-  const persistNow = (nextConversations: Conversation[], nextActiveId: string) => {
+  const persistNow = (nextConversations: Conversation[], nextActiveId: string, pendingConversationSwitch?: string | null) => {
     persistInputsRef.current = { ...persistInputsRef.current, conversations: nextConversations, activeConversationId: nextActiveId };
-    persisterRef.current?.track({ conversations: nextConversations, activeConversationId: nextActiveId });
-    persisterRef.current?.flush();
+    persisterRef.current?.track({ conversations: nextConversations, activeConversationId: nextActiveId, pendingConversationSwitch });
+    return persisterRef.current?.flush();
   };
 
   const [sessionState, setSessionState] = useState<'idle' | 'switching' | 'failed'>('idle');
   const switchProviderSessions = async (urls: Partial<Record<AIProvider, string>>) => {
     const revision = conversationRevisionRef.current;
+    const current = persistInputsRef.current;
+    const id = current.activeConversationId;
     setContextNeedsReplay(true);
     setFailedOpenProviders([]);
     setSessionState('switching');
     try {
+      const saved = await persistNow(current.conversations, id, id);
+      if (revision !== conversationRevisionRef.current) return;
+      if (!saved) {
+        setSessionState('failed');
+        return;
+      }
       const response = await chrome.runtime.sendMessage(Object.keys(urls).length
         ? { action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } }
         : { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } });
-      if (revision === conversationRevisionRef.current) setSessionState(response?.ok ? 'idle' : 'failed');
+      if (revision !== conversationRevisionRef.current) return;
+      if (response?.ok === true) {
+        void persistNow(persistInputsRef.current.conversations, id, null);
+        setSessionState('idle');
+      } else {
+        setSessionState('failed');
+      }
     } catch {
       if (revision === conversationRevisionRef.current) setSessionState('failed');
     }
@@ -707,7 +723,6 @@ export default function App() {
     pendingRolesRef.current = {};
     closeDrawer();
     setConnectionsOpen(true);
-    persistNow(nextConversations, conversation.id);
     // A cancelled or rejected send may have changed a provider conversation even
     // when it never produced an app transcript entry.
     void switchProviderSessions({});
@@ -738,7 +753,6 @@ export default function App() {
     setMode(conversation.mode);
     setRoles(nextRoles);
     setTrace([]);
-    persistNow(committed, conversation.id);
     void switchProviderSessions(conversation.providerUrls ?? {});
   };
 

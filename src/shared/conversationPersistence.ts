@@ -6,6 +6,7 @@ const MAX_CONVERSATION_STORAGE_BYTES = 7_500_000;
 export interface ConversationPersistPayload {
   conversations: Conversation[];
   activeConversationId: string;
+  pendingConversationSwitch?: string | null;
 }
 
 export interface ConversationPersistInputs {
@@ -21,7 +22,7 @@ export interface ConversationPersister {
   track(payload: ConversationPersistPayload | null): void;
   enable(storedRevision?: unknown): void;
   debounce(): void;
-  flush(): void;
+  flush(): Promise<boolean>;
   peek(): ConversationPersistPayload | null;
 }
 
@@ -126,6 +127,7 @@ export function commitActiveConversation(
 export function toPersistPayload(
   conversations: Conversation[],
   activeConversationId: string,
+  pendingConversationSwitch: string | null = null,
 ): ConversationPersistPayload {
   const fitted = fitConversationsForStorage(conversations);
   // Browsing an older chat must never displace more recent durable history.
@@ -133,7 +135,7 @@ export function toPersistPayload(
   if (fitted.length < conversations.length && !fitted.some(item => item.id === activeConversationId)) {
     throw new RangeError('Selected conversation exceeds the history budget');
   }
-  return { conversations: fitted, activeConversationId };
+  return { conversations: fitted, activeConversationId, pendingConversationSwitch };
 }
 
 export function payloadFromInputs(
@@ -193,7 +195,11 @@ export function createConversationPersister(options: {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function track(payload: ConversationPersistPayload | null): void {
-    latest = payload;
+    // Transcript updates (including pagehide) don't resolve navigation.
+    latest = payload && payload.pendingConversationSwitch === undefined
+      && latest?.pendingConversationSwitch === payload.activeConversationId
+      ? { ...payload, pendingConversationSwitch: payload.activeConversationId }
+      : payload;
   }
 
   function enable(storedRevision: unknown = 0): void {
@@ -209,12 +215,12 @@ export function createConversationPersister(options: {
     }, delayMs);
   }
 
-  function flush(): void {
+  async function flush(): Promise<boolean> {
     if (timer !== undefined) {
       cancelTimer(timer);
       timer = undefined;
     }
-    if (!base || !latest) return;
+    if (!base || !latest) return false;
     const current = ++revision;
     const report = (failed: boolean) => {
       if (current === revision) options.onFailureChange?.(failed);
@@ -237,15 +243,18 @@ export function createConversationPersister(options: {
           return;
         }
         if (snapshot.conversations === hydrated.saved?.conversations
-          && snapshot.activeConversationId === hydrated.saved.activeConversationId) return;
+          && snapshot.activeConversationId === hydrated.saved.activeConversationId
+          && (snapshot.pendingConversationSwitch ?? null) === (hydrated.saved.pendingConversationSwitch ?? null)) return;
         await options.write(snapshot, hydrated.revision + 1);
         hydrated.revision++;
         hydrated.saved = snapshot;
       }) : options.write(snapshot);
-      if (result) void result.then(() => report(false), () => report(true));
-      else report(false);
+      if (result) await result;
+      report(false);
+      return base === hydrated;
     } catch {
       report(true);
+      return false;
     }
   }
 

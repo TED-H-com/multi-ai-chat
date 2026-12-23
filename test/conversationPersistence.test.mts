@@ -407,3 +407,44 @@ test('a failed save keeps its revision for retry and an unchanged close does not
   await queue;
   assert.deepEqual(attempts, [8, 8]);
 });
+
+test('a failed switch stays locked through autosave and reopen until navigation succeeds', async () => {
+  const conversations = [conv('A'), conv('B')];
+  let stored = toPersistPayload(conversations, 'A');
+  let revision = 0;
+  const reopen = () => {
+    const saver = createConversationPersister({
+      history: {
+        lock: commit => commit(),
+        readRevision: async () => revision,
+        onStale: () => assert.fail('unexpected conflict'),
+      },
+      write: (payload, nextRevision) => {
+        stored = toPersistPayload(payload.conversations, payload.activeConversationId, payload.pendingConversationSwitch);
+        revision = nextRevision!;
+      },
+    });
+    saver.track(stored);
+    saver.enable(revision);
+    return saver;
+  };
+  const panel = reopen();
+  const selected = { conversations, activeConversationId: 'B' };
+  panel.track({ ...selected, pendingConversationSwitch: 'B' });
+  await panel.flush();
+  assert.equal(stored.activeConversationId, 'B');
+  assert.equal(stored.pendingConversationSwitch, 'B');
+
+  // A rejected navigation has no successful completion. A later close
+  // recomputes a plain transcript payload, even when the mode has changed.
+  panel.track(payloadFromInputs({
+    ...selected, mode: 'debate', roles: DEFAULT_DEBATE_ROLES, messages: [], providerUrls: {},
+  }, 'untitled'));
+  await panel.flush();
+  const restarted = reopen();
+  assert.equal(restarted.peek()?.pendingConversationSwitch, 'B');
+  restarted.track({ ...restarted.peek()!, pendingConversationSwitch: null });
+  await restarted.flush();
+  assert.equal(reopen().peek()?.pendingConversationSwitch, null);
+  assert.equal(revision, 3);
+});
