@@ -66,7 +66,7 @@ Store state in the run summary.
 Then submit the release. Enter the exact version in `public/manifest.json`.
 
 ```sh
-gh workflow run chrome-web-store.yml --ref master -f version=0.5.1 -f publish_mode=automatic
+gh workflow run chrome-web-store.yml --ref master -f version=0.5.2 -f publish_mode=automatic
 ```
 
 `automatic` publishes to all users as soon as Google approves the review.

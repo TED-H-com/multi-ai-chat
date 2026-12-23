@@ -1,4 +1,4 @@
-# Meta AI validation for v0.5.1
+# Meta AI validation for v0.5.2
 
 For the current targeted VM re-QC, use [Step3: stream, final and Stop](META-AI-STEP3.md).
 It includes fixed prompts, an optional metadata observer, and a compact result template.
