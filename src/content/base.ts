@@ -157,7 +157,10 @@ export function createContentScript(config: ContentScriptConfig): void {
     loginLossDelay = 0,
     isThinking = () => false,
     streamWhileThinking = false,
-    injectInput = defaultInjectInput,
+    // Only a configuration that keeps drafts refuses text restored on focus.
+    injectInput = (input: Element, text: string) => defaultInjectInput(
+      input, text, preserveExistingDraft || sendConfirmation !== 'heuristic',
+    ),
     doneDelay = 3000,
     chunkDebounce = 500,
   } = config;
@@ -1201,11 +1204,11 @@ function composerTextMatches(input: Element, expected: string): boolean {
   return compact(getInputText(input)) === compact(expected);
 }
 
-function defaultInjectInput(input: Element, text: string): void {
+function defaultInjectInput(input: Element, text: string, keepsDrafts: boolean): void {
   const element = input as HTMLElement;
   focusWithoutScroll(element);
   // Keep a draft restored on focus unless it already is the prompt.
-  if (hasDraftText(getExactInputText(input))) {
+  if (keepsDrafts && hasDraftText(getExactInputText(input))) {
     if (draftMatchesPrompt(input, text)) return;
     throw new Error('live editor contains different text');
   }

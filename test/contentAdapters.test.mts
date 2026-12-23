@@ -57,7 +57,7 @@ test('a page interval that clears itself in its own callback stops, as in a brow
 
 // Use the whole-script loader from chatgptStatusReporting, caching only the
 // compiled JS across tests. Each page gets its own modules, DOM and listeners.
-function loadAdapter(provider: Provider, context: vm.Context) {
+function loadAdapter(file: string, context: vm.Context) {
   const cache = new Map<string, unknown>();
   function load(file: string): unknown {
     if (cache.has(file)) return cache.get(file);
@@ -73,10 +73,10 @@ function loadAdapter(provider: Provider, context: vm.Context) {
     );
     return module.exports;
   }
-  load(fileURLToPath(new URL(`../src/content/${provider}.ts`, import.meta.url)));
+  load(file);
 }
 
-function page(t: TestContext, provider: Provider) {
+function page(t: TestContext, provider: Provider, script = fileURLToPath(new URL(`../src/content/${provider}.ts`, import.meta.url))) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10_000 });
   const clock = pageClock();
   const messages: any[] = [];
@@ -190,7 +190,7 @@ function page(t: TestContext, provider: Provider) {
       return true;
     },
   };
-  loadAdapter(provider, vm.createContext({
+  loadAdapter(script, vm.createContext({
     ...window, window, document, HTMLElement: Element,
     InputEvent: class extends Event {
       constructor(type: string, options: InputEventInit) { super(type, options); Object.assign(this, { data: options.data }); }
@@ -820,4 +820,22 @@ for (const provider of ['grok', 'chatgpt'] as const) {
       assert.match(app.done()[0], /error.existing_draft/);
     });
   }
+}
+
+for (const restoredOnFocus of [false, true]) {
+  test(`the engine defaults replace editor text ${restoredOnFocus ? 'restored on focus' : 'that is already there'}`, async t => {
+    const app = page(t, 'grok', fileURLToPath(new URL('./fixtures/engineDefaults.ts', import.meta.url)));
+    const editor = app.body.append(new app.Textarea());
+    const send = app.body.add('button');
+    app.change();
+    if (restoredOnFocus) {
+      const focus = editor.focus.bind(editor);
+      editor.focus = () => { focus(); if (!editor.value) editor.value = 'old draft'; };
+    } else {
+      editor.value = 'old draft';
+    }
+    await app.start();
+    assert.equal(editor.value, 'prompt');
+    assert.equal(send.clicks, 1);
+  });
 }
