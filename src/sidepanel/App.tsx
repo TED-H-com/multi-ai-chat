@@ -128,6 +128,12 @@ function humanizeError(text: string): string {
   return `${ERROR_MARKER} ${t(info.key, params)}`;
 }
 
+// A finished reply is an error only in an envelope: `[Error: …]` from a provider
+// page or `Error: …` from the worker. An answer can quote the error format.
+function humanizeResponse(text: string): string {
+  return /^\[Error:.*]$/s.test(text) || text.startsWith('Error: ') ? humanizeError(text) : text;
+}
+
 function buildMarkdown(messages: ChatMessage[], mode: ChatMode): { title: string; content: string } {
   const title = `Multi-AI Chat — ${CHAT_MODES[mode].icon} ${t(`mode.${mode}`)}`;
   const lines = [`# ${title}`, `> Exported: ${new Date().toLocaleString()}`, '', '---', ''];
@@ -403,7 +409,7 @@ export default function App() {
           delete pendingRolesRef.current[key];
           const done = message.action === 'RESPONSE_DONE';
           const text = String((message.payload as string | undefined) ?? '');
-          const content = done ? humanizeError(text) : text;
+          const content = done ? humanizeResponse(text) : text;
           const resumed = requestId && resumableRequestIdsRef.current.delete(requestId) && !done ? requestId : undefined;
           setMessages(current => updateResponse(
             resumed ? resumeResponse(current, provider, resumed) : current, provider, requestId, content, done, role,

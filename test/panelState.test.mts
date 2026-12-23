@@ -6,7 +6,7 @@ import { setImmediate } from 'node:timers/promises';
 import vm from 'node:vm';
 import ts from 'typescript-legacy';
 import type { Conversation } from '../src/shared/types.ts';
-import { ERROR_MARKER } from '../src/shared/errors.ts';
+import { encodeError, ERROR_MARKER } from '../src/shared/errors.ts';
 import { t } from '../src/shared/i18n.ts';
 import { ALL_PROVIDERS } from '../src/shared/providerSelection.ts';
 import { mergeProviderUrls } from '../src/sidepanel/providerUrls.ts';
@@ -353,6 +353,27 @@ test('a reply saved mid-stream reopens as partial and resumes while its workflow
   panel.render();
   assert.deepEqual(lastMessage(panel), { id: 'r', content: 'whole' });
   assert.equal(panel.ui.ChatArea.messages.length, 2);
+});
+
+test('an answer that quotes the error format stays an answer, while error envelopes are translated', () => {
+  const panel = mountPanel();
+  const scope = { ...panel.client(), workflowId: 'running' };
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: 'workflow.starting' } });
+  const timeout = encodeError('error.timeout', { provider: 'grok', seconds: 5 });
+  const translated = `${ERROR_MARKER} ${t('error.timeout', { provider: 'Grok', seconds: 5 })}`;
+  const replies = [
+    ['claude', `Failures are stored as ${timeout} and shown translated.`, `Failures are stored as ${timeout} and shown translated.`],
+    ['grok', `[Error: ${timeout}]`, translated], // from the provider page
+    ['gemini', `Error: ${timeout}`, translated], // from the worker
+  ] as const;
+  for (const [provider, payload] of replies) {
+    panel.receive({ action: 'RESPONSE_DONE', workflowId: 'running', provider, requestId: provider, payload });
+  }
+  panel.render();
+  const contents = Object.fromEntries(panel.ui.ChatArea.messages
+    .filter((message: { role: string }) => message.role === 'ai')
+    .map((message: { provider: string; content: string }) => [message.provider, message.content]));
+  assert.deepEqual(contents, Object.fromEntries(replies.map(([provider, , shown]) => [provider, shown])));
 });
 
 test('a reply saved mid-stream stays partial when its workflow ended while the panel was closed', () => {
