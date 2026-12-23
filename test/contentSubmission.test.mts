@@ -26,6 +26,7 @@ function content(t: TestContext, options: {
   loggedOut?: boolean;
   useGeminiAdapter?: boolean;
   useClaudeAdapter?: boolean;
+  otherClaudeForm?: boolean;
   formatInjectedText?: (text: string) => string;
   grokPromptMarkdown?: boolean;
   prepareResponse?: (response: any) => boolean;
@@ -82,7 +83,7 @@ function content(t: TestContext, options: {
     disabled = false;
     isConnected = true;
     focus() { document.activeElement = this; }
-    closest() { return null; }
+    closest(_selector: string): unknown { return null; }
     getAttribute() { return null; }
     hasAttribute() { return false; }
     getClientRects() { return [{}]; }
@@ -99,6 +100,26 @@ function content(t: TestContext, options: {
     disabled: options.disabled ?? false,
     click() { clicks++; if (options.clearOnClick) input.value = ''; },
   });
+  const claudeSendSelector = 'button[data-testid="send-button"]';
+  const claudeButtons = [send];
+  if (options.useClaudeAdapter) {
+    const form = {
+      contains: (candidate: Element) => candidate === input || candidate === send,
+      querySelectorAll: (selector: string) => selector === claudeSendSelector ? [send]
+        : selector.includes('ProseMirror') ? [input] : [],
+    };
+    input.closest = selector => selector.includes('form') ? form : null;
+    const button = (owner: object) => ({
+      form: owner,
+      closest: (selector: string) => selector.includes('form') ? owner : null,
+      matches: (selector: string) => selector === 'button',
+      getAttribute: (name: string) => name === 'data-testid' ? 'send-button' : null,
+    });
+    Object.assign(send, button(form));
+    if (options.otherClaudeForm) {
+      claudeButtons.push(Object.assign(new Element(), button({}), { click() { clicks++; } }));
+    }
+  }
   const stop = Object.assign(new Element(), { click() { stopClicks++; stopAvailable = false; } });
   const users: Element[] = [];
   const responses: Element[] = [];
@@ -107,6 +128,7 @@ function content(t: TestContext, options: {
     querySelectorAll(selector: string) {
       if (selector === '#input') return inputAvailable ? [input] : [];
       if (selector === '#send') return sendAvailable ? [send] : [];
+      if (selector === claudeSendSelector) return claudeButtons;
       if (selector === '#stop') return stopAvailable ? [stop] : [];
       if (selector === '#user') return users;
       if (selector === '#answer') return responses;
@@ -167,7 +189,7 @@ function content(t: TestContext, options: {
   const singleMode = Boolean(options.single || options.useGeminiAdapter || options.useClaudeAdapter);
   load(fileURLToPath(new URL('../src/content/base.ts', import.meta.url))).createContentScript({
     ...adapterConfig,
-    provider: 'grok', inputSelectors: ['#input'], sendButtonSelectors: ['#send'],
+    provider: 'grok', inputSelectors: ['#input'], sendButtonSelectors: options.useClaudeAdapter ? adapterConfig.sendButtonSelectors : ['#send'],
     userMessageSelectors: ['#user'], userMessageTracking: 'semantic-count',
     sendConfirmation: options.useGrokAdapter || options.useClaudeAdapter ? adapterConfig.sendConfirmation
       : singleMode ? 'single-activation' : options.strict === false ? 'heuristic' : 'matching-user-message',
@@ -181,7 +203,7 @@ function content(t: TestContext, options: {
     stopButtonSelectors: ['#stop'], stopButtonFilter: () => true,
     requireMatchingUserMessageForGenerationSignals: !singleMode,
     anchorSemanticResponsesAfterMatchingUserMessage: !singleMode,
-    inputFilter: () => true, sendButtonFilter: () => true, isThinking: () => thinking,
+    inputFilter: () => true, sendButtonFilter: options.useClaudeAdapter ? adapterConfig.sendButtonFilter : () => true, isThinking: () => thinking,
     loginDetector: () => true,
     loggedOutDetector: () => loggedOut,
     injectInput: (editor: Textarea, text: string, isActive?: () => boolean) => {
@@ -285,6 +307,14 @@ test('a prepared fresh answer replaces a longer cached rendering with transient 
   await app.advance(1000);
   assert.equal(app.done()[0]?.payload, 'function add(a, b) { return a + b; }');
   assert.deepEqual(app.counts(), { clicks: 1, enters: 0, injections: 1 });
+});
+
+test('Claude never clicks another form when only its Send button is enabled', async t => {
+  const app = content(t, { useClaudeAdapter: true, otherClaudeForm: true, disabled: true, draft: 'prompt' });
+  await app.send();
+  await app.advance(15000);
+  assert.deepEqual(app.counts(), { clicks: 0, enters: 0, injections: 0 });
+  assert.match(app.done()[0]?.payload, /error.send_action_unavailable/);
 });
 
 test('Claude submits its own paragraph-formatted workflow prompt once after insertion', async t => {

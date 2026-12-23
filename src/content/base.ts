@@ -36,7 +36,7 @@ export interface ContentScriptConfig {
   requireVisibleInput?: boolean;
   inputFilter?: (element: Element) => boolean;
   sendButtonSelectors: string[];
-  sendButtonFilter?: (element: Element) => boolean;
+  sendButtonFilter?: (element: Element, input: Element) => boolean;
   userMessageSelectors?: string[];
   userMessageTracking?: 'element-identity' | 'semantic-count';
   userMessageText?: (element: Element) => string;
@@ -554,12 +554,13 @@ export function createContentScript(config: ContentScriptConfig): void {
   }
 
   function querySendButton(input: Element): Element | null {
+    const matches = (button: Element) => config.sendButtonFilter?.(button, input) ?? true;
     const container = input.closest?.('form, fieldset, [data-testid*="composer"], [class*="composer"], [class*="input-area"]');
     if (container) {
-      const local = queryFirst(config.sendButtonSelectors, container, true, config.sendButtonFilter);
+      const local = queryFirst(config.sendButtonSelectors, container, true, matches);
       if (local) return local;
     }
-    return queryFirst(config.sendButtonSelectors, document, true, config.sendButtonFilter);
+    return queryFirst(config.sendButtonSelectors, document, true, matches);
   }
 
   function queryUserMessages(): Element[] {

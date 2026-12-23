@@ -21,13 +21,22 @@ function isUsableClaudeComposer(element: Element): boolean {
     || Boolean(element.closest('fieldset'));
 }
 
-function isClaudeSendControl(element: Element): boolean {
+function isClaudeSendControl(element: Element, input: Element): boolean {
   if (!element.matches('button') || !isVisible(element)) return false;
   if ((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true') return false;
+  const form = input.closest('form');
+  const fieldset = input.closest('fieldset');
+  if (element.closest('form') !== form || element.closest('fieldset') !== fieldset) return false;
+  // An explicit form attribute can target another form even inside this composer.
+  if (element.getAttribute('form') !== null && (!form || (element as HTMLButtonElement).form !== form)) return false;
+  const owner = fieldset ?? form ?? input.closest('[data-testid*="composer"], [class*="composer"], [class*="input-area"]');
+  if (!owner?.contains(element)) return false;
+  const editors = owner.querySelectorAll('.ProseMirror, fieldset div[contenteditable="true"]');
+  if (Array.from(editors).some(other => other !== input && isUsableClaudeComposer(other))) return false;
   const label = element.getAttribute('aria-label') ?? '';
   return element.getAttribute('data-testid') === 'send-button'
     || /^(send( message)?|傳送訊息|送出|送信|senden|전송)$/i.test(label)
-    || (!label && Boolean(element.closest('fieldset')));
+    || (!label && Boolean(fieldset));
 }
 
 createContentScript({

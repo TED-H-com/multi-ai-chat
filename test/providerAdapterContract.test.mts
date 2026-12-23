@@ -18,7 +18,7 @@ interface AdapterConfig {
   loginDetector: () => boolean | null;
   isThinking?: () => boolean;
   inputFilter?: (element: Element) => boolean;
-  sendButtonFilter?: (element: Element) => boolean;
+  sendButtonFilter?: (element: Element, input: Element) => boolean;
   stopButtonSelectors?: string[];
 }
 
@@ -66,6 +66,8 @@ test('every provider adapter implements the shared send, response, and readiness
 
 test('Claude rejects unrelated editors and send buttons outside its composer scope', () => {
   const config = captureAdapter('claude');
+  const editors: Element[] = [];
+  const fieldset = { contains: () => true, querySelectorAll: () => editors };
   const element = (options: { prose?: boolean; fieldset?: boolean; button?: boolean; label?: string } = {}) => ({
     isContentEditable: true,
     disabled: false,
@@ -73,15 +75,21 @@ test('Claude rejects unrelated editors and send buttons outside its composer sco
       : name === 'aria-label' ? options.label ?? null : null,
     matches: (selector: string) => options.button ? selector === 'button'
       : Boolean(options.prose && selector.includes('ProseMirror')),
-    closest: (selector: string) => selector === 'fieldset' && options.fieldset ? {} : null,
+    closest: (selector: string) => selector === 'fieldset' && options.fieldset ? fieldset : null,
   }) as unknown as Element;
   assert.equal(config.inputFilter?.(element({ prose: true })), true);
   assert.equal(config.inputFilter?.(element({ fieldset: true })), true);
   assert.equal(config.inputFilter?.(element()), false);
-  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true })), true);
-  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true, label: 'Attach files' })), false);
-  assert.equal(config.sendButtonFilter?.(element({ button: true, label: 'Send message' })), true);
-  assert.equal(config.sendButtonFilter?.(element({ button: true })), false);
+  const input = element({ fieldset: true });
+  editors.push(input);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true }), input), true);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true, label: 'Attach files' }), input), false);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true, label: 'Send message' }), input), true);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, label: 'Send message' }), input), false);
+  assert.equal(config.sendButtonFilter?.(element({ button: true, label: 'Send message' }), element({ prose: true })), false);
+  assert.equal(config.sendButtonFilter?.(element({ button: true }), input), false);
+  editors.push(element({ fieldset: true }));
+  assert.equal(config.sendButtonFilter?.(element({ button: true, fieldset: true, label: 'Send' }), input), false);
 });
 
 test('Gemini sends its verified first click without a background-tab timer, while ChatGPT tracks remounted responses semantically', () => {
