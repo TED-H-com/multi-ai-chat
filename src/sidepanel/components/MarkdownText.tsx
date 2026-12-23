@@ -115,7 +115,15 @@ function matchTable(lines: readonly string[], cursor: number): MarkdownTableMatc
 }
 
 const LIST_ITEM = /^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/;
-const LIST_ITEM_FENCE = /^(\s*(?:(\d+)[.)]|[-+*])\s+)(```|~~~)(.*)$/;
+const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+const LIST_ITEM_FENCE = /^(\s*(?:(\d+)[.)]|[-+*])\s+)(`{3,}|~{3,})(.*)$/;
+
+// Code that contains a fence is wrapped in a longer one. A fence closes only on
+// a line of the same character that is at least as long, with no info string.
+function closesFence(line: string, marker: string): boolean {
+  const candidate = line.trim();
+  return candidate.length >= marker.length && candidate === marker[0].repeat(candidate.length);
+}
 
 // Code inside a list item is indented with the item on every line, closing
 // fence included; remove that indentation as CommonMark does. Answers saved by
@@ -123,7 +131,7 @@ const LIST_ITEM_FENCE = /^(\s*(?:(\d+)[.)]|[-+*])\s+)(```|~~~)(.*)$/;
 function readFence(lines: string[], opening: number, indent: number, marker: string): { code: string; nextCursor: number } {
   const body: string[] = [];
   let cursor = opening + 1;
-  while (cursor < lines.length && !lines[cursor].trimStart().startsWith(marker)) body.push(lines[cursor++]);
+  while (cursor < lines.length && !closesFence(lines[cursor], marker)) body.push(lines[cursor++]);
   const leading = (line: string) => line.length - line.trimStart().length;
   const closing = cursor < lines.length ? lines[cursor] : undefined;
   const indented = indent > 0 && (closing === undefined || leading(closing) >= indent)
@@ -153,7 +161,7 @@ function renderBlocks(text: string): ReactNode[] {
       continue;
     }
     const key = `block-${blockIndex++}`;
-    const fence = lines[cursor].match(/^(\s*)(```|~~~)(.*)$/);
+    const fence = lines[cursor].match(FENCE);
     if (fence) {
       const { code, nextCursor } = readFence(lines, cursor, fence[1].length, fence[2]);
       blocks.push(codeBlock(key, fence[3].trim(), code));

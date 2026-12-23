@@ -61,6 +61,23 @@ test('Markdown display shows a step that starts with code inside the step and ke
   }
 });
 
+test('Markdown display keeps code that contains a triple-backtick fence inside its longer fence', () => {
+  const MarkdownText = loadComponent('../src/sidepanel/components/MarkdownText.tsx').default;
+  const render = (text: string) => renderToStaticMarkup(React.createElement(MarkdownText, { text }));
+  const embedded = /<code>```js\nrun\(\);\n```<\/code>/;
+  const top = render('A README:\n\n````markdown\n```js\nrun();\n```\n````\n\nThen commit.');
+  assert.match(top, embedded);
+  assert.match(top, /<p[^>]*>Then commit\.<\/p>/);
+  const step = render('1. Write the README:\n\n   ````markdown\n   ```js\n   run();\n   ```\n   ````\n2. Commit it.');
+  assert.match(step, embedded);
+  assert.match(step, /<ol start="2"[^>]*><li[^>]*>Commit it\.<\/li><\/ol>/);
+  const first = render('1. ````markdown\n   ```js\n   run();\n   ```\n   ````\n2. Commit it.');
+  assert.match(first, /<ol start="1"[^>]*><li[^>]*><div[^>]*>(?:(?!<\/li>).)*<code>```js\nrun\(\);\n```<\/code>/s);
+  assert.match(first, /<ol start="2"[^>]*><li[^>]*>Commit it\.<\/li><\/ol>/);
+  // A fence line with an info string is code, not the end of the block.
+  assert.match(render('```\n```python\n```'), /<code>```python<\/code>/);
+});
+
 function loadComponent(
   relativePath: string,
   reactImpl: typeof React = React,
