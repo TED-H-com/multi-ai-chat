@@ -34,34 +34,31 @@ Copy each listing block into the matching field when editing the listing. Items 
 ```
 Multi-AI Chat turns the ChatGPT, Claude, Gemini, and Grok tabs you already use into one
 multi-AI workflow, right inside Chrome's Side Panel. There are no model API keys and no
-separate chat backend: it drives the provider pages you are already signed into.
+separate chat backend. You can replace one provider with experimental Meta AI, which is off by default.
 
 WORKFLOWS
-• Free: send one prompt to every selected provider in parallel and compare answers.
+• Free sends in parallel to selected providers that are Ready. It skips the rest and needs at least one ready selection.
 • Debate: Pro → Con → Judge → Synthesis.
 • Consult: two independent answers → review → final answer.
 • Coding: an eight-step plan/review/implement/test/accept pass.
 • Roundtable: five rounds of structured debate that converge on an answer.
 
 WHY IT'S RELIABLE
-• Input selectors retry, rich editors are verified, and Enter is used as a checked fallback.
-• Every request has an ID, so a late answer can never complete the wrong workflow.
-• Stop really stops: it cancels waiters and asks each provider page to stop generating.
-• If a Roundtable provider fails, choose Retry, Skip this turn, or Cancel; retries are isolated
-  with a fresh request ID, while skips use a safe placeholder only in the remaining Roundtable
-  context instead of passing error text to later turns.
-• A tab is shown "Ready" only after its composer confirms you are signed in.
+• All five AIs require an enabled Send button. The extension activates it once and checks for confirmation. It never falls back to Enter.
+• Each request has an ID to match late replies to the correct step.
+• Stop cancels pending requests and asks provider pages to stop generating.
+• Roundtable lets you skip a contribution or cancel. Retry uses a new request ID and is disabled if the send succeeded or is uncertain.
+• Ready reflects signals on the page. Grok can show Ready from generation controls alone. Meta AI can show Ready with an enabled guest composer. You may still need to sign in.
 
 ALSO
-• Up to 30 conversations are stored locally, with a New chat action and follow-up after any run.
+• New chat keeps the previous conversation in history. Select it and choose Delete to remove it. Chrome stores up to 30 chats locally. To stay within a 7,500,000-byte budget, the extension automatically drops older chats or trims the oldest messages if the newest chat alone is too large.
 • Responses render as safe Markdown.
 • Five UI languages: English, Traditional Chinese, Japanese, German, Korean.
 • Optional one-click publish of a conversation to HackMD (using your own token).
 
 PRIVACY
-Your prompts travel directly to the provider pages you already use. There is no Multi-AI Chat
-server, no analytics, and no model API credential. Settings, conversations, and the optional
-HackMD token are stored locally in your browser. See the privacy policy for details.
+Follow-ups can include earlier messages you wrote. If you change recipients or open a fresh provider tab, the next prompt can also send other AIs’ answers to the new recipient. Replay is limited to 16 messages, 2,500 characters per message and 12,000 characters total. Workflows can also pass one provider’s answer to another. For sensitive topics, start a New chat before changing recipients.
+Prompts go directly to provider pages. Settings, history and your optional HackMD token are stored locally. Only Publish sends the current conversation and token to HackMD. There is no developer server, analytics or model API key.
 
 NOTE
 This extension automates third-party web interfaces. A provider redesign can temporarily break
@@ -107,8 +104,8 @@ Declare the following data types and reasons; leave every other type unchecked.
 
 | Data type | Collected? | What / why |
 |---|---|---|
-| **Website content** | Yes | Prompt and response text are read to run the workflow and show the transcript. Prompts are sent to the providers the user selects; the conversation is also sent to HackMD only if the user explicitly clicks Publish. Never sent to the developer, and no other transfers occur. |
-| **Personal communications** | Yes | Prompts and AI responses are chat messages. They are processed for the requested workflow and stored only in the user's browser; prompts go to the selected providers, and the conversation goes to HackMD only when the user explicitly clicks Publish. Never sent to the developer. |
+| **Website content** | Yes | The extension reads prompts and answers to display the transcript and run workflows. A new target or fresh tab may receive earlier user messages and AI answers. Later steps can send one provider's answer to another. Only Publish sends the current conversation to HackMD. The developer receives nothing. |
+| **Personal communications** | Yes | Chat history is stored locally. Selected providers can receive prompts, earlier messages and other providers' answers after a target or tab change or during a workflow. Replay covers up to 16 messages, 2,500 characters each and 12,000 total. For sensitive topics, start a New chat before changing recipients. Only Publish sends the conversation to HackMD. Nothing goes to the developer. |
 | **Authentication information** | Yes | The optional HackMD API token the user pastes in Settings, stored locally and sent only to HackMD when publishing. |
 | PII, health, financial, location, web history, user activity | No | Not collected. |
 
@@ -211,30 +208,31 @@ justifications and the privacy tab are single (English) and are not localized.
 **Summary (≤132):** `用一個 Side Panel，跨 ChatGPT、Claude、Gemini、Grok 執行可靠的多 AI workflow。`
 
 ```
-Multi-AI Chat 把你已經登入的 ChatGPT、Claude、Gemini、Grok 分頁組成一個多 AI workflow，就在 Chrome 的 Side Panel 裡。不需要模型 API Key，也沒有額外的對話後端：它直接操作你平常在用的 provider 網頁。
+Multi-AI Chat 可從 Chrome 側邊面板直接操作你已登入的 ChatGPT、Claude、Gemini 和 Grok 分頁。不需要模型 API 金鑰，也沒有額外的對話伺服器。你可以用實驗性的 Meta AI 取代其中一家，預設不啟用。
 
 模式
-• 自由分送：一個問題同時送給所有勾選的 provider，最適合快速比較。
+• 自由分送會同時傳給已勾選且就緒的 AI，略過尚未就緒的對象。至少要有一家就緒才能送出。
 • 四方辯證：正方 → 反方 → 判官 → 綜合。
 • 多方諮詢：兩份獨立回答 → 審查 → 最終答案。
 • Coding：規格、審查、實作、測試、驗收共八步。
 • 道理辯證：四家 AI 五輪辯證，逐步收斂。
 
 為什麼可靠
-• 輸入 selector 會重試、rich editor 會驗證，送出用 Enter 做最後 fallback。
-• 每次呼叫都有 request ID，晚到的回答不會完成錯誤的流程。
-• Stop 是真的停止：拒絕 waiter，並要求每個 provider 頁面停止生成。
-• 道理辯證中若 provider 失敗，可選擇重試、略過這一棒或取消；重試使用新的 request ID，略過僅在後續圓桌上下文使用安全佔位內容，不會把錯誤文字傳給後續發言。
-• 只有 composer 確認你已登入，分頁才會顯示「就緒」。
+• 五家 AI 都需要可用的傳送按鈕。擴充功能只按一次，再確認是否送出。找不到按鈕時不會改按 Enter。
+• 每筆請求都有專屬 ID，方便將晚到的回答對應到正確的步驟。
+• 按「停止」會取消等待中的請求，並要求各 AI 網頁停止生成。
+• 道理辯證可略過這一棒或取消流程。重試會使用新的請求 ID。已送出或無法確認是否送出時，重試按鈕會停用。
+• 「就緒」是根據網頁狀態判斷的。Grok 只要出現生成控制項就可能顯示就緒。Meta AI 的訪客輸入框可用時也能顯示就緒。送出時仍可能需要登入。
 
 還有
-• 本機最多保存 30 個對話，可開新對話，也可在流程結束後繼續追問。
+• 開啟「新對話」後，上一段對話仍會保留在記錄中。若要移除，請選取該對話並按「刪除」。本機最多保留 30 筆對話。超過 7,500,000 位元組的儲存預算時，擴充功能會自動移除較舊的對話。若最新一筆就超出預算，會從最早的訊息開始刪減。
 • 回應用安全的 Markdown 呈現。
 • 五種 UI 語言：English、繁體中文、日本語、Deutsch、한국어。
 • 可選的一鍵發佈：用你自己的 token 把對話發到 HackMD。
 
 隱私
-你的問題直接送到你本來就在用的 provider 網頁。沒有 Multi-AI Chat 伺服器、沒有分析追蹤，也沒有模型 API 憑證。設定、對話與選填的 HackMD token 都只存在你的瀏覽器本機。
+追問時，系統可能會附上你先前的訊息。更換傳送對象或為 AI 開啟新分頁後，下次提問也可能把其他 AI 的回答一併傳給新的對象。最多會引用 16 則訊息，每則最多 2,500 字，合計最多 12,000 字。工作流程也會將一家 AI 的回答交給另一家。討論敏感內容時，請先開啟「新對話」再更換傳送對象。
+提示詞直接送到各 AI 網頁。設定、對話記錄和選填的 HackMD 權杖都存在本機。只有按「發佈」才會將目前的對話和權杖送到 HackMD。沒有開發者伺服器或分析追蹤，也不需要模型 API 金鑰。
 
 說明
 本外掛會自動操作第三方網頁；provider 改版可能暫時使 selector 失效，自動化也可能受各服務條款約束，請只使用你有權使用的帳號與內容。已知問題：在 Microsoft Edge 上，Claude 可能因瀏覽器封鎖外掛在 claude.ai 執行而無法連線，請改用 Google Chrome。
@@ -245,30 +243,31 @@ Multi-AI Chat 把你已經登入的 ChatGPT、Claude、Gemini、Grok 分頁組�
 **Summary (≤132):** `1つの Side Panel から ChatGPT・Claude・Gemini・Grok をまたぐ安定した複数AI workflow を実行。`
 
 ```
-Multi-AI Chat は、ログイン済みの ChatGPT・Claude・Gemini・Grok タブを、Chrome の Side Panel から1つの複数AI workflow としてまとめます。モデルAPIキーも独自の会話backendも不要で、普段使っている provider ページを直接操作します。
+Multi-AI Chat は Chrome のサイドパネルから、ログイン済みの ChatGPT、Claude、Gemini、Grok のタブを直接操作します。モデルの API キーや専用サーバーは不要です。1つを試験提供中の Meta AI に切り替えられます。初期設定では無効です。
 
 モード
-• 自由送信：選択したすべての provider へ並列送信。素早い比較に最適。
+• 自由送信では選択した AI のうち、準備完了の AI にだけ同時に送信します。準備中の AI はスキップし、1つも準備できていなければ送信できません。
 • 四者討論：賛成 → 反対 → 判定 → 統合。
 • 多角相談：独立回答2件 → Review → 最終回答。
 • Coding：仕様・Review・実装・Test・修正・受入の8ステップ。
 • 円卓討論：4つの AI が5ラウンドで議論し収束。
 
 信頼性
-• 入力 selector の再試行、rich editor の検証、最後は Enter fallback。
-• すべての呼び出しに request ID。遅延した回答が誤った workflow を完了させません。
-• Stop は本当に停止：waiter を解除し、各 provider ページに生成停止を要求。
-• 円卓討論で provider が失敗した場合は再試行・この発言をスキップ・中止を選択可能。再試行は新しい request ID を使い、スキップは残りの円卓コンテキストでのみ安全なプレースホルダーを使い、後続の発言へエラー文を渡しません。
-• composer がログインを確認した後にのみ「準備完了」と表示。
+• 5つの AI すべてで、有効な送信ボタンが必要です。ボタンを1回押して送信を確認します。代わりに Enter キーを押すことはありません。
+• リクエストごとに ID を付け、遅れて届いた回答を元の手順に対応付けます。
+• 「停止」で応答待ちを解除し、各 AI のページに生成の停止を求めます。
+• 円卓討論では発言をスキップするか、処理を中止できます。再試行には新しいリクエスト ID を使います。送信済みの場合や送信結果が不明な場合、再試行は無効です。
+• 「準備完了」はページの状態から判断します。Grok は生成中の操作ボタンだけで、Meta AI はゲスト用の入力欄が使えれば準備完了になることがあります。送信時にログインを求められる場合があります。
 
 その他
-• 最大30件のローカル会話、新しい会話、workflow後の継続質問。
+• 「新しい会話」を始めても、前の会話は履歴に残ります。消すには会話を選んで「削除」を押します。端末に保存する会話は最大30件です。保存容量の目安は7,500,000バイトで、超えると古い会話から自動的に削除します。最新の会話だけで超える場合は、その中の古いメッセージから削ります。
 • 応答は安全な Markdown で表示。
 • 5言語UI：English、繁體中文、日本語、Deutsch、한국어。
 • 任意のワンクリック公開：自分のトークンで会話を HackMD に投稿。
 
 プライバシー
-プロンプトは普段使っている provider ページへ直接送られます。Multi-AI Chat サーバー、解析、モデルAPI認証情報はありません。設定・会話・任意の HackMD トークンはすべてブラウザのローカルに保存されます。
+追加の質問には、以前のあなたのメッセージが含まれることがあります。送信先を変えたり、AI のタブを新しく開いたりすると、次の質問と一緒に他の AI の回答も新しい送信先に渡ることがあります。履歴の引用は最大16件、1件あたり2,500文字、合計12,000文字までです。ワークフローでは、ある AI の回答を別の AI に渡すこともあります。機密情報を扱う場合は、送信先を変える前に「新しい会話」を始めてください。
+質問は各 AI のページに直接送信します。設定、履歴、任意の HackMD トークンは端末に保存します。「公開」を選んだ場合だけ、今の会話とトークンを HackMD に送信します。開発者のサーバーやアクセス解析はなく、モデルの API キーも不要です。
 
 注意
 本拡張は第三者のWeb UIを自動操作します。provider の変更で selector が一時的に壊れることがあり、自動化は各サービスの規約の対象となる場合があります。利用権限のあるアカウントとコンテンツのみ使用してください。既知の問題：Microsoft Edge では、ブラウザが claude.ai 上での拡張機能実行をブロックするため Claude に接続できないことがあります。Google Chrome をご利用ください。
@@ -279,30 +278,31 @@ Multi-AI Chat は、ログイン済みの ChatGPT・Claude・Gemini・Grok タ�
 **Summary (≤132):** `Zuverlässige Multi-KI-Workflows über ChatGPT, Claude, Gemini und Grok, aus einem Side Panel.`
 
 ```
-Multi-AI Chat verbindet deine angemeldeten ChatGPT-, Claude-, Gemini- und Grok-Tabs zu einem Multi-KI-Workflow, direkt im Chrome Side Panel. Keine Modell-API-Schlüssel und kein separater Gesprächsserver: Es steuert die Provider-Seiten, die du ohnehin nutzt.
+Multi-AI Chat steuert deine angemeldeten Tabs für ChatGPT, Claude, Gemini und Grok direkt im Chrome-Seitenbereich. Du brauchst weder Modell-API-Schlüssel noch einen separaten Chatserver. Du kannst einen Anbieter durch das experimentelle Meta AI ersetzen. Es ist standardmäßig deaktiviert.
 
 Modi
-• Frei: eine Frage parallel an alle ausgewählten Provider, ideal zum Vergleichen.
+• Frei sendet parallel an ausgewählte, bereite Anbieter und überspringt die übrigen. Mindestens einer muss bereit sein.
 • Debatte: Pro → Contra → Urteil → Synthese.
 • Beratung: zwei unabhängige Antworten → Prüfung → Ergebnis.
 • Coding: acht Schritte (Spezifikation, Reviews, Umsetzung, Tests, Abnahme).
 • Rundtisch: vier KIs debattieren in fünf Runden bis zur Konvergenz.
 
 Warum zuverlässig
-• Eingabe-Selektoren mit Retry, geprüfte Rich-Editoren, Enter als Fallback.
-• Jeder Aufruf hat eine Request-ID; verspätete Antworten schließen keinen falschen Workflow ab.
-• Stop stoppt wirklich: löst Waiter auf und bittet jede Provider-Seite, die Generierung zu beenden.
-• Scheitert ein Provider im Rundtisch, stehen Erneut versuchen, Beitrag überspringen oder Abbrechen zur Wahl; Retries erhalten eine neue Request-ID, Skips verwenden nur im verbleibenden Rundtisch-Kontext einen sicheren Platzhalter und geben keinen Fehlertext weiter.
-• „Bereit" erscheint erst, wenn der Composer die Anmeldung bestätigt.
+• Bei allen fünf Anbietern muss die Sendetaste auf der Seite aktiv sein. Die Erweiterung klickt einmal und prüft die Bestätigung. Sie weicht nie auf die Eingabetaste (Enter) aus.
+• Eine eigene ID pro Anfrage ordnet verspätete Antworten dem richtigen Schritt zu.
+• „Stopp“ beendet das Warten auf Antworten und fordert die Anbieter auf, die Ausgabe zu stoppen.
+• Am Rundtisch kannst du einen Beitrag überspringen oder abbrechen. Jeder neue Versuch erhält eine eigene Anfrage-ID. Bei erfolgreichem oder unklarem Versand ist „Erneut versuchen“ deaktiviert.
+• „Bereit“ hängt von der Seite ab. Bei Grok können schon Bedienelemente für die laufende Antwort genügen, bei Meta AI ein aktives Eingabefeld für Gäste. Beim Senden kann eine Anmeldung nötig sein.
 
 Außerdem
-• Bis zu 30 lokale Gespräche, Neuer Chat und Folgefragen nach jedem Workflow.
+• „Neuer Chat“ lässt das bisherige Gespräch im Verlauf. Zum Entfernen wähle es aus und klicke auf „Löschen“. Lokal bleiben bis zu 30 Chats gespeichert. Bei mehr als 7.500.000 Byte entfernt die Erweiterung automatisch ältere Chats. Ist der neueste Chat allein zu groß, kürzt sie ihn um die ältesten Nachrichten.
 • Antworten werden als sicheres Markdown dargestellt.
 • Fünf UI-Sprachen: English, 繁體中文, 日本語, Deutsch, 한국어.
 • Optionale Ein-Klick-Veröffentlichung eines Gesprächs auf HackMD (mit deinem eigenen Token).
 
 Datenschutz
-Deine Prompts gehen direkt an die Provider-Seiten, die du bereits nutzt. Es gibt keinen Multi-AI-Chat-Server, keine Analyse und keine Modell-API-Zugangsdaten. Einstellungen, Gespräche und der optionale HackMD-Token werden nur lokal im Browser gespeichert.
+Bei Rückfragen können frühere Nachrichten von dir mitgesendet werden. Wechselst du den Empfänger oder öffnest du einen neuen Anbieter-Tab, kann der neue Empfänger mit der nächsten Frage auch Antworten anderer KIs erhalten. Der Auszug umfasst höchstens 16 Nachrichten mit je bis zu 2.500 Zeichen und insgesamt bis zu 12.000 Zeichen. Workflows können Antworten eines Anbieters an einen anderen weitergeben. Wähle bei sensiblen Themen vor dem Empfängerwechsel „Neuer Chat“.
+Prompts gehen direkt an die Seiten der Anbieter. Einstellungen, Verlauf und optionaler HackMD-Token liegen lokal im Browser. Nur „Veröffentlichen“ sendet den aktuellen Chat und das Token an HackMD. Es gibt keinen Entwicklerserver, keine Nutzungsanalyse und keine Modell-API-Schlüssel.
 
 Hinweis
 Diese Erweiterung automatisiert Weboberflächen Dritter; Provider-Änderungen können Selektoren vorübergehend beschädigen, und automatisierte Nutzung kann den jeweiligen Bedingungen unterliegen. Verwende nur berechtigte Konten und Inhalte. Bekanntes Problem: Unter Microsoft Edge verbindet sich Claude möglicherweise nicht, weil der Browser die Erweiterung auf claude.ai blockieren kann; nutze dafür Google Chrome.
@@ -313,30 +313,31 @@ Diese Erweiterung automatisiert Weboberflächen Dritter; Provider-Änderungen k�
 **Summary (≤132):** `하나의 Side Panel에서 ChatGPT, Claude, Gemini, Grok을 아우르는 안정적인 다중 AI workflow.`
 
 ```
-Multi-AI Chat는 로그인된 ChatGPT, Claude, Gemini, Grok 탭을 Chrome Side Panel 하나에서 다중 AI workflow로 묶어 줍니다. 모델 API 키나 별도의 대화 서버가 필요 없으며, 평소 사용하는 provider 페이지를 직접 제어합니다.
+Multi-AI Chat는 Chrome 측면 패널에서 로그인한 ChatGPT, Claude, Gemini, Grok 탭을 직접 제어합니다. 모델 API 키나 별도 대화 서버가 필요 없습니다. 한 곳을 실험 기능인 Meta AI로 바꿀 수 있습니다. 기본 설정에서는 꺼져 있습니다.
 
 모드
-• 자유 전송: 선택한 모든 provider에 병렬 전송, 빠른 비교에 최적.
+• 자유 전송은 선택한 AI 중 준비된 곳에만 동시에 전송하고 나머지는 건너뜁니다. 하나 이상 준비돼야 전송할 수 있습니다.
 • 사자 토론: 찬성 → 반대 → 판정 → 종합.
 • 다자 자문: 독립 답변 2개 → 검토 → 최종 답변.
 • Coding: 명세, 검토, 구현, 테스트, 인수의 8단계.
 • 원탁 토론: 4개 AI가 5라운드로 토론하며 수렴.
 
 안정성
-• 입력 selector 재시도, rich editor 검증, 마지막엔 Enter fallback.
-• 모든 호출에 request ID가 있어 늦은 응답이 잘못된 workflow를 완료하지 않습니다.
-• Stop은 실제로 중단합니다. waiter를 해제하고 각 provider 페이지에 생성 중단을 요청.
-• 원탁 토론 중 provider가 실패하면 다시 시도, 이번 발언 건너뛰기, 취소 중 하나를 선택할 수 있습니다. 재시도는 새 request ID를 사용하고, 건너뛰기는 남은 원탁 토론 문맥에서만 안전한 자리 표시자를 사용하며 후속 발언에 오류 문구를 전달하지 않습니다.
-• composer가 로그인 상태를 확인한 후에만 '준비됨'으로 표시.
+• 다섯 AI 모두 활성화된 전송 버튼이 필요합니다. 확장 프로그램은 버튼을 한 번 누르고 전송 여부를 확인합니다. 대신 Enter 키를 누르지 않습니다.
+• 요청마다 ID를 부여해 늦게 도착한 답변도 해당 단계에 연결합니다.
+• 중지를 누르면 응답 대기를 취소하고 각 AI 페이지에 생성을 멈추도록 요청합니다.
+• 원탁 토론에서 이번 발언을 건너뛰거나 취소할 수 있습니다. 다시 시도할 때는 새 요청 ID를 사용합니다. 이미 전송했거나 전송 여부가 불확실하면 다시 시도 버튼이 비활성화됩니다.
+• ‘준비됨’은 페이지 상태를 기준으로 표시됩니다. Grok은 답변 생성 제어 버튼만 보여도, Meta AI는 게스트 입력란을 사용할 수 있어도 준비됨으로 표시될 수 있습니다. 전송 시 로그인이 필요할 수 있습니다.
 
 그 외
-• 최대 30개 로컬 대화, 새 대화, workflow 완료 후 이어서 질문.
+• ‘새 대화’를 시작해도 이전 대화는 기록에 남습니다. 지우려면 대화를 선택하고 ‘삭제’를 누르세요. 기기에 최대 30개 대화를 저장합니다. 저장 기준인 7,500,000바이트를 넘으면 오래된 대화부터 자동으로 삭제합니다. 최신 대화 하나만으로 기준을 넘으면 그 대화에서 가장 오래된 메시지부터 줄입니다.
 • 응답은 안전한 Markdown으로 표시.
 • 5개 언어 UI: English, 繁體中文, 日本語, Deutsch, 한국어.
 • 선택적 원클릭 게시: 본인 토큰으로 대화를 HackMD에 게시.
 
 개인정보
-프롬프트는 평소 사용하는 provider 페이지로 직접 전송됩니다. Multi-AI Chat 서버, 분석, 모델 API 자격 증명이 없습니다. 설정, 대화, 선택적 HackMD 토큰은 모두 브라우저 로컬에만 저장됩니다.
+추가 질문에는 이전에 작성한 메시지가 포함될 수 있습니다. 전송 대상을 바꾸거나 AI 탭을 새로 열면 다음 질문과 함께 다른 AI의 답변도 새 대상에게 전달될 수 있습니다. 이전 대화는 최대 16개 메시지, 메시지당 2,500자, 총 12,000자까지 포함됩니다. 워크플로에서도 한 AI의 답변을 다른 AI에 전달할 수 있습니다. 민감한 주제라면 전송 대상을 바꾸기 전에 ‘새 대화’를 시작하세요.
+질문은 각 AI 페이지로 직접 전송됩니다. 설정, 기록, 선택 사항인 HackMD 토큰은 기기에 저장합니다. ‘게시’를 누를 때만 현재 대화와 토큰을 HackMD에 보냅니다. 개발자 서버나 이용 분석 기능은 없으며 모델 API 키도 필요 없습니다.
 
 참고
 이 확장 프로그램은 제3자 웹 UI를 자동화합니다. provider 변경으로 selector가 일시적으로 깨질 수 있으며, 자동화는 각 서비스 약관의 적용을 받을 수 있습니다. 사용 권한이 있는 계정과 콘텐츠만 이용하세요. 알려진 문제: Microsoft Edge에서는 브라우저가 claude.ai에서 확장 프로그램 실행을 차단할 수 있어 Claude가 연결되지 않을 수 있습니다. Google Chrome을 사용하세요.
