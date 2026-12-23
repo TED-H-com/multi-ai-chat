@@ -127,6 +127,7 @@ interface SendParams {
 const PROVIDERS = ALL_PROVIDERS;
 const ACTIVE_WORKFLOW_STORAGE_KEY = 'multiAiActiveWorkflow';
 const STATUS_PROBE_RETRY_MS = 1000;
+const DOCUMENT_PROBE_TIMEOUT_MS = 3000;
 const CONTENT_SCRIPT_FILES: Record<AIProvider, string> = {
   chatgpt: 'content/chatgpt.js',
   claude: 'content/claude.js',
@@ -652,18 +653,27 @@ function assertDeliveryActive(isActive: (() => boolean) | undefined): void {
 }
 
 async function currentTopFrameDocumentId(tabId: number): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId, frameIds: [0] },
-      // Obtain Chrome's document identity without changing the page.
-      func: () => undefined,
-      injectImmediately: true,
-    });
+    // A page that is showing a "Leave site?" dialog never answers. Give up
+    // like any other failed probe so a send or a chat switch cannot hang.
+    const results = await Promise.race([
+      chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        // Obtain Chrome's document identity without changing the page.
+        func: () => undefined,
+        injectImmediately: true,
+      }),
+      new Promise<undefined>((resolve) => { timer = setTimeout(resolve, DOCUMENT_PROBE_TIMEOUT_MS); }),
+    ]);
+    if (!results) return undefined;
     const [result] = results;
     return results.length === 1 && result?.frameId === 0 && result.documentId
       ? result.documentId : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

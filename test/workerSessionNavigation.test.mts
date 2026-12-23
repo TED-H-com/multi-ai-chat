@@ -395,3 +395,39 @@ test('a single tab can return from a sign-in redirect that started before update
   await app.send('free', ['chatgpt']);
   assert.deepEqual(app.sent.map(message => message.documentId), ['signed-in']);
 });
+
+test('a page that never answers the document probe cannot hang the next chat switch or a send', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = chat();
+  const dialog = Promise.withResolvers<void>();
+  t.after(() => { dialog.resolve(); app.close(); });
+  await app.ready;
+  app.updateTab(1, { url: original, status: 'complete' });
+  app.holdNavigations(async () => { app.setPendingUrl(1, first); });
+  assert.equal((await app.command(restore(first))).ok, true);
+
+  // "Leave site?" is open: Chrome answers no script injection until the user decides.
+  app.holdDocumentProbes(() => dialog.promise);
+  const switching = app.command(restore(second));
+  await flush();
+  assert.equal(app.navigations.length, 1);
+  t.mock.timers.tick(3000);
+  assert.equal((await switching).ok, true);
+  assert.equal(app.navigations.length, 2);
+
+  // The user stays on the old page. It becomes usable again, and a prompt is
+  // refused quickly instead of waiting on the unanswered probe.
+  app.setPendingUrl(1);
+  t.mock.timers.tick(1000);
+  await flush();
+  app.receive(ready, { tab: { id: 1, url: original, status: 'complete' } });
+  await flush();
+  t.mock.timers.tick(3000);
+  await flush();
+  const sending = app.send('free', ['chatgpt']);
+  await flush();
+  t.mock.timers.tick(3000);
+  await sending;
+  assert.equal(app.sent.length, 0);
+  assert.ok(app.broadcasts.some(message => /error\.send_unconfirmed/.test(String(message.payload))));
+});
