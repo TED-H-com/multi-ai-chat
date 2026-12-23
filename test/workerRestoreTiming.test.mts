@@ -70,3 +70,38 @@ test('late restore cleanup preserves a new Debate turn with the same role', asyn
   await next;
   assert.deepEqual(app.sent.map(message => message.provider), ['chatgpt', 'claude', 'grok', 'gemini']);
 });
+
+for (const waiting of [true, false]) {
+  test(`Stop resets the saved request once ${waiting ? 'during initial readiness' : 'after its waiter is bound'}`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { local, session, request } = await interruptedDebate(t);
+    const app = worker(local, false, {}, [], {
+      session,
+      deferStatusReport: provider => waiting && provider === 'claude',
+      resumeSnapshot: { state: 'generating', submission: 'submitted' },
+    });
+    t.after(app.close);
+    await app.command(reconnect);
+    await app.ready;
+    assert.ok(app.broadcasts.some(message => message.payload?.key === 'workflow.resuming'));
+    assert.equal(app.pendingResponseCount(), waiting ? 0 : 1);
+    const payload = { ...reconnect.payload, workflowId: request.workflowId };
+    assert.equal((await app.command({ action: 'CANCEL_WORKFLOW', payload })).ok, true);
+    t.mock.timers.tick(3000);
+    await setImmediate();
+    assert.deepEqual(app.stops.map(stop => [stop.tabId, stop.provider, stop.requestId, stop.workflowId]),
+      [[request.tabId, request.provider, request.requestId, request.workflowId]]);
+    assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+    assert.equal(app.pendingResponseCount(), 0);
+    assert.equal(app.pendingTimerCount(), 0);
+    assert.equal(app.sent.length, 0);
+  });
+}
+
+test('Stop during a restored decision resets the saved request only once', async t => {
+  const app = await restoredDecision(t);
+  const { workflowId, failedRequestId } = app.broadcasts.find(message => message.action === 'STEP_RECOVERY_REQUIRED').payload;
+  const payload = { ...reconnect.payload, workflowId };
+  assert.equal((await app.command({ action: 'CANCEL_WORKFLOW', payload })).ok, true);
+  assert.deepEqual(app.stops.map(stop => stop.requestId), [failedRequestId]);
+});

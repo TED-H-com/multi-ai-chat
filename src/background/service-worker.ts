@@ -1334,6 +1334,8 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
     .filter((waiter) => waiter.workflowId === targetWorkflowId);
   const pendingRecovery = stepRecovery.current();
   const recovering = pendingRecovery?.workflowId === targetWorkflowId ? pendingRecovery : undefined;
+  // A restored page can still be generating before we bind its waiter or start a turn.
+  const saved = !turn && activeCheckpoint?.workflowId === targetWorkflowId ? activeCheckpoint.current : undefined;
   for (const { requestId } of activeRequests) rejectResponseWaiter(requestId, abortError);
   stepRecovery.cancel(targetWorkflowId, abortError);
   workflowLifecycle.finish(targetWorkflowId);
@@ -1342,6 +1344,9 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
     void resetProviderRequest(provider, requestId, workflowId, tabId);
   }
   if (recovering) void resetProviderAfterFailure(recovering.provider, recovering.failedRequestId, recovering.workflowId);
+  else if (saved && !activeRequests.some(waiter => waiter.requestId === saved.requestId)) {
+    void resetProviderRequest(saved.provider, saved.requestId, targetWorkflowId, connections[saved.provider].tabId);
+  }
   // Revoke write ownership before waiting for earlier writes in the marker gate.
   releaseWorkflow(targetWorkflowId);
   try {
