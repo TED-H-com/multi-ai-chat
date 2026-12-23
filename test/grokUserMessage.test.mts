@@ -61,3 +61,13 @@ test('Grok can confirm a prompt whose ordered steps resume at a specific number'
     assert.equal(rendered, prompt);
   }
 });
+
+test('Grok matches the full prompt when a code card keeps an aria-hidden preview', () => {
+  const bubble = userMessage(element('div', [
+    element('div', [element('pre', ['first'])], { 'aria-hidden': 'true' }),
+    element('pre', [element('code', ['first\nsecond'])]),
+  ], { 'data-testid': 'code-block' }));
+
+  const rendered = readGrokUserMessageText(bubble);
+  assert.equal(contentMatchesPrompt(rendered, '```\nfirst\nsecond\n```'), true, rendered);
+});

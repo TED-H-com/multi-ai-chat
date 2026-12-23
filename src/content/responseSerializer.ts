@@ -289,6 +289,7 @@ function codeLanguage(element: Element): string {
 
 function firstDescendantByTag(element: Element, wantedTag: string): Element | undefined {
   for (const child of directChildElements(element)) {
+    if (isOmitted(child)) continue;
     if (tagName(child) === wantedTag) return child;
     const descendant = firstDescendantByTag(child, wantedTag);
     if (descendant) return descendant;
