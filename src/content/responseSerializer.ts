@@ -66,11 +66,13 @@ export function extractResponseContent(
   return null;
 }
 
-// A loading placeholder can sit in a hidden or aria-hidden subtree. An
-// aria-hidden picture still counts when a role="img" wrapper outside any
-// hidden subtree labels it for screen readers.
+// A loading placeholder can sit in a hidden or aria-hidden subtree. A picture
+// that has the hidden attribute, or sits inside an element that has it, is
+// never shown. An aria-hidden picture still counts when a role="img" wrapper
+// outside any hidden subtree labels it for screen readers.
 const HIDDEN_SUBTREE = '[aria-hidden="true"], [hidden]';
 function generatedMediaLabel(asset: Element): string | null {
+  if (asset.closest?.('[hidden]')) return null;
   if (!asset.closest?.(HIDDEN_SUBTREE)) return asset.getAttribute?.('alt')?.trim() ?? '';
   const wrapper = asset.closest?.('[role="img"]');
   const label = wrapper?.getAttribute('aria-label')?.trim();

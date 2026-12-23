@@ -339,6 +339,7 @@ test('a picture or labelled image wrapper in a hidden placeholder is not generat
     element('div', [picture()], { role: 'img', 'aria-label': 'Loading', hidden: '' }),
     element('div', [element('div', [picture()], { role: 'img', 'aria-label': 'Loading' })], { hidden: '' }),
     element('div', [element('img', [], { alt: 'Loading' })], { hidden: '' }),
+    element('div', [element('img', [], { hidden: '' })], { role: 'img', 'aria-label': 'Loading' }),
   ];
   for (const placeholder of placeholders) {
     assert.equal(extractResponseContent(turn(placeholder), grokResponseContentRoot), null);
