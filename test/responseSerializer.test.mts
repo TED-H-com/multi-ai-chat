@@ -209,3 +209,25 @@ test('a parent list item keeps instructions after its sublist in reading order',
   assert.equal(serializeResponseText(tasks),
     '- Before deploying:\n  1. Back up\n  2. Verify backup\n\n  Now deploy.\n- Monitor');
 });
+
+test('aria-hidden list and table markup stays out of the answer even inside visible structures', () => {
+  const hidden = { 'aria-hidden': 'true' };
+  const reply = element('div', [
+    element('ul', [
+      element('li', ['Preview'], hidden),
+      element('li', ['Result', element('ol', [element('li', ['Loading'])], hidden)]),
+    ]),
+    element('table', [
+      element('thead', [element('tr', [
+        element('th', ['Name', element('span', ['Sort'], hidden)]), element('th', ['Score']),
+      ])]),
+      element('tbody', [
+        element('tr', [element('td', ['Old']), element('td', ['0'])], hidden),
+        element('tr', [element('td', ['Current']), element('td', ['42'])]),
+        element('tr', [element('td', ['Duplicate'], hidden), element('td', ['43'])]),
+      ]),
+    ]),
+  ], { class: 'markdown' });
+
+  assert.equal(extractResponseContent(reply), '- Result\n\n| Name | Score |\n| --- | --- |\n| Current | 42 |\n|  | 43 |');
+});

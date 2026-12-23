@@ -79,12 +79,16 @@ export function serializeResponseText(root: Element, options: SerializationOptio
   );
 }
 
+function isOmitted(element: Element): boolean {
+  return OMITTED_TAGS.has(tagName(element)) || attribute(element, 'aria-hidden') === 'true';
+}
+
 function serializeNode(node: Node, context: SerializationContext): string {
   if (node.nodeType === TEXT_NODE) return context.preserveTextWhitespace ? node.textContent ?? '' : normalizeText(node.textContent ?? '');
   const element = node as Element;
   if (node.nodeType !== ELEMENT_NODE && node.nodeType !== undefined) return '';
   if (typeof element.tagName !== 'string') return '';
-  if (OMITTED_TAGS.has(tagName(element)) || attribute(element, 'aria-hidden') === 'true') return '';
+  if (isOmitted(element)) return '';
   if (!element.childNodes) return context.preserveTextWhitespace ? element.textContent ?? '' : normalizeText(element.textContent ?? '');
 
   const tag = tagName(element);
@@ -130,7 +134,7 @@ function serializeBlockquote(element: Element, context: SerializationContext): s
 }
 
 function serializeList(element: Element, ordered: boolean, context: SerializationContext, depth: number): string {
-  const items = directChildElements(element).filter((child) => tagName(child) === 'LI');
+  const items = directChildElements(element).filter((child) => tagName(child) === 'LI' && !isOmitted(child));
   const start = ordered ? Number.parseInt(attribute(element, 'start') ?? '1', 10) : 1;
   const first = Number.isFinite(start) ? start : 1;
   return items
@@ -159,6 +163,7 @@ function serializeListItem(item: Element, marker: string, context: Serialization
       const childElement = child as Element;
       const childTag = tagName(childElement);
       if (childTag === 'UL' || childTag === 'OL') {
+        if (isOmitted(childElement)) continue;
         const nestedList = serializeList(childElement, childTag === 'OL', context, depth + 1);
         if (nestedList) {
           flushContent();
@@ -191,6 +196,7 @@ function tableRows(table: Element): Element[] {
   const rows: Element[] = [];
   const visit = (container: Element) => {
     for (const child of directChildElements(container)) {
+      if (isOmitted(child)) continue;
       const tag = tagName(child);
       if (tag === 'TR') rows.push(child);
       else if (TABLE_SECTION_TAGS.has(tag)) visit(child);
@@ -201,6 +207,8 @@ function tableRows(table: Element): Element[] {
 }
 
 function tableCellText(cell: Element): string {
+  // Keep the column so later values still line up with their headings.
+  if (isOmitted(cell)) return '';
   const text = serializeTableCellChildren(cell).replace(/\s+/g, ' ').trim();
   return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
@@ -215,7 +223,7 @@ function serializeTableCellChildren(element: Element): string {
     const childElement = child as Element;
     if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
     const tag = tagName(childElement);
-    if (OMITTED_TAGS.has(tag)) continue;
+    if (isOmitted(childElement)) continue;
     if (tag === 'BR') output += ' ';
     else output += ` ${serializeTableCellChildren(childElement)} `;
   }
