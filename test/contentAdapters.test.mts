@@ -339,3 +339,48 @@ test('cancelling Grok during editor lookup leaves an unrelated generation runnin
   assert.equal(stop.clicks, 0);
   assert.deepEqual(app.done(), []);
 });
+
+type Page = ReturnType<typeof page>;
+
+function composer(app: Page, provider: Provider) {
+  if (provider === 'chatgpt') app.body.add('button', { 'data-testid': 'accounts-profile-button' });
+  const form = app.body.add('form');
+  switch (provider) {
+    case 'chatgpt':
+      form.append(new app.Textarea({ id: 'prompt-textarea' }));
+      form.add('button', { 'data-testid': 'send-button' });
+      break;
+    case 'gemini':
+      form.add('rich-textarea').add('div', { class: 'ql-editor', contenteditable: 'true' });
+      form.add('button', { class: 'send-button' });
+      break;
+    case 'grok':
+      form.append(new app.Textarea({ 'aria-label': 'Ask Grok anything' }));
+      form.add('button', { 'data-testid': 'chat-submit' });
+      break;
+    case 'meta':
+      form.append(new app.Textarea({ 'data-testid': 'composer-input' }));
+      form.add('button', { 'data-testid': 'composer-send-button' });
+      break;
+  }
+  app.change();
+  return form;
+}
+
+for (const provider of ['chatgpt', 'gemini', 'grok', 'meta'] as const) {
+  test(`${provider} Stop reaches the composer and skips an unrelated Stop button`, async t => {
+    const app = page(t, provider);
+    const player = app.body.add('div');
+    const form = composer(app, provider);
+    await app.start();
+    assert.equal(form.querySelector('button')?.clicks, 1);
+    const unrelated = player.add('button', { 'aria-label': 'Stop' });
+    const stop = form.add('button', { 'aria-label': 'Stop' });
+    app.change();
+    assert.equal((await app.stop()).ok, true);
+    await app.advance(40_000);
+    assert.equal(stop.clicks, 1);
+    assert.equal(unrelated.clicks, 0);
+    assert.deepEqual(app.done(), []);
+  });
+}
