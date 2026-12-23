@@ -415,3 +415,60 @@ test('ChatGPT Stop skips a transparent copy of the generation control', async t 
   assert.equal(live.clicks, 1);
   assert.equal(old.clicks, 0);
 });
+
+test('ChatGPT inserts the full prompt only in its composer and never returns the user turn as an answer', async t => {
+  const app = page(t, 'chatgpt');
+  app.body.add('button', { 'aria-label': 'Open profile menu' });
+  const attrs = { class: 'ProseMirror', contenteditable: 'true' };
+  const other = app.body.add('div', attrs);
+  const form = app.body.add('form', { 'data-chatgpt-composer': '' });
+  const editor = form.add('div', attrs);
+  const send = form.add('button', { 'aria-label': 'Send' });
+  const prompt = 'First line\n\nKeep "two  spaces"';
+  app.change();
+  assert.equal(app.status(), true);
+  await app.start(prompt);
+  assert.deepEqual(other.edits, []);
+  assert.deepEqual(editor.edits, [prompt]);
+  assert.equal(editor.textContent, prompt);
+  assert.equal(send.clicks, 1);
+  const user = app.body.add('article', { 'data-testid': 'conversation-turn-1' }, prompt);
+  user.add('div', { 'data-message-author-role': 'user' }, prompt);
+  app.change();
+  await app.advance(40_000);
+  assert.equal((await app.state()).submission, 'submitted');
+  assert.deepEqual(app.chunks(), []);
+  assert.deepEqual(app.done(), []);
+});
+
+test('ChatGPT waits for the assistant copy action across a pause without Stop', async t => {
+  const app = page(t, 'chatgpt');
+  const form = composer(app, 'chatgpt');
+  await app.start();
+  const stop = form.add('button', { 'data-testid': 'stop-button' });
+  const turn = app.body.add('article', { 'data-testid': 'conversation-turn-2' }, 'Thinking…');
+  const reply = turn.add('div', { 'data-turn': 'assistant' }, 'first step');
+  app.change();
+  stop.visible = false;
+  app.change();
+  await app.advance(15_000);
+  assert.deepEqual(app.done(), []);
+  reply.textContent = 'complete reply';
+  turn.add('button', { 'data-testid': 'copy-turn-action-button' });
+  app.change();
+  await app.advance(10_000);
+  assert.deepEqual(app.done(), ['complete reply']);
+});
+
+test('ChatGPT refuses Send when generation begins while waiting for the editor', async t => {
+  const app = page(t, 'chatgpt');
+  const pending = app.send();
+  const form = composer(app, 'chatgpt');
+  form.add('button', { 'data-testid': 'stop-button' });
+  await app.advance(1000);
+  assert.match((await pending).error, /error.response_in_progress/);
+  assert.match(app.done()[0], /error.response_in_progress/);
+  assert.equal((await app.state()).submission, 'not_submitted');
+  assert.equal(form.querySelector('textarea')?.events.length, 0);
+  assert.equal(form.querySelector('button')?.clicks, 0);
+});
