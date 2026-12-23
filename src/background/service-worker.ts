@@ -893,7 +893,12 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
     waiter.releaseDelivery();
     return;
   }
-  assertContentScriptAccepted(result);
+  try {
+    assertContentScriptAccepted(result);
+  } catch (error) {
+    // An explicit refusal rules out delivery despite the provisional checkpoint.
+    throw new ProviderRequestError(provider, workflowId, requestId, error, false, waiter.submission);
+  }
   if (!result || typeof result !== 'object' || (result as { ok?: unknown }).ok !== true) {
     throw new Error(encodeError('error.send_unconfirmed', { provider }));
   }
