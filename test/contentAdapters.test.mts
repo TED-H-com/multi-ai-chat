@@ -222,6 +222,7 @@ function page(t: TestContext, provider: Provider) {
     body, Textarea, advance,
     change: () => mutate(),
     status: () => reports('STATUS_REPORT').at(-1)?.payload.loggedIn,
+    states: () => reports('PROVIDER_REQUEST_STATE'),
     state: () => command('QUERY_PROVIDER_REQUEST_STATE'),
     done: () => reports('RESPONSE_DONE').map(message => message.payload),
     chunks: () => reports('RESPONSE_CHUNK').map(message => message.payload),
@@ -635,4 +636,52 @@ test('Meta streams readable text while its Stop button still prevents completion
   await app.advance(2000); // Let polling observe the end of generation before the quiet period.
   await app.advance(12_000);
   assert.deepEqual(app.done(), ['first part and final part']);
+});
+
+test('Grok reports a lost native edit as safe to retry without a click or a second edit', async t => {
+  const app = page(t, 'grok');
+  const editor = app.body.add('div', { class: 'ProseMirror', contenteditable: 'true' });
+  const send = app.body.add('button', { 'data-testid': 'chat-submit' });
+  editor.insertText = () => {}; // The browser accepted the command but the page discarded the edit.
+  const pending = app.send();
+  await app.advance(10_000);
+  assert.equal((await pending).ok, false);
+  assert.match(app.done()[0], /error.input_injection_failed/);
+  assert.equal((await app.state()).submission, 'not_submitted');
+  assert.deepEqual(editor.edits, ['prompt']);
+  assert.equal(send.clicks, 0);
+});
+
+test('Gemini reports a missing editor after early admission as a scoped failure with no submission', async t => {
+  const app = page(t, 'gemini');
+  assert.equal((await app.send()).ok, true);
+  await app.advance(5000);
+  const failure = await app.state();
+  assert.equal(failure.submission, 'not_submitted');
+  assert.match(failure.response, /error.input_not_found/);
+  assert.deepEqual(app.done(), [failure.response]);
+});
+
+test('a confirmed ChatGPT turn with no answer ends with a provider error and content-free diagnostics', async t => {
+  const app = page(t, 'chatgpt');
+  const form = composer(app, 'chatgpt');
+  app.body.add('div', { 'data-message-author-role': 'assistant' }, 'sensitive previous answer');
+  const prompt = 'sensitive current prompt';
+  await app.start(prompt);
+  app.body.add('div', { 'data-message-author-role': 'user' }, prompt);
+  app.change();
+  assert.equal((await app.state()).submission, 'submitted');
+  await app.advance(60_000);
+  assert.deepEqual(app.done(), []);
+  await app.advance(90_000);
+  await app.advance(10_000);
+  assert.equal(form.querySelector('button')?.clicks, 1);
+  assert.deepEqual(app.chunks(), []);
+  assert.equal(app.done().length, 1);
+  assert.match(app.done()[0], /error.no_response_text/);
+  const states = app.states();
+  const diagnostics = states.at(-1)?.payload.diagnostics;
+  assert.equal(diagnostics.failureCode, 'error.no_response_text');
+  assert.equal(diagnostics.currentResponseLength, 0);
+  assert.doesNotMatch(JSON.stringify(states), /sensitive/);
 });
