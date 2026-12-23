@@ -62,7 +62,7 @@ export function readGeminiComposerText(input: Element): string {
       const text = readInline(node as Element);
       return text === '\n' ? '' : text;
     });
-    if (firstBlock) lines.unshift(nodes.slice(0, firstBlock).map(node => node.textContent ?? '').join(''));
+    if (firstBlock) lines.unshift(nodes.slice(0, firstBlock).map(readInline).join(''));
     return lines.join('\n');
   }
   return readInline(input);
@@ -73,16 +73,11 @@ export function geminiComposerMatches(input: Element, expected: string): boolean
   return normalizeLineEndings(readGeminiComposerText(input)) === normalizeLineEndings(expected);
 }
 
-function readInline(element: Element): string {
-  let text = '';
-  for (const child of Array.from(element.childNodes ?? [])) {
-    if (child.nodeType === 3) text += child.textContent ?? '';
-    else if (child.nodeType === 1) {
-      const nested = child as Element;
-      text += nested.tagName === 'BR' ? '\n' : readInline(nested);
-    }
-  }
-  return text;
+function readInline(node: Node): string {
+  if (node.nodeType === 3) return node.textContent ?? '';
+  if (node.nodeType !== 1) return '';
+  if ((node as Element).tagName === 'BR') return '\n';
+  return Array.from(node.childNodes ?? [], readInline).join('');
 }
 
 function assertNoDifferentDraft(input: Element): void {

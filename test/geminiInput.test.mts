@@ -335,6 +335,24 @@ test('Gemini serializer preserves inline breaks, blank paragraphs, CRLF and lite
   assert.equal(app.config.inputMatchesPrompt(editor, expected.replace('\n\n', '\n')), false);
 });
 
+for (const nested of [false, true]) {
+  test(`Gemini preserves a ${nested ? 'nested' : 'direct'} BR before a DIV block`, () => {
+    const app = inputHarness();
+    const editor = new app.Editor();
+    const inline = [
+      { nodeType: 3, textContent: 'A' },
+      { nodeType: 1, tagName: 'BR', textContent: '', childNodes: [] },
+      { nodeType: 3, textContent: 'B' },
+    ];
+    const prefix = nested ? [{ nodeType: 1, tagName: 'SPAN', textContent: 'AB', childNodes: inline }] : inline;
+    editor.childNodes = [...prefix, { ...paragraph('C'), tagName: 'DIV' }];
+    assert.equal(app.config.readInputText(editor), 'A\nB\nC');
+    assert.equal(app.config.inputMatchesPrompt(editor, 'A\nB\nC'), true);
+    assert.equal(app.config.inputMatchesPrompt(editor, 'AB\nC'), false);
+    assert.equal(app.config.inputMatchesPrompt(editor, 'A\nBC'), false);
+  });
+}
+
 test('Gemini adapter uses visible usable composers and one activation without draft-clear confirmation', () => {
   const app = inputHarness();
   assert.equal(app.config.requireVisibleInput, true);
