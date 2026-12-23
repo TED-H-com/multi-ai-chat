@@ -19,7 +19,7 @@ export interface ConversationPersistInputs {
 
 export interface ConversationPersister {
   track(payload: ConversationPersistPayload | null): void;
-  enable(): void;
+  enable(storedRevision?: unknown): void;
   debounce(): void;
   flush(): void;
   peek(): ConversationPersistPayload | null;
@@ -173,7 +173,12 @@ export function fitConversationsForStorage(conversations: Conversation[]): Conve
 }
 
 export function createConversationPersister(options: {
-  write: (payload: ConversationPersistPayload) => void | Promise<void>;
+  write: (payload: ConversationPersistPayload, nextRevision?: number) => void | Promise<void>;
+  history?: {
+    lock: (commit: () => Promise<void>) => Promise<void>;
+    readRevision: () => Promise<unknown>;
+    onStale: () => void;
+  };
   onFailureChange?: (failed: boolean) => void;
   delayMs?: number;
   schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
@@ -183,7 +188,7 @@ export function createConversationPersister(options: {
   const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
   const cancelTimer = options.cancel ?? ((id) => clearTimeout(id));
   let revision = 0;
-  let enabled = false;
+  let base: { revision: number; saved: ConversationPersistPayload | null } | undefined;
   let latest: ConversationPersistPayload | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -191,12 +196,12 @@ export function createConversationPersister(options: {
     latest = payload;
   }
 
-  function enable(): void {
-    enabled = true;
+  function enable(storedRevision: unknown = 0): void {
+    base = { revision: typeof storedRevision === 'number' ? storedRevision : 0, saved: latest };
   }
 
   function debounce(): void {
-    if (!enabled || !latest) return;
+    if (!base || !latest) return;
     if (timer !== undefined) cancelTimer(timer);
     timer = schedule(() => {
       timer = undefined;
@@ -209,13 +214,34 @@ export function createConversationPersister(options: {
       cancelTimer(timer);
       timer = undefined;
     }
-    if (!enabled || !latest) return;
+    if (!base || !latest) return;
     const current = ++revision;
     const report = (failed: boolean) => {
       if (current === revision) options.onFailureChange?.(failed);
     };
     try {
-      const result = options.write(latest);
+      const { history } = options;
+      const snapshot = latest;
+      const hydrated = base;
+      const result = history ? history.lock(async () => {
+        // Queued writes belong to the hydration that scheduled them. Never
+        // apply them on top of a newer snapshot loaded after a conflict.
+        if (base !== hydrated) return;
+        const stored = await history.readRevision();
+        if ((stored ?? 0) !== hydrated.revision) {
+          base = undefined;
+          latest = null;
+          if (timer !== undefined) cancelTimer(timer);
+          timer = undefined;
+          history.onStale();
+          return;
+        }
+        if (snapshot.conversations === hydrated.saved?.conversations
+          && snapshot.activeConversationId === hydrated.saved.activeConversationId) return;
+        await options.write(snapshot, hydrated.revision + 1);
+        hydrated.revision++;
+        hydrated.saved = snapshot;
+      }) : options.write(snapshot);
       if (result) void result.then(() => report(false), () => report(true));
       else report(false);
     } catch {

@@ -211,7 +211,17 @@ export default function App() {
   const persisterRef = useRef<ConversationPersister | null>(null);
   if (!persisterRef.current) {
     persisterRef.current = createConversationPersister({
-      write: ({ conversations, activeConversationId }) => chrome.storage.local.set(toPersistPayload(conversations, activeConversationId)),
+      history: {
+        lock: commit => navigator.locks.request('conversation-history', commit),
+        readRevision: async () => (await chrome.storage.local.get('conversationRevision')).conversationRevision,
+        onStale: () => {
+          persistEnabledRef.current = false;
+          setHydrated(false);
+        },
+      },
+      write: ({ conversations, activeConversationId }, conversationRevision) => chrome.storage.local.set({
+        ...toPersistPayload(conversations, activeConversationId), conversationRevision,
+      }),
       onFailureChange: setSaveFailed,
     });
   }
@@ -259,10 +269,11 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    if (hydrated || isProcessing) return;
     let cancelled = false;
     let retryTimer: number | undefined;
     let attempt = 0;
-    const keys = ['language', 'theme', 'conversations', 'activeConversationId', 'freeTargets', 'standbyProvider', 'autonomousRecovery'];
+    const keys = ['language', 'theme', 'conversations', 'activeConversationId', 'conversationRevision', 'freeTargets', 'standbyProvider', 'autonomousRecovery'];
     const load = () => {
       chrome.storage.local.get(keys, (stored) => {
         if (cancelled) return;
@@ -296,6 +307,8 @@ export default function App() {
         standbyProviderRef.current = standby;
         setStandbyProvider(standby);
         setFreeTargets(savedTargets.length ? savedTargets : activeProviders(standby));
+        conversationRevisionRef.current += 1;
+        activeWorkflowIdRef.current = undefined;
         setConversations(initial);
         setActiveConversationId(selected.id);
         activeConversationIdRef.current = selected.id;
@@ -313,7 +326,7 @@ export default function App() {
           providerUrls: nextUrls,
         };
         persisterRef.current?.track({ conversations: initial, activeConversationId: selected.id });
-        persisterRef.current?.enable();
+        persisterRef.current?.enable(stored.conversationRevision);
         persistEnabledRef.current = true;
         skipHydratePersistRef.current = true;
         setHydrated(true);
@@ -324,7 +337,7 @@ export default function App() {
       cancelled = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, []);
+  }, [hydrated, isProcessing]);
 
   useEffect(() => startWorkerConnection(chrome.runtime), []);
 
