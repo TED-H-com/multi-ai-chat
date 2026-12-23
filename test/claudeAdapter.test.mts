@@ -1497,14 +1497,16 @@ test('Claude Enter fallback ignores disabled Send controls that are hidden or be
 });
 
 test('Claude keeps the Enter fallback blocked by its disabled Send in an actions-only fieldset of the same form', async (t) => {
-  for (const actionsHoldAnotherEditor of [false, true]) {
+  for (const other of ['none', 'opaque', 'transparent'] as const) {
+    const actionsHoldAnotherEditor = other !== 'none';
     const app = mountClaude(t);
     const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
     const disabledSend = app.el('button', { 'aria-label': 'Send message' });
     disabledSend.disabled = true;
-    const actions = actionsHoldAnotherEditor
-      ? [app.el('div', { class: 'ProseMirror', contenteditable: 'true' }), disabledSend]
-      : [disabledSend];
+    const otherEditor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
+    // A composer fading out is still laid out, so it still owns its controls.
+    if (other === 'transparent') otherEditor.style.opacity = '0';
+    const actions = actionsHoldAnotherEditor ? [otherEditor, disabledSend] : [disabledSend];
     app.body.replaceChildren(app.el('form', {}, [editor, app.el('fieldset', {}, actions)]));
     app.start();
 
