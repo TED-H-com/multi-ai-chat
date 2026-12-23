@@ -1312,14 +1312,17 @@ async function checkpointFailure(
 ): Promise<void> {
   const checkpoint = activeCheckpoint;
   if (!checkpoint || checkpoint.workflowId !== error.workflowId || checkpoint.current?.requestId !== error.requestId) return;
-  await persistCheckpoint(checkpointTurnFailed(checkpoint, {
+  const next = checkpointTurnFailed(checkpoint, {
     turnKey,
     provider: error.provider,
     kind: classifyProviderFailure(error.message),
     submission: error.submission,
     attempt,
     at: Date.now(),
-  }));
+  });
+  // The insertion category alone cannot distinguish a draft from an empty editor.
+  if (next.current && decodeError(error.message)?.key === 'error.existing_draft') next.current.state = 'existing_draft';
+  await persistCheckpoint(next);
 }
 
 function isSendParams(value: unknown): value is SendParams {
@@ -1455,6 +1458,22 @@ async function reconcileCheckpointRequest(): Promise<void> {
   const recorded = isProviderRequestState(current.state)
     ? preserveStrongestSubmissionEvidence(current.submission, submissionEvidenceForState(current.state))
     : current.submission;
+  const failure = checkpoint.failures[checkpoint.failures.length - 1];
+  const failureAlreadyRecorded = failure?.turnKey === current.turnKey && failure.provider === current.provider
+    && failure.attempt === current.attempt && failure.kind === 'prompt_insertion';
+  if (current.state === 'existing_draft'
+    || (current.state === 'recoverable_failure' && failureAlreadyRecorded && !checkpoint.recovery.enabled)) {
+    // Reloading the editor cannot resolve a pending decision. Older checkpoints
+    // only retained the insertion category, so don't invent a more specific cause.
+    const reason = current.state === 'existing_draft'
+      ? encodeError('error.existing_draft', { provider: current.provider })
+      : encodeError('recovery.failure.prompt_insertion');
+    await resolveCheckpointFailure(current, new ProviderRequestError(
+      current.provider, checkpoint.workflowId, current.requestId, new Error(reason), true,
+      failureAlreadyRecorded ? preserveStrongestSubmissionEvidence(recorded, failure.submission) : recorded,
+    ), { failureAlreadyRecorded });
+    return;
+  }
   const connection = connections[current.provider];
   if (connection.status !== 'connected' || !connection.tabId) {
     await resolveCheckpointUncertainty(current, recorded);
@@ -1591,12 +1610,12 @@ async function resolveCheckpointUncertainty(
 async function resolveCheckpointFailure(
   current: NonNullable<WorkflowCheckpoint['current']>,
   error: ProviderRequestError,
-  options: { manualOnly?: boolean } = {},
+  options: { manualOnly?: boolean; failureAlreadyRecorded?: boolean } = {},
 ): Promise<void> {
   checkAborted(error.workflowId);
   activeTurn = { key: current.turnKey, provider: current.provider, ...checkpointMetadata(current) };
   const attempt = current.attempt;
-  await checkpointFailure(current.turnKey, error, attempt);
+  if (!options.failureAlreadyRecorded) await checkpointFailure(current.turnKey, error, attempt);
   checkAborted(error.workflowId);
   const automatic = options.manualOnly ? 'manual' : chooseAutonomousRecoveryAction({
     settings: activeCheckpoint?.recovery ?? DEFAULT_AUTONOMOUS_RECOVERY,
@@ -1972,7 +1991,9 @@ async function requestStepRecovery(
     await checkpointFailure(checkpoint.current.turnKey, requestError, attempt);
     checkAborted(workflowId);
   }
-  const failureKind = classifyProviderFailure(errorMessage(error));
+  const recorded = options.failureAlreadyRecorded && checkpoint?.current?.requestId === failedRequestId
+    ? checkpoint.failures[checkpoint.failures.length - 1] : undefined;
+  const failureKind = recorded?.kind ?? classifyProviderFailure(errorMessage(error));
   const failureCode = decodeError(errorMessage(error))?.key ?? 'unstructured_provider_error';
   const submission = requestError?.submission ?? 'uncertain';
   await sendWorkflowDiagnostic({

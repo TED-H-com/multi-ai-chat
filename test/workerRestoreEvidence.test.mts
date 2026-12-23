@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AI_PROVIDERS } from '../src/shared/constants.ts';
+import { encodeError } from '../src/shared/errors.ts';
 import type { WorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
 import { worker, waitUntil, completeRemaining } from './helpers/workerHarness.mts';
 
@@ -215,4 +216,59 @@ test('a late failure cannot erase acceptance from the resumed provider snapshot'
   reportState(app, first.sent[0], 'recoverable_failure', 'not_submitted');
   await waitUntil(() => checkpoint(app).current?.state === 'recoverable_failure', 'weaker failure state');
   assert.equal(checkpoint(app).current?.submission, 'submitted');
+});
+
+test('a pending draft decision survives provider reload and requires a fresh manual Retry', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('debate', undefined, { recovery: { enabled: false, policy: 'safe' } });
+  await waitUntil(() => first.sent.length === 1, 'first send');
+  const request = first.sent[0];
+  const reason = encodeError('error.existing_draft', { provider: request.provider });
+  reportState(first, request, 'existing_draft', 'not_submitted');
+  first.fail(request, `[Error: ${reason}]`);
+  await waitUntil(() => recovery(first), 'original draft decision');
+
+  const app = worker(first.local, false, {}, [], { session: first.session });
+  t.after(app.close);
+  await app.ready;
+  app.setDocumentId(request.tabId, 'reloaded-document');
+  await app.command(reconnect);
+  await waitUntil(() => recovery(app) || app.sent.length > 0, 'restored draft decision');
+  assert.equal(app.sent.length, 0);
+  const decision = recovery(app);
+  assert.equal(decision.reason, reason);
+  assert.equal(decision.retryAllowed, true);
+  assert.equal(decision.failedRequestId, request.requestId);
+  assert.notEqual(decision.recoveryId, recovery(first).recoveryId);
+  assert.equal(checkpoint(app).failures.length, 1);
+  assert.equal((await app.command({ action: 'RESOLVE_STEP_RECOVERY', payload: { ...recovery(first), action: 'retry' } })).ok, false);
+  assert.equal((await app.command({ action: 'RESOLVE_STEP_RECOVERY', payload: { ...decision, action: 'retry' } })).ok, true);
+  await waitUntil(() => app.sent.length === 1, 'user-authorized draft retry');
+  assert.notEqual(app.sent[0].requestId, request.requestId);
+  assert.equal(app.sent[0].payload.text, request.payload.text);
+});
+
+test('a legacy manual insertion failure still needs a decision after reload', async t => {
+  const first = worker({}, false);
+  t.after(first.close);
+  await first.ready;
+  void first.send('coding');
+  await waitUntil(() => first.sent.length === 1, 'first send');
+  const request = first.sent[0];
+  first.fail(request, `[Error: ${encodeError('error.existing_draft', { provider: request.provider })}]`);
+  await waitUntil(() => recovery(first), 'saved failure');
+  const legacy = structuredClone(checkpoint(first));
+  legacy.current!.state = 'recoverable_failure';
+
+  const app = worker({ multiAiWorkflowCheckpoint: legacy }, false, {}, [], { session: first.session });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await waitUntil(() => recovery(app) || app.sent.length > 0, 'legacy decision');
+  assert.equal(app.sent.length, 0);
+  assert.equal(recovery(app).retryAllowed, true);
+  assert.equal(recovery(app).failureKind, 'prompt_insertion');
+  assert.equal(checkpoint(app).failures.length, 1);
 });
