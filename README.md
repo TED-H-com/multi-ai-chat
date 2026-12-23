@@ -168,8 +168,8 @@ Keep the Side Panel open while a serial workflow is running.
 | Access | Why it is needed |
 |---|---|
 | `sidePanel` | Displays the entire control interface |
-| `tabs` | Finds and focuses provider tabs and tracks their load, navigation, reload, and close state; it is not used to read unrelated tabs |
-| `scripting` | Re-injects only the extension's packaged content scripts when a provider tab predates an extension reload or its script was evicted; no remote code is executed |
+| `tabs` | Finds and focuses provider tabs and tracks their load, navigation, reload, and close state; other tabs' addresses are checked only to recognize provider tabs, and their content is never read |
+| `scripting` | Re-injects only the extension's packaged content scripts when a provider tab predates an extension reload or its script was evicted, runs an empty script that only identifies a provider tab's current page, and registers the packaged Meta AI script when you activate it; no remote code is executed |
 | `storage` | Stores interface settings, up to 30 local conversations, and an optional HackMD token on your device |
 | Provider hosts | On `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, and `grok.com`, types prompts, sends them, and reads on-page responses for the selected workflow |
 | `meta.ai`, `www.meta.ai` | Optional access when you activate experimental Meta AI |

@@ -168,8 +168,8 @@ npm run verify
 | 접근 범위 | 필요한 이유 |
 |---|---|
 | `sidePanel` | 전체 제어 인터페이스를 표시합니다 |
-| `tabs` | Provider 탭을 찾고 포커스하며 로드, 이동, 새로고침, 닫힘 상태를 추적합니다. 관련 없는 탭의 콘텐츠는 읽지 않습니다 |
-| `scripting` | Provider 탭이 확장 프로그램을 다시 로드하기 전에 열려 있었거나 content script가 제거된 경우, 패키지에 포함된 script만 다시 주입합니다. 원격 코드는 실행하지 않습니다 |
+| `tabs` | Provider 탭을 찾고 포커스하며 로드, 이동, 새로고침, 닫힘 상태를 추적합니다. 다른 탭은 Provider 탭인지 알아보려고 주소만 확인하며, 콘텐츠는 읽지 않습니다 |
+| `scripting` | Provider 탭이 확장 프로그램을 다시 로드하기 전에 열려 있었거나 content script가 제거된 경우, 패키지에 포함된 script만 다시 주입합니다. Provider 탭의 현재 페이지를 식별하기만 하는 빈 script도 실행하며, Meta AI를 활성화하면 패키지에 포함된 Meta script를 등록합니다. 원격 코드는 실행하지 않습니다 |
 | `storage` | 인터페이스 설정, 최대 30개의 로컬 대화, 선택적 HackMD Token을 기기에 저장합니다 |
 | Provider hosts | `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, `grok.com`에서 prompt를 입력·전송하고 화면의 응답을 읽어 선택한 workflow를 실행합니다 |
 | `meta.ai`, `www.meta.ai` | 실험 기능인 Meta AI를 활성화할 때만 요청하는 선택 권한 |

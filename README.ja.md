@@ -168,8 +168,8 @@ npm run verify
 | アクセス | 必要な理由 |
 |---|---|
 | `sidePanel` | 操作UI全体を表示します |
-| `tabs` | Provider タブの検索とフォーカス、読み込み・遷移・再読み込み・閉じた状態の追跡に使います。無関係なタブの内容は読みません |
-| `scripting` | Provider タブが拡張機能の再読み込み前から開いていた場合や content script が破棄された場合に、同梱 script だけを再注入します。リモートコードは実行しません |
+| `tabs` | Provider タブの検索とフォーカス、読み込み・遷移・再読み込み・閉じた状態の追跡に使います。ほかのタブは Provider タブかどうかを URL で確かめるだけで、内容は読みません |
+| `scripting` | Provider タブが拡張機能の再読み込み前から開いていた場合や content script が破棄された場合に、同梱 script だけを再注入します。Provider タブの現在のページを識別するだけの空の script も実行し、Meta AI を有効にしたときは同梱の Meta script を登録します。リモートコードは実行しません |
 | `storage` | UI設定、最大30件のローカル会話、任意の HackMD Token を端末内へ保存します |
 | Provider hosts | `chatgpt.com`、`chat.openai.com`、`claude.ai`、`gemini.google.com`、`grok.com` で prompt の入力・送信と画面上の応答の読み取りを行い、選択した workflow を実行します |
 | `meta.ai`, `www.meta.ai` | 試験提供中の Meta AI を有効にするときに求められる任意の権限 |

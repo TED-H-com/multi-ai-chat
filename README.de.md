@@ -168,8 +168,8 @@ Lass das Side Panel geöffnet, solange ein serieller Workflow läuft.
 | Zugriff | Warum er benötigt wird |
 |---|---|
 | `sidePanel` | Zeigt die gesamte Bedienoberfläche an |
-| `tabs` | Findet und fokussiert Provider-Tabs und verfolgt Laden, Navigation, Neuladen und Schließen; Inhalte anderer Tabs werden nicht gelesen |
-| `scripting` | Injiziert ausschließlich die mitgelieferten Content Scripts erneut, wenn ein Provider-Tab schon vor dem Neuladen der Erweiterung geöffnet war oder sein Script entfernt wurde; Remote-Code wird nie ausgeführt |
+| `tabs` | Findet und fokussiert Provider-Tabs und verfolgt Laden, Navigation, Neuladen und Schließen; bei anderen Tabs wird nur die Adresse geprüft, um Provider-Tabs zu erkennen, ihr Inhalt wird nie gelesen |
+| `scripting` | Injiziert ausschließlich die mitgelieferten Content Scripts erneut, wenn ein Provider-Tab schon vor dem Neuladen der Erweiterung geöffnet war oder sein Script entfernt wurde, führt ein leeres Script aus, das nur die aktuelle Seite eines Provider-Tabs erkennt, und registriert beim Aktivieren von Meta AI das mitgelieferte Meta-Script; Remote-Code wird nie ausgeführt |
 | `storage` | Speichert Oberflächeneinstellungen, bis zu 30 lokale Gespräche und einen optionalen HackMD-Token auf deinem Gerät |
 | Provider-Hosts | Gibt auf `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com` und `grok.com` Prompts ein, sendet sie und liest die sichtbaren Antworten für den gewählten Workflow |
 | `meta.ai`, `www.meta.ai` | Optionaler Zugriff beim Aktivieren der experimentellen Meta AI |

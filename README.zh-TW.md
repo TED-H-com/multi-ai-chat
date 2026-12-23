@@ -168,8 +168,8 @@ npm run verify
 | 存取範圍 | 用途 |
 |---|---|
 | `sidePanel` | 顯示完整控制介面 |
-| `tabs` | 尋找與聚焦 provider 分頁，追蹤載入、導頁、重新整理與關閉狀態；不會用來讀取無關分頁 |
-| `scripting` | Provider 分頁早於外掛重載或 content script 被清除時，只重新注入外掛內建的 script；不執行遠端程式碼 |
+| `tabs` | 尋找與聚焦 provider 分頁，追蹤載入、導頁、重新整理與關閉狀態；其他分頁只比對網址來辨認 provider 分頁，不會讀取內容 |
+| `scripting` | Provider 分頁早於外掛重載或 content script 被清除時，只重新注入外掛內建的 script；也會執行一段只用來辨識 provider 分頁目前頁面的空白 script，並在你啟用 Meta AI 時註冊內建的 Meta script；不執行遠端程式碼 |
 | `storage` | 在你的裝置保存介面設定、最多 30 個本機對話與選填的 HackMD Token |
 | Provider hosts | 在 `chatgpt.com`、`chat.openai.com`、`claude.ai`、`gemini.google.com`、`grok.com` 輸入並送出 prompt，再讀取頁面回答以執行你選擇的 workflow |
 | `meta.ai`, `www.meta.ai` | 啟用實驗性 Meta AI 時才會要求的選用權限 |

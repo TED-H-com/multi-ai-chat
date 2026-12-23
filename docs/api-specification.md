@@ -89,7 +89,8 @@ before sending. An ordinary web page cannot issue this command.
 | `RESET_PROVIDER_SESSIONS` | `{ providers: ['gemini', 'grok'] }` | Navigate linked active targets to their chat entry points. |
 | `RESTORE_PROVIDER_SESSIONS` | `{ urls: { chatgpt: 'https://chatgpt.com/c/example' } }` | Navigate linked tabs for all active providers. Missing or mismatched URLs use the provider entry point. |
 
-Both return `{ ok: true }` or `{ ok: false, error?: string }`. Save drafts
+Both stop a running workflow first, then return `{ ok: true }` or
+`{ ok: false, error?: string }`. Save drafts
 before navigating. Open missing tabs separately. A successful operation
 can still lead to a redirect. Even `connected` only describes page readiness.
 If recording the switch or navigating fails, the panel disables Send until
@@ -118,7 +119,7 @@ interface WorkflowStatusPayload {
 ```
 
 ### WorkflowDiagnosticPayload
-Lifecycle telemetry carrying routing and state metadata. Must never contain prompts, provider response text, cookies, or credentials.
+Lifecycle diagnostics carrying routing and state metadata, sent only to the side panel. Must never contain prompts, provider response text, cookies, or credentials.
 ```typescript
 interface WorkflowDiagnosticPayload {
   workflowId: string;
