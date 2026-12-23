@@ -180,7 +180,7 @@ void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((
   console.warn('Side panel setup could not complete', error);
 });
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
-void refreshConnections();
+let initialTabDiscovery: Promise<Error | undefined> | undefined = refreshConnections();
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'multi-ai-sidepanel') return;
@@ -486,18 +486,18 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
   }
 });
 
-async function refreshConnections(): Promise<void> {
+async function refreshConnections(): Promise<Error | undefined> {
   const connectionsAtStart = Object.fromEntries(
     PROVIDERS.map((provider) => [provider, connections[provider]]),
   ) as Record<AIProvider, AIConnection>;
   let tabs: chrome.tabs.Tab[];
   try {
     tabs = await chrome.tabs.query({});
-  } catch {
+  } catch (error) {
     // Chrome can reject API calls while a worker is being replaced. The next
     // panel/status event performs another refresh; never leave a rejected
     // fire-and-forget refresh as an unhandled promise.
-    return;
+    return error instanceof Error ? error : new Error(String(error));
   }
   const candidates = Object.fromEntries(
     PROVIDERS.map((provider) => [provider, [] as chrome.tabs.Tab[]]),
@@ -530,7 +530,8 @@ async function refreshConnections(): Promise<void> {
   }
   broadcastConnections();
 
-  await Promise.all(
+  // Session switches need the tab identities, not replies from the outgoing pages.
+  void Promise.all(
     PROVIDERS.map(async (provider) => {
       const tabId = connections[provider].tabId;
       if (tabId && !unavailableCandidateIds[provider].has(tabId)
@@ -796,6 +797,12 @@ async function navigateProviderSessions(
   urls: Partial<Record<AIProvider, string>>,
 ): Promise<void> {
   if (activeWorkflowId) await abortWorkflow(activeWorkflowId);
+  const discoveryError = await (initialTabDiscovery ??= refreshConnections());
+  if (discoveryError) {
+    initialTabDiscovery = undefined;
+    sessionNavigationFailure = discoveryError;
+    throw discoveryError;
+  }
   const results = await Promise.allSettled(providers.map(async (provider) => {
     const savedUrl = urls[provider];
     const url = providerSessionUrl(provider, savedUrl);

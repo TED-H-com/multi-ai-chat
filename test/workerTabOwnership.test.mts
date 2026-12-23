@@ -125,3 +125,44 @@ test('a replacement document cannot reuse the restored chat’s readiness', asyn
   await app.send('free', ['chatgpt']);
   assert.equal(app.sent.length, 0);
 });
+
+for (const command of [restoreChat, { action: 'RESET_PROVIDER_SESSIONS' }]) {
+  test(`${command.action} waits for cold worker tab discovery`, async (t) => {
+    const discovery = Promise.withResolvers<void>();
+    const app = worker({}, true, {}, ['claude', 'gemini', 'grok'], { beforeQuery: () => discovery.promise });
+    t.after(() => { discovery.resolve(); app.close(); });
+    let settled = false;
+    const switching = app.command(command).finally(() => { settled = true; });
+    await app.ready;
+    assert.equal(settled, false);
+    discovery.resolve();
+    assert.equal((await switching).ok, true);
+    assert.deepEqual(app.navigations, [{ tabId: 1, url: command === restoreChat ? savedChat : 'https://chatgpt.com' }]);
+  });
+}
+
+test('a failed startup query fails restore and allows discovery on retry', async (t) => {
+  let offline = true;
+  const app = worker({}, true, {}, [], {
+    async beforeQuery() {
+      if (offline) throw new Error('tab query failed');
+    },
+  });
+  t.after(app.close);
+  await app.ready;
+  const result = await app.command(restoreChat);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /tab query failed/);
+  assert.deepEqual(app.navigations, []);
+  offline = false;
+  assert.equal((await app.command(restoreChat)).ok, true);
+  assert.deepEqual(app.navigations[0], { tabId: 1, url: savedChat });
+});
+
+test('successful discovery with no linked tabs needs no navigation', async (t) => {
+  const app = worker({}, true, {}, ['chatgpt', 'claude', 'gemini', 'grok']);
+  t.after(app.close);
+  assert.equal((await app.command(restoreChat)).ok, true);
+  assert.deepEqual(app.navigated, []);
+  assert.deepEqual(app.created, []);
+});

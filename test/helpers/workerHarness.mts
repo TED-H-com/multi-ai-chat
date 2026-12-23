@@ -55,6 +55,7 @@ export function worker(
     metaHostPermitted?: boolean;
     panelBehaviorError?: boolean;
     beforeCreate?: (tab: { id: number; url: string; pendingUrl?: string; status: string }) => void | Promise<void>;
+    beforeQuery?: () => Promise<void>;
     fetch?: typeof fetch;
     resumeSnapshot?: { state: string; submission: 'not_submitted' | 'uncertain' | 'submitted'; response?: string };
     beforeLocalSet?: (updates: Record<string, unknown>) => void | Promise<void>;
@@ -130,7 +131,10 @@ export function worker(
     },
     tabs: {
       onUpdated: event(), onRemoved: event(), onReplaced: event(),
-      query: async () => tabs,
+      query: async () => {
+        if (extras.beforeQuery) await extras.beforeQuery();
+        return tabs;
+      },
       get: async (id: number) => tabs.find((tab) => tab.id === id),
       create: async (options: { url: string }) => {
         created.push(options);
