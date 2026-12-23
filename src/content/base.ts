@@ -1170,7 +1170,8 @@ function queryFirst(
 function isVisible(element: Element): boolean {
   if (!(element instanceof HTMLElement)) return true;
   const style = window.getComputedStyle(element);
-  return style.display !== 'none' && style.visibility !== 'hidden' && element.getClientRects().length > 0;
+  return style.display !== 'none' && style.visibility !== 'hidden'
+    && !(style.opacity !== '' && Number(style.opacity) === 0) && element.getClientRects().length > 0;
 }
 
 function getInputText(input: Element): string {

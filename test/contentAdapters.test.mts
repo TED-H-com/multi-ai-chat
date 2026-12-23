@@ -384,3 +384,34 @@ for (const provider of ['chatgpt', 'gemini', 'grok', 'meta'] as const) {
     assert.deepEqual(app.done(), []);
   });
 }
+
+test('Grok cannot bypass a visible draft by filling a transparent textarea in the same composer', async t => {
+  const app = page(t, 'grok');
+  const container = app.body.add('div', { 'data-testid': 'chat-input' });
+  const hidden = container.append(new app.Textarea({ 'aria-label': 'Ask Grok anything' }));
+  hidden.opacity = '0'; // Still laid out during the switch to ProseMirror.
+  const editor = container.add('div', { class: 'ProseMirror', contenteditable: 'true' }, 'private draft');
+  const send = container.add('button', { 'data-testid': 'chat-submit' });
+  app.change();
+  assert.equal(app.status(), true);
+  await app.send();
+  await app.advance(15_000);
+  assert.equal(send.clicks, 0);
+  assert.equal(hidden.value, '');
+  assert.equal(editor.textContent, 'private draft');
+  assert.match(app.done()[0], /error.existing_draft/);
+});
+
+test('ChatGPT Stop skips a transparent copy of the generation control', async t => {
+  const app = page(t, 'chatgpt');
+  const form = composer(app, 'chatgpt');
+  await app.start();
+  const old = form.add('button', { 'data-testid': 'stop-button' });
+  old.opacity = '0';
+  const live = form.add('button', { 'data-testid': 'composer-stop-button' });
+  app.change();
+  assert.equal((await app.state()).submission, 'submitted');
+  assert.equal((await app.stop()).ok, true);
+  assert.equal(live.clicks, 1);
+  assert.equal(old.clicks, 0);
+});
