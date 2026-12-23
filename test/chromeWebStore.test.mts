@@ -222,6 +222,42 @@ test('a pending or staged submission discovered during polling blocks publicatio
   }
 });
 
+test('an unknown revision state during polling blocks publication', () => {
+  const status = { ...published, lastAsyncUploadState: 'SUCCEEDED', submittedItemRevisionStatus: { state: 'NEW_STATE' } };
+  const result = run([published, { ...uploaded, uploadState: 'IN_PROGRESS' }, status, submitted]);
+  assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /unknown revision state/);
+});
+
+for (const flag of ['warned', 'takenDown']) {
+  const upload = { ...uploaded, uploadState: 'IN_PROGRESS' };
+  const processing = { ...published, lastAsyncUploadState: 'IN_PROGRESS' };
+  const success = { ...published, lastAsyncUploadState: 'SUCCEEDED' };
+
+  for (const mode of ['automatic', 'staged']) {
+    test(`${mode} stops at the first poll reporting ${flag}`, () => {
+      const polls = mode === 'automatic'
+        ? [{ ...processing, [flag]: true }, success]
+        : [processing, { ...success, [flag]: true }];
+      const result = run([published, upload, ...polls, submitted], { mode });
+      assert.deepEqual(result.calls.map((call: any) => call.method),
+        mode === 'automatic' ? ['GET', 'POST', 'GET'] : ['GET', 'POST', 'GET', 'GET']);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr.trim(), 'The item is taken down or has a policy warning. Use upload-only for a remediation package.');
+      assert.equal(result.output.upload_state, 'not-confirmed');
+    });
+  }
+
+  test(`upload-only allows ${flag} during polling`, () => {
+    const result = run([published, upload, { ...success, [flag]: true }], { mode: 'upload-only' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output.upload_state, 'SUCCEEDED');
+    assert.equal(result.output.publish_state, 'not-submitted');
+    assert.deepEqual(result.calls.map((call: any) => call.method), ['GET', 'POST', 'GET']);
+  });
+}
+
 test('failed, mismatched, and unknown uploads never submit', () => {
   for (const upload of [{ ...uploaded, uploadState: 'FAILED' }, { ...uploaded, crxVersion: '0.4.0' }, { ...identity, uploadState: 'SUCCEEDED' }, { ...uploaded, uploadState: 'UNKNOWN' }]) {
     const result = run([published, upload]);

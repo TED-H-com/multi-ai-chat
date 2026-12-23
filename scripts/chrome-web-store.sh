@@ -57,14 +57,18 @@ status_response="$(request --max-time 60 \
 validate_item "$status_response"
 printf '%s\n' "$status_response" | jq 'del(.publicKey)'
 
-if ! jq -e '
-  [.publishedItemRevisionStatus, .submittedItemRevisionStatus] |
-  all(.[]; . == null or
-    (.state as $state | ["PENDING_REVIEW", "STAGED", "PUBLISHED", "PUBLISHED_TO_TESTERS", "REJECTED", "CANCELLED"] | index($state) != null))
-' >/dev/null <<<"$status_response"; then
-  echo 'Chrome Web Store returned an unknown revision state.' >&2
-  exit 1
-fi
+validate_revision_states() {
+  if ! jq -e '
+    [.publishedItemRevisionStatus, .submittedItemRevisionStatus] |
+    all(.[]; . == null or
+      (.state as $state | ["PENDING_REVIEW", "STAGED", "PUBLISHED", "PUBLISHED_TO_TESTERS", "REJECTED", "CANCELLED"] | index($state) != null))
+  ' >/dev/null <<<"$1"; then
+    echo 'Chrome Web Store returned an unknown revision state.' >&2
+    exit 1
+  fi
+}
+
+validate_revision_states "$status_response"
 current_state="$(jq -r \
   '.submittedItemRevisionStatus.state // .publishedItemRevisionStatus.state // "not-submitted"' \
   <<<"$status_response")"
@@ -76,18 +80,23 @@ if [[ "$PUBLISH_MODE" == "status-only" ]]; then
   exit 0
 fi
 
-taken_down="$(jq -r '.takenDown // false' <<<"$status_response")"
-warned="$(jq -r '.warned // false' <<<"$status_response")"
-if [[ "$PUBLISH_MODE" != "upload-only" && ( "$taken_down" == "true" || "$warned" == "true" ) ]]; then
-  echo 'The item is taken down or has a policy warning. Use upload-only for a remediation package.' >&2
-  exit 1
-fi
+check_eligibility() {
+  local taken_down warned submitted_state
+  taken_down="$(jq -r '.takenDown // false' <<<"$1")"
+  warned="$(jq -r '.warned // false' <<<"$1")"
+  if [[ "$PUBLISH_MODE" != "upload-only" && ( "$taken_down" == "true" || "$warned" == "true" ) ]]; then
+    echo 'The item is taken down or has a policy warning. Use upload-only for a remediation package.' >&2
+    exit 1
+  fi
 
-submitted_state="$(jq -r '.submittedItemRevisionStatus.state // empty' <<<"$status_response")"
-if [[ "$submitted_state" == "PENDING_REVIEW" || "$submitted_state" == "STAGED" ]]; then
-  echo "An existing submission is $submitted_state; refusing to replace it." >&2
-  exit 1
-fi
+  submitted_state="$(jq -r '.submittedItemRevisionStatus.state // empty' <<<"$1")"
+  if [[ "$submitted_state" == "PENDING_REVIEW" || "$submitted_state" == "STAGED" ]]; then
+    echo "An existing submission is $submitted_state; refusing to replace it." >&2
+    exit 1
+  fi
+}
+
+check_eligibility "$status_response"
 
 if [[ "$(jq -r '.lastAsyncUploadState // empty' <<<"$status_response")" == 'IN_PROGRESS' ]]; then
   echo 'An existing upload is still processing; refusing to replace it.' >&2
@@ -160,11 +169,10 @@ for attempt in {1..30}; do
         --header "$auth_header" \
         "$api/v2/$item:fetchStatus")"
       validate_item "$status_response"
-      submitted_state="$(jq -r '.submittedItemRevisionStatus.state // empty' <<<"$status_response")"
-      if [[ "$submitted_state" == "PENDING_REVIEW" || "$submitted_state" == "STAGED" ]]; then
-        echo "An existing submission is $submitted_state; refusing to replace it." >&2
-        exit 1
+      if [[ "$PUBLISH_MODE" != "upload-only" ]]; then
+        validate_revision_states "$status_response"
       fi
+      check_eligibility "$status_response"
       upload_state="$(jq -r '.lastAsyncUploadState // empty' <<<"$status_response")"
       echo "Upload status ($attempt/30): ${upload_state:-not-reported}"
       ;;
