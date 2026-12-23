@@ -13,9 +13,17 @@ function inputHarness() {
   const events: any[] = [];
   const selected: unknown[] = [];
   let selectionObserved = false;
+  let activeElement: Editor | null = null;
+  let selectionTarget: Editor | null = null;
   class Editor {
     textContent = 'existing draft';
-    focus() {}
+    isConnected = true;
+    isContentEditable = true;
+    disabled = false;
+    closest() { return null; }
+    getClientRects() { return [{}]; }
+    contains(node: unknown) { return node === this; }
+    focus() { activeElement = this; }
     onEvent: (event: any) => void = () => {};
     dispatchEvent(event: any) { events.push(event); this.onEvent(event); return !event.defaultPrevented; }
     replaceChildren() { throw new Error('must not mutate editor-owned DOM'); }
@@ -43,15 +51,28 @@ function inputHarness() {
     clipboardData: Transfer;
     constructor(type: string, options: any) { super(type, options); this.clipboardData = options.clipboardData; }
   }
+  const selection = {
+    removeAllRanges() { selectionTarget = null; },
+    addRange(range: { commonAncestorContainer: Editor }) {
+      selectionTarget = range.commonAncestorContainer;
+      setTimeout(() => { selectionObserved = true; }, 0);
+    },
+    get rangeCount() { return selectionTarget ? 1 : 0; },
+    getRangeAt() { return { commonAncestorContainer: selectionTarget }; },
+  };
   const context = vm.createContext({
     HTMLInputElement: Input, HTMLTextAreaElement: Textarea,
     DataTransfer: Transfer, InputEvent, ClipboardEvent, setTimeout,
-    window: { getSelection: () => ({
-      removeAllRanges() {},
-      addRange() { setTimeout(() => { selectionObserved = true; }, 0); },
-    }) },
+    window: {
+      getSelection: () => selection,
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    },
     document: {
-      createRange: () => ({ selectNodeContents: (editor: unknown) => selected.push(editor) }),
+      get activeElement() { return activeElement; },
+      createRange: () => ({
+        commonAncestorContainer: null as Editor | null,
+        selectNodeContents(editor: Editor) { this.commonAncestorContainer = editor; selected.push(editor); },
+      }),
       execCommand() { throw new Error('must not replay an edit with execCommand'); },
     },
   });
@@ -71,8 +92,51 @@ function inputHarness() {
   return {
     injectMetaInput, readMetaComposerText, metaComposerMatches,
     Editor, Input, Textarea, events, selected, selectionObserved: () => selectionObserved,
+    setSelectionTarget(target: Editor | null) { selectionTarget = target; },
   };
 }
+
+test('Meta cancellation during selection settlement prevents the pending paste', async () => {
+  const app = inputHarness();
+  const editor = new app.Editor();
+  editor.textContent = '';
+  let active = true;
+  const pending = app.injectMetaInput(editor, 'prompt', () => active);
+  assert.deepEqual(app.selected, [editor]);
+  active = false;
+  const error = await pending.catch((reason: Error) => reason);
+  assert.deepEqual(app.events, []);
+  assert.match(error.message, /cancelled/);
+});
+
+test('Meta preserves a draft restored while the Lexical selection settles', async () => {
+  const app = inputHarness();
+  const editor = new app.Editor();
+  editor.textContent = '';
+  editor.onEvent = event => { editor.textContent = event.clipboardData.getData('text/plain'); };
+  const pending = app.injectMetaInput(editor, 'prompt', () => true);
+  editor.textContent = 'private draft';
+  const error = await pending.catch((reason: Error) => reason);
+  assert.equal(editor.textContent, 'private draft');
+  assert.deepEqual(app.events, []);
+  assert.match(error.message, /draft/);
+});
+
+test('Meta skips paste if the focused editor or selection changes during settlement', async () => {
+  for (const change of ['disconnect', 'disabled', 'focus', 'selection', 'cleared']) {
+    const app = inputHarness();
+    const editor = new app.Editor();
+    editor.textContent = '';
+    const pending = app.injectMetaInput(editor, 'prompt', () => true);
+    if (change === 'disconnect') editor.isConnected = false;
+    if (change === 'disabled') editor.disabled = true;
+    if (change === 'focus') new app.Editor().focus();
+    if (change === 'selection') app.setSelectionTarget(new app.Editor());
+    if (change === 'cleared') app.setSelectionTarget(null);
+    await assert.rejects(pending, /editor|selection/, change);
+    assert.deepEqual(app.events, [], change);
+  }
+});
 
 test('Meta replaces a rich-editor draft through one plain-text paste and awaits its commit', async () => {
   const app = inputHarness();

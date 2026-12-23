@@ -1,11 +1,18 @@
 import { focusWithoutScroll } from './focusWithoutScroll';
+import { isUsableMetaControl, isVisibleMetaElement } from './metaDom';
 
 const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
 const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
 
-export async function injectMetaInput(input: Element, text: string): Promise<void> {
+export async function injectMetaInput(
+  input: Element,
+  text: string,
+  isActive: () => boolean = () => true,
+): Promise<void> {
+  if (!isActive()) throw new Error('request cancelled before input injection');
   const editor = input as HTMLElement;
+  const draft = readMetaComposerText(input);
   focusWithoutScroll(editor);
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     const prototype = input instanceof HTMLTextAreaElement
@@ -26,6 +33,16 @@ export async function injectMetaInput(input: Element, text: string): Promise<voi
 
     // Let Lexical observe the selection before replacing any existing draft.
     await nextTask();
+    if (!isActive()) throw new Error('request cancelled during input injection');
+    if (!editor.isConnected || !editor.isContentEditable || document.activeElement !== editor
+      || !isUsableMetaControl(editor) || !isVisibleMetaElement(editor)) {
+      throw new Error('editor unavailable during input injection');
+    }
+    const current = window.getSelection();
+    if (current?.rangeCount !== 1 || !editor.contains(current.getRangeAt(0).commonAncestorContainer)) {
+      throw new Error('editor selection moved before insertion');
+    }
+    if (readMetaComposerText(input) !== draft) throw new Error('live editor contains a different draft');
     const clipboard = new DataTransfer();
     clipboard.setData('text/plain', text);
     editor.dispatchEvent(new ClipboardEvent('paste', {
