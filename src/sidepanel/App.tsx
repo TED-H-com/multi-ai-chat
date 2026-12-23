@@ -748,8 +748,20 @@ export default function App() {
         : { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: activeProviders(standbyProviderRef.current) } });
       if (revision !== conversationRevisionRef.current) return;
       if (response?.ok === true) {
-        void persistNow(persistInputsRef.current.conversations, id, null);
+        const cleared = await persistNow(persistInputsRef.current.conversations, id, null);
+        if (revision !== conversationRevisionRef.current || activeConversationIdRef.current !== id) return;
+        if (!cleared) {
+          setSessionState('failed');
+          return;
+        }
         setSessionState('idle');
+        // Retry keeps the same conversation, so the hydration effect won't reconnect it.
+        chrome.runtime.sendMessage({ action: 'GET_CONNECTIONS', payload: { clientId: clientIdRef.current, sessionId: id } }, (response) => {
+          if (!chrome.runtime.lastError && revision === conversationRevisionRef.current
+            && response && PROVIDERS.every(provider => response[provider]?.provider === provider)) {
+            applyConnections(response);
+          }
+        });
       } else {
         setSessionState('failed');
       }

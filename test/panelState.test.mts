@@ -500,3 +500,86 @@ test('a provider that moved to another tab is caught up on the next turn, once',
   tabs(52);
   assert.equal(sendIncludesEarlierAnswers('sixth'), true);
 });
+
+// Observe the panel's Chrome double without changing the other mountPanel tests.
+function mountSwitchPanel(context: import('node:test').TestContext) {
+  const run = context.mock.method(vm, 'runInNewContext');
+  const panel = mountPanel({ ...chat('local'), providerUrls: { chatgpt: 'https://chatgpt.com/c/local' } });
+  const { runtime, storage } = run.mock.calls[0].arguments[1]!.chrome;
+  run.mock.restore();
+  const send = context.mock.method(runtime, 'sendMessage');
+  const reconnects = () => send.mock.calls.filter(call => call.arguments[0].action === 'GET_CONNECTIONS');
+  return { panel, send, reconnects, local: storage.local };
+}
+
+test('Retry reconnects the same panel once, only after the cleared switch marker is saved', async context => {
+  const { panel, send, reconnects, local } = mountSwitchPanel(context);
+  const original = panel.client();
+  send.mock.mockImplementationOnce(async () => ({ ok: false }));
+  panel.ui[t('connection.restore')].onClick();
+  await setImmediate();
+  panel.render();
+  assert.equal(panel.stored.pendingConversationSwitch, original.sessionId);
+  assert.equal(reconnects().length, 0);
+  assert.equal(panel.ui.InputBar.disabled, true);
+
+  const write = Promise.withResolvers<void>();
+  context.after(write.resolve);
+  const save = local.set;
+  local.set = async (snapshot: typeof panel.stored) => {
+    if (snapshot.pendingConversationSwitch === null) await write.promise;
+    await save(snapshot);
+  };
+  panel.ui[t('recovery.retry')].onClick();
+  await setImmediate();
+  assert.equal(panel.stored.pendingConversationSwitch, original.sessionId);
+  assert.equal(reconnects().length, 0);
+  write.resolve();
+  await setImmediate();
+  panel.render();
+  assert.equal(panel.stored.pendingConversationSwitch, null);
+  assert.equal(reconnects().length, 1);
+  assert.deepEqual(panel.client(), original);
+  assert.equal(panel.ui.InputBar.disabled, false);
+  const receiveConnections = reconnects()[0].arguments[1];
+  receiveConnections(Object.fromEntries(ALL_PROVIDERS.map(provider => [provider, { provider, status: 'checking' }])));
+  panel.render();
+  assert.equal(panel.ui.InputBar.disabled, true);
+});
+
+test('a failed marker clear keeps Retry available without asking the worker to resume', async context => {
+  const { panel, reconnects, local } = mountSwitchPanel(context);
+  const save = local.set;
+  local.set = async (snapshot: typeof panel.stored) => {
+    if (snapshot.pendingConversationSwitch === null) throw new Error('quota exceeded');
+    await save(snapshot);
+  };
+  panel.ui[t('connection.restore')].onClick();
+  await setImmediate();
+  panel.render();
+  assert.equal(panel.stored.pendingConversationSwitch, 'local');
+  assert.equal(reconnects().length, 0);
+  assert.equal(panel.ui.InputBar.disabled, true);
+  assert.ok(panel.ui[t('recovery.retry')]);
+});
+
+test('a late marker write cannot reconnect a conversation the panel has left', async context => {
+  const { panel, reconnects, local } = mountSwitchPanel(context);
+  const write = Promise.withResolvers<void>();
+  context.after(write.resolve);
+  const save = local.set;
+  local.set = async (snapshot: typeof panel.stored) => {
+    await save(snapshot);
+    if (snapshot.pendingConversationSwitch === null) await write.promise;
+  };
+  panel.ui[t('connection.restore')].onClick();
+  await setImmediate();
+  assert.equal(panel.stored.pendingConversationSwitch, null);
+  panel.ui[t('app.new')].onClick();
+  panel.render();
+  const next = panel.client().sessionId;
+  assert.notEqual(next, 'local');
+  write.resolve();
+  await setImmediate();
+  assert.deepEqual(reconnects().map(call => call.arguments[0].payload.sessionId), [next]);
+});
