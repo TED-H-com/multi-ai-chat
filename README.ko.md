@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · **한국어**
 
-[Chrome 웹 스토어에서 설치](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [공식 웹사이트](https://ted-h-com.github.io/multi-ai-chat/?lang=ko) · [v0.5.1 릴리스](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1) · [데스크톱 버전](https://ted-h-com.github.io/multi-ai-chat-desktop/)
+[Chrome 웹 스토어에서 설치](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [공식 웹사이트](https://ted-h-com.github.io/multi-ai-chat/?lang=ko) · [v0.5.2 릴리스](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.2) · [데스크톱 버전](https://ted-h-com.github.io/multi-ai-chat-desktop/)
 
 한 번 질문하고 네 개의 AI를 함께 활용하세요. Multi-AI Chat은 로그인된 **ChatGPT, Claude, Gemini, Grok** 탭을 조율하는 가벼운 Chrome Side Panel입니다. 이미 이용 권한이 있는 provider 페이지를 그대로 사용하므로 모델 API 키나 별도의 채팅 backend가 필요하지 않습니다.
 
-**최신 릴리스: v0.5.1** · Chrome 114+ · Manifest V3 · 5개 인터페이스 언어 · MIT
+**최신 릴리스: v0.5.2** · Chrome 114+ · Manifest V3 · 5개 인터페이스 언어 · MIT
 
-**v0.5.1에는 기본적으로 꺼져 있는 실험적 Meta AI 대기 옵션이 있습니다.** 기본적으로 기존 네 제공자가 활성화됩니다. **설정 → 대기 AI**에서 기존 제공자 하나를 선택하면 Meta AI가 대신 활성화되며, 항상 네 제공자만 활성화됩니다. Meta를 활성화하면 meta.ai 접근을 요청하고, 거부하면 Meta는 대기 상태로 유지됩니다. 전송 대상과 역할이 조정되고 재시작 후에도 선택이 유지됩니다. 기존 탭과 로그인은 삭제하지 않습니다. 게스트 이용은 Meta 사이트와 지역에 따라 달라지며 비활성 입력란은 준비 완료로 표시하지 않습니다.
+**v0.5.2에는 기본적으로 꺼져 있는 실험적 Meta AI 대기 옵션이 있습니다.** 기본적으로 기존 네 제공자가 활성화됩니다. **설정 → 대기 AI**에서 기존 제공자 하나를 선택하면 Meta AI가 대신 활성화되며, 항상 네 제공자만 활성화됩니다. Meta를 활성화하면 meta.ai 접근을 요청하고, 거부하면 Meta는 대기 상태로 유지됩니다. 전송 대상과 역할이 조정되고 재시작 후에도 선택이 유지됩니다. 기존 탭과 로그인은 삭제하지 않습니다. 게스트 이용은 Meta 사이트와 지역에 따라 달라지며 비활성 입력란은 준비 완료로 표시하지 않습니다.
 
 > Multi-AI Chat은 제3자 웹 UI를 자동으로 조작합니다. Provider의 화면 변경으로 페이지 selector가 일시적으로 작동하지 않을 수 있으며 자동화 사용에는 각 서비스 약관이 적용될 수 있습니다. 사용 권한이 있는 계정과 콘텐츠만 이용하세요.
 
 ![Chrome에서 여러 provider workflow를 실행하는 Multi-AI Chat](./store/screenshot-1280x800.png)
 
-## v0.5.1 사용 방법
+## v0.5.2 사용 방법
 
 ### 초안을 유지한 채 다시 연결하기
 
@@ -55,6 +55,10 @@ Node.js 24.22.1에서 로컬 처리 시간을 비교했습니다. 준비 실행 
 백그라운드에서 탭 출처를 확인하고 연결 변경을 순서대로 처리합니다. 이전 ChatGPT 링크는 기존 모델 매개변수를 제거하고 chatgpt.com에서 엽니다. Claude는 /new, Gemini는 /app에서 시작합니다. React는 별도로 캐시하며 기록 크기는 저장할 때 계산합니다.
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## v0.5.2 변경 사항
+
+- **모든 언어의 ChatGPT.** ChatGPT 인터페이스 언어와 관계없이 사용할 수 있습니다. 로그인한 계정을 인식하고, 어떤 언어에서도 ChatGPT의 보내기 버튼과 중지 버튼을 찾습니다. 이전에는 인터페이스가 영어가 아니면 ChatGPT가 '확인 중'에 머물러 프롬프트를 받을 수 없었습니다([#124](https://github.com/TED-H-com/multi-ai-chat/issues/124)). [릴리스 노트](./store/RELEASE-v0.5.2.md)
 
 ## v0.5.1 변경 사항
 
@@ -121,17 +125,17 @@ Chrome 웹 스토어는 GitHub와 별도로 업데이트됩니다. 스토어 게
 
 GitHub Release ZIP은 수동 설치용 대안이며 unpacked extension으로 바로 불러올 수 있어 소스 build가 필요하지 않습니다.
 
-> 수동 설치용 v0.5.1은 [GitHub 릴리스 페이지](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.1)에서 다운로드하세요.
+> 수동 설치용 v0.5.2은 [GitHub 릴리스 페이지](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.2)에서 다운로드하세요.
 
-1. [`multi-ai-chat-store-v0.5.1.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip)과 [checksum 파일](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.1/multi-ai-chat-store-v0.5.1.zip.sha256)을 다운로드합니다.
-2. 압축 파일을 검증합니다. 올바른 SHA-256은 `58d524f472e2e58d9fbfc65a5b98fb1bd16b2da8a9c9461f54db3948da018ce7`입니다.
+1. [`multi-ai-chat-store-v0.5.2.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.2/multi-ai-chat-store-v0.5.2.zip)과 [checksum 파일](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.2/multi-ai-chat-store-v0.5.2.zip.sha256)을 다운로드합니다.
+2. 압축 파일을 검증합니다. 올바른 SHA-256은 `a9e0dc8b163a812939fb0443dc433f10eea9573292e38c964c5cb48ae64de6e2`입니다.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.1.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.2.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.1.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.2.zip
    ```
 
 3. ZIP을 계속 사용할 폴더에 풉니다. 그 폴더의 루트에 `manifest.json`이 있습니다.

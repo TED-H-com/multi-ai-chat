@@ -23,7 +23,7 @@ sends a note to `https://api.hackmd.io/v1/notes` only on explicit publication.
 
 ## Dependency and PR integration
 
-Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.1 source
+Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.2 source
 build uses TypeScript 7.1.2 and ts-loader 10. The `typescript-legacy` alias
 provides TypeScript 6.0.3 for test fixtures that call `transpileModule`.
 

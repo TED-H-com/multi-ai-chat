@@ -20,6 +20,7 @@ interface AdapterConfig {
   inputFilter?: (element: Element) => boolean;
   sendButtonFilter?: (element: Element, input: Element) => boolean;
   stopButtonSelectors?: string[];
+  stopButtonFilter?: (element: Element) => boolean;
 }
 
 function captureAdapter(provider: string): AdapterConfig {
@@ -123,5 +124,24 @@ test('ChatGPT and Meta preserve existing drafts and never retry an ambiguous cli
     const config = captureAdapter(provider);
     assert.equal(config.preserveExistingDraft, true);
     assert.equal(config.sendConfirmation, 'single-activation');
+  }
+});
+
+test('ChatGPT stops a reply with the composer Stop, never with the send button of a dictation or recording bar', () => {
+  const config = captureAdapter('chatgpt');
+  // The composer's primary action while a reply streams, as ChatGPT web build 47fe67c7
+  // renders it: in the composer form, or as the send button of one of its recording bars,
+  // which takes the same label.
+  const stop = (label: string, bar?: string) => ({
+    id: '',
+    getAttribute: (name: string) => ({ 'data-composer-primary-action': '', type: 'button', 'aria-label': label } as Record<string, string>)[name] ?? null,
+    closest: (selector: string) => selector.includes('form[data-chatgpt-composer]')
+      || (bar !== undefined && selector.split(',').some(part => part.trim() === bar)) ? {} : null,
+  }) as unknown as Element;
+  for (const label of ['停止', 'Stop']) {
+    assert.equal(config.stopButtonFilter?.(stop(label)), true, label);
+    for (const bar of ['[data-dictation-recording-controls]', '[data-testid="audio-attachment-recording"]']) {
+      assert.equal(config.stopButtonFilter?.(stop(label, bar)), false, `${bar} ${label}`);
+    }
   }
 });
