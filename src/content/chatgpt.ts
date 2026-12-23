@@ -1,15 +1,20 @@
 import { composerMatchesPrompt, readComposerText } from './composerText';
 import { createContentScript } from './base';
 import {
-  CHATGPT_ACCOUNT_SELECTORS,
+  CHATGPT_ACCOUNT_SELECTOR,
   CHATGPT_INPUT_SELECTORS,
   CHATGPT_LOGGED_OUT_SELECTORS,
+  CHATGPT_PRIMARY_ACTION_SELECTOR,
+  CHATGPT_SEND_SELECTORS,
   CHATGPT_STOP_SELECTORS,
   CHATGPT_USER_MESSAGE_SELECTORS,
   CHATGPT_RESPONSE_SELECTORS,
+  isChatGptAccountControl,
   isChatGptSendControl,
   isChatGptAssistantResponseTurn,
   chatGptResponseContentRoot,
+  isChatGptFollowUpControl,
+  isChatGptStopClickTarget,
   isChatGptStopControl,
   isIncompleteChatGptAssistantTurn,
   isUsableChatGptComposerInput,
@@ -29,12 +34,28 @@ function hasVisibleElement(
   }));
 }
 
+function hasChatGptLoggedOutEvidence(): boolean {
+  return hasVisibleElement(CHATGPT_LOGGED_OUT_SELECTORS);
+}
+
+// Status checks run on every DOM change, and finding the account control means
+// reading every labeled button. The control stays mounted while the conversation
+// changes, so check the one found last before scanning again.
+let lastAccountControl: Element | null = null;
+
+function hasChatGptAccountControl(): boolean {
+  if (lastAccountControl?.isConnected && isChatGptAccountControl(lastAccountControl)) return true;
+  lastAccountControl = Array.from(document.querySelectorAll(CHATGPT_ACCOUNT_SELECTOR))
+    .find(isChatGptAccountControl) ?? null;
+  return lastAccountControl !== null;
+}
+
 function chatGptLoginStatus(): boolean | null {
   // Guests also have a composer. Require account UI as well as an editable input,
   // and reserve Sign in for explicit login/signup evidence.
-  if (hasVisibleElement(CHATGPT_LOGGED_OUT_SELECTORS)) return false;
+  if (hasChatGptLoggedOutEvidence()) return false;
   // The account menu can remain mounted inside a collapsed sidebar.
-  if (CHATGPT_ACCOUNT_SELECTORS.some(selector => document.querySelectorAll(selector).length > 0)
+  if (hasChatGptAccountControl()
     && hasVisibleElement(CHATGPT_INPUT_SELECTORS, isUsableChatGptComposerInput)) return true;
   // Hydration, SPA remounts and unrecognized markup are unknown, not a logout.
   return null;
@@ -53,13 +74,7 @@ createContentScript({
   readInputText: readComposerText,
   inputMatchesPrompt: composerMatchesPrompt,
 
-  sendButtonSelectors: [
-    '[data-testid="send-button"]',
-    '#composer-submit-button',
-    'button[data-testid*="composer-send"]',
-    'button[aria-label="Send prompt"]',
-    'button[aria-label="Send"]',
-  ],
+  sendButtonSelectors: CHATGPT_SEND_SELECTORS,
   sendButtonFilter: isChatGptSendControl,
   userMessageSelectors: CHATGPT_USER_MESSAGE_SELECTORS,
   userMessageTracking: 'semantic-count',
@@ -77,16 +92,23 @@ createContentScript({
   responseTracking: 'semantic-latest',
 
   stopButtonSelectors: CHATGPT_STOP_SELECTORS,
-  stopButtonFilter: isChatGptStopControl,
+  // Never the send button of a dictation or recording bar, which reads Stop during a reply.
+  stopButtonFilter: isChatGptStopClickTarget,
 
   loginDetector: chatGptLoginStatus,
-  loggedOutDetector: () => chatGptLoginStatus() === false,
+  // The same answer as chatGptLoginStatus() === false, without the account and
+  // composer checks that it would repeat on each status report.
+  loggedOutDetector: hasChatGptLoggedOutEvidence,
 
   // Detect if ChatGPT is still generating/thinking/searching
   // Key insight: when ChatGPT is still working, a "stop" button is visible
   isThinking: () => {
     // Check for stop/cancel button — if it exists, ChatGPT is still working
     if (hasVisibleElement(CHATGPT_STOP_SELECTORS, isChatGptStopControl)) return true;
+    // Where text typed during a reply can be queued, the same button is Queue or Steer
+    // once the composer holds text. Where it can only steer the reply, the button keeps
+    // its Send label instead, and no control shows that the reply is still in progress.
+    if (hasVisibleElement([CHATGPT_PRIMARY_ACTION_SELECTOR], isChatGptFollowUpControl)) return true;
     // The stop button is only mounted while tokens are actively arriving: it is removed before
     // the last render commits, and it can vanish entirely between the phases of a multi-step
     // answer (search, reasoning). On its own it lets a pause longer than doneDelay read as
