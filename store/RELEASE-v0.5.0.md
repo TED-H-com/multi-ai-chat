@@ -90,7 +90,7 @@ conversation switch and recover from a local save failure.
 ## Validation
 
 - `npm run verify` covers type checking, type-aware Oxlint, the production
-  build, **953 tests** and version consistency across the package,
+  build, **955 tests** and version consistency across the package,
   lockfile and manifests.
 - `npm run test:browser` checks the retained draft, the exact question and
   streamed answer for each of the four default providers on both turns, and
@@ -98,7 +98,7 @@ conversation switch and recover from a local save failure.
 - `npm run benchmark` checks local performance. See the
   [measurement notes](../UPSTREAMS.md#measurement-notes) for the comparison.
 - `python3 scripts/package-extension.py` produces the ZIP and checksum.
-  The release archive contains **15 files** (199675 bytes)
+  The release archive contains **15 files** (199700 bytes)
   with `manifest.json` at the root.
 
 ## Downloads
@@ -107,7 +107,7 @@ conversation switch and recover from a local save failure.
 - [Extension ZIP](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip)
 - [SHA-256 file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)
 
-SHA-256: `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012`
+SHA-256: `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`
 
 For a first install, verify the ZIP, extract it to a permanent folder and use
 **chrome://extensions → Developer mode → Load unpacked**. For an update,

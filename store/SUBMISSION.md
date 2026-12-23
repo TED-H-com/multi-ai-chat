@@ -145,7 +145,7 @@ Compress-Archive -Path dist\* -DestinationPath store\multi-ai-chat-store-v0.5.0.
 (cd dist && zip -r ../store/multi-ai-chat-store-v0.5.0.zip .)
 ```
 
-This filename is the v0.5.0 release asset. Its published SHA-256 is `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012`, which identifies the **GitHub Release** ZIP that users download and verify.
+This filename is the v0.5.0 release asset. Its published SHA-256 is `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`, which identifies the **GitHub Release** ZIP that users download and verify.
 
 The Chrome Web Store workflow and GitHub release use the same deterministic packaging script, which sorts file names and normalizes ZIP timestamps and permissions:
 

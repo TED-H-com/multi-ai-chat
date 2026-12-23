@@ -118,7 +118,7 @@ The GitHub Release ZIP is a manual backup that can be loaded as an unpacked exte
 > Use the [GitHub v0.5.0 release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) for manual installation.
 
 1. Download [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) and its [checksum file](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256).
-2. Verify the archive. The expected SHA-256 is `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012`.
+2. Verify the archive. The expected SHA-256 is `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`.
 
    ```powershell
    (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()

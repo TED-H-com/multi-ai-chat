@@ -118,7 +118,7 @@ Die ZIP-Datei aus GitHub Releases dient als manuelle Alternative und kann direkt
 > Lade v0.5.0 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0) herunter.
 
 1. Lade [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256) herunter.
-2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012`.
+2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd`.
 
    ```powershell
    (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()

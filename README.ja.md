@@ -118,7 +118,7 @@ GitHub Release の ZIP は手動インストール用のバックアップです
 > 手動でインストールする場合は [GitHub のリリースページ](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.0)から v0.5.0 をダウンロードしてください。
 
 1. [`multi-ai-chat-store-v0.5.0.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip) と [checksum ファイル](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.0/multi-ai-chat-store-v0.5.0.zip.sha256)をダウンロードします。
-2. アーカイブを検証します。正しい SHA-256 は `24f43fcd60b7cc489500ac0980d0c5c9aa3730fcaddb3f5fd1f577cf1d670012` です。
+2. アーカイブを検証します。正しい SHA-256 は `6f2f047e8f4b5844b8371a6e1ad34f62b6f41778cf959afa574d883bfbc0f0dd` です。
 
    ```powershell
    (Get-FileHash .\multi-ai-chat-store-v0.5.0.zip -Algorithm SHA256).Hash.ToLower()
