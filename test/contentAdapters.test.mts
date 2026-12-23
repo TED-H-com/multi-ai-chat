@@ -795,3 +795,29 @@ test('Grok sends its own prompt restored on focus in a rich editor without typin
   assert.deepEqual(editor.edits, []);
   assert.equal(send.clicks, 1);
 });
+
+function richComposer(app: Page, provider: 'grok' | 'chatgpt', restored: string) {
+  if (provider === 'grok') return grokRichComposer(app, restored);
+  app.body.add('button', { 'aria-label': 'Open profile menu' });
+  const editor = app.body.add('div', { id: 'prompt-textarea', contenteditable: 'true' });
+  const send = app.body.add('button', { 'data-testid': 'send-button' });
+  app.change();
+  const focus = editor.focus.bind(editor);
+  editor.focus = () => { focus(); if (!editor.textContent) editor.textContent = restored; };
+  return { editor, send };
+}
+
+for (const provider of ['grok', 'chatgpt'] as const) {
+  for (const [name, restored] of [['first-line indentation', '    return 1'], ['trailing spaces', 'return 1  ']] as const) {
+    test(`${provider} refuses a rich editor draft restored on focus that differs from the prompt only in ${name}`, async t => {
+      const app = page(t, provider);
+      const { editor, send } = richComposer(app, provider, restored);
+      await app.send('return 1');
+      await app.advance(2000);
+      assert.equal(editor.textContent, restored);
+      assert.deepEqual(editor.edits, []);
+      assert.equal(send.clicks, 0);
+      assert.match(app.done()[0], /error.existing_draft/);
+    });
+  }
+}

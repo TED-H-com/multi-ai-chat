@@ -15,7 +15,7 @@ import { isActiveContentRequest, shouldStopContentRequest } from '../shared/requ
 import { decideLoginStatus, type LoginStatusState } from './loginStatusStability';
 import { focusWithoutScroll } from './focusWithoutScroll';
 import { firstAcceptedCandidate } from './elementSelection';
-import { hasDraftText } from './composerText';
+import { draftMatchesPrompt, hasDraftText } from './composerText';
 import {
   clearedComposerConfirmsSend,
   contentMatchesPrompt,
@@ -1203,8 +1203,11 @@ function composerTextMatches(input: Element, expected: string): boolean {
 function defaultInjectInput(input: Element, text: string): void {
   const element = input as HTMLElement;
   focusWithoutScroll(element);
-  // Let the shared prompt verification check any draft restored on focus.
-  if (hasDraftText(getExactInputText(input))) return;
+  // Keep a draft restored on focus unless it already is the prompt.
+  if (hasDraftText(getExactInputText(input))) {
+    if (draftMatchesPrompt(input, text)) return;
+    throw new Error('live editor contains different text');
+  }
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     const prototype = input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, text);

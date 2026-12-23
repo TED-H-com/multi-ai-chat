@@ -18,7 +18,7 @@ import {
   grokSessionReady,
 } from './grokDom';
 import { readGrokUserMessageText } from './grokUserMessage';
-import { composerMatchesPrompt, hasDraftText } from './composerText';
+import { draftMatchesPrompt, hasDraftText } from './composerText';
 
 function isVisible(element: Element): boolean {
   if (!(element instanceof HTMLElement)) return true;
@@ -123,12 +123,8 @@ createContentScript({
     const editor = el as HTMLElement;
     focusWithoutScroll(editor);
     if (hasDraftText(readGrokComposerText(el))) {
-      // Keep a draft restored on focus unless it already is the prompt. Rich
-      // paragraphs may differ in line breaks, never in spacing or indentation.
-      const isPrompt = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement
-        ? grokComposerMatches(el, text)
-        : composerMatchesPrompt(el, text);
-      if (isPrompt) return;
+      // Keep a draft restored on focus unless it already is the prompt.
+      if (draftMatchesPrompt(el, text)) return;
       throw new Error('live editor contains different text');
     }
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {

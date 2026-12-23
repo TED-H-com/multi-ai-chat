@@ -14,12 +14,25 @@ export function hasDraftText(value: string): boolean {
 }
 
 export function composerMatchesPrompt(input: Element, expected: string): boolean {
-  return normalizeComposerText(readComposerText(input)) === normalizeComposerText(expected);
+  return collapseLineBreaks(readComposerText(input)).trim() === collapseLineBreaks(expected).trim();
+}
+
+/**
+ * Whether a draft the page restored when its editor gained focus is the
+ * prompt. Rich paragraphs may differ in line breaks, never in spacing or
+ * indentation, including at either end. A textarea must match exactly.
+ */
+export function draftMatchesPrompt(input: Element, expected: string): boolean {
+  const actual = readComposerText(input).replace(/\r\n?/g, '\n');
+  const prompt = expected.replace(/\r\n?/g, '\n');
+  if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') return actual === prompt;
+  const outerBreaks = /^\n+|\n+$/g;
+  return collapseLineBreaks(actual).replace(outerBreaks, '') === collapseLineBreaks(prompt).replace(outerBreaks, '');
 }
 
 // Rich editors add layout breaks between paragraphs. Collapse only formatting
 // line breaks: preserve horizontal whitespace, word boundaries and quoted source.
-function normalizeComposerText(value: string): string {
+function collapseLineBreaks(value: string): string {
   const normalized = value.replace(/\r\n?/g, '\n');
   const literals = /"(?:\\.|[^"\\])*"|(?<![\p{L}\p{N}_])'(?:\\.|[^'\\])*'(?![\p{L}\p{N}_])/gu;
   let result = '';
@@ -28,5 +41,5 @@ function normalizeComposerText(value: string): string {
     result += normalized.slice(end, match.index).replace(/\n+/g, '\n') + match[0];
     end = match.index + match[0].length;
   }
-  return (result + normalized.slice(end).replace(/\n+/g, '\n')).trim();
+  return result + normalized.slice(end).replace(/\n+/g, '\n');
 }
