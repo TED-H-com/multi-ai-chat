@@ -40,6 +40,9 @@ export interface WorkflowRequestCheckpoint {
 export interface WorkflowFailureCheckpoint {
   turnKey: string;
   provider: AIProvider;
+  requestId?: string;
+  reason?: string;
+  settledBeforeDispatch?: boolean;
   kind: ProviderFailureKind;
   submission: SubmissionEvidence;
   attempt: number;

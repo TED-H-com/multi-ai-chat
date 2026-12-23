@@ -1564,6 +1564,9 @@ async function checkpointFailure(
   const next = checkpointTurnFailed(checkpoint, {
     turnKey,
     provider: error.provider,
+    requestId: error.requestId,
+    reason: error.message,
+    settledBeforeDispatch: error.submission === 'not_submitted',
     kind: classifyProviderFailure(error.message),
     submission: error.submission,
     attempt,
@@ -1739,14 +1742,20 @@ async function reconcileSavedRequest(): Promise<void> {
   const checkpoint = activeCheckpoint;
   const current = checkpoint?.current;
   if (!checkpoint || !current) return;
-  const recorded = isProviderRequestState(current.state)
+  let recorded = isProviderRequestState(current.state)
     ? preserveStrongestSubmissionEvidence(current.submission, submissionEvidenceForState(current.state))
     : current.submission;
   const failure = checkpoint.failures[checkpoint.failures.length - 1];
-  const failureAlreadyRecorded = failure?.turnKey === current.turnKey && failure.provider === current.provider
-    && failure.attempt === current.attempt && failure.kind === 'prompt_insertion';
-  if (current.state === 'existing_draft'
-    || (current.state === 'recoverable_failure' && failureAlreadyRecorded && !checkpoint.recovery.enabled)) {
+  const sameAttempt = failure?.turnKey === current.turnKey && failure.provider === current.provider
+    && failure.attempt === current.attempt;
+  const sameRequest = sameAttempt && failure.requestId === current.requestId;
+  const legacyInsertion = sameAttempt && failure.requestId === undefined && failure.kind === 'prompt_insertion';
+  const failureAlreadyRecorded = sameRequest || legacyInsertion;
+  if (sameRequest) recorded = preserveStrongestSubmissionEvidence(recorded, failure.submission);
+  const settledReason = sameRequest && failure.settledBeforeDispatch === true && recorded === 'not_submitted'
+    && typeof failure.reason === 'string' ? failure.reason : undefined;
+  if ((current.state === 'existing_draft' && !sameRequest)
+    || (current.state === 'recoverable_failure' && legacyInsertion && !checkpoint.recovery.enabled)) {
     // Reloading the editor cannot resolve a pending decision. Older checkpoints
     // only retained the insertion category, so don't invent a more specific cause.
     const reason = current.state === 'existing_draft'
@@ -1760,13 +1769,13 @@ async function reconcileSavedRequest(): Promise<void> {
   }
   const connection = connections[current.provider];
   if (connection.status !== 'connected' || !connection.tabId) {
-    await resolveCheckpointUncertainty(current, recorded);
+    await resolveCheckpointUncertainty(current, recorded, settledReason);
     return;
   }
   const documentId = await currentTopFrameDocumentId(connection.tabId);
   checkAborted(checkpoint.workflowId);
   if (!documentId) {
-    await resolveCheckpointUncertainty(current, recorded);
+    await resolveCheckpointUncertainty(current, recorded, settledReason);
     return;
   }
   const responsePromise = waitForResponse(current.provider, current.requestId, checkpoint.workflowId);
@@ -1775,7 +1784,7 @@ async function reconcileSavedRequest(): Promise<void> {
   if (!waiter) return;
   // Insertion carries a provisional dispatch guard. A scoped failure can
   // disprove it, but cannot undo a pending or accepted provider action.
-  if (recorded !== 'uncertain' || (current.state !== 'prompt_inserting' && current.state !== 'prompt_inserted')) {
+  if (sameRequest || recorded !== 'uncertain' || (current.state !== 'prompt_inserting' && current.state !== 'prompt_inserted')) {
     waiter.submission = recorded;
   }
   // The waiter leaves the map before its promise settles. Read both sources
@@ -1805,13 +1814,15 @@ async function reconcileSavedRequest(): Promise<void> {
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
     checkAborted(checkpoint.workflowId);
-    await resolveCheckpointUncertainty(current, submission());
+    await resolveCheckpointUncertainty(current, submission(), settledReason);
     return;
   }
   checkAborted(checkpoint.workflowId);
   const state = isProviderRequestState(snapshot?.state) ? snapshot.state : 'idle';
+  // An idle script has no record of a command it refused before reservation.
+  const idleRefusal = state === 'idle' && settledReason !== undefined;
   const observedSubmission = snapshot?.submission === 'not_submitted' || snapshot?.submission === 'uncertain' || snapshot?.submission === 'submitted'
-    ? snapshot.submission : 'uncertain';
+    ? snapshot.submission : idleRefusal ? 'not_submitted' : 'uncertain';
   waiter.submission = preserveStrongestSubmissionEvidence(
     waiter.submission, preserveStrongestSubmissionEvidence(observedSubmission, submissionEvidenceForState(state)),
   );
@@ -1819,7 +1830,7 @@ async function reconcileSavedRequest(): Promise<void> {
     && activeCheckpoint?.providerUrls?.[current.provider] === saved) {
     recordProviderUrl(current.provider, current.requestId, tabUrl);
   }
-  await checkpointProviderState(current.requestId, state, waiter.submission, documentId);
+  if (!idleRefusal) await checkpointProviderState(current.requestId, state, waiter.submission, documentId);
   checkAborted(checkpoint.workflowId);
   if (state === 'response_complete' && typeof snapshot?.response === 'string') {
     resolveResumedResponse(current.requestId, snapshot.response);
@@ -1828,8 +1839,9 @@ async function reconcileSavedRequest(): Promise<void> {
     // A settled content request will not emit another RESPONSE_DONE after the
     // worker restarts. Recover from its saved error instead of waiting 10 minutes.
     const savedError = typeof snapshot?.response === 'string' ? decodeError(snapshot.response) : null;
-    const reason = savedError ? encodeError(savedError.key, savedError.params)
-      : encodeError(state === 'not_ready' ? 'error.not_ready' : 'error.send_unconfirmed', { provider: current.provider });
+    const reason = settledReason && waiter.submission === 'not_submitted' ? settledReason
+      : savedError ? encodeError(savedError.key, savedError.params)
+        : encodeError(state === 'not_ready' ? 'error.not_ready' : 'error.send_unconfirmed', { provider: current.provider });
     rejectResponseWaiter(current.requestId, new Error(reason));
     await responsePromise.catch(() => {});
     checkAborted(checkpoint.workflowId);
@@ -1846,7 +1858,7 @@ async function reconcileSavedRequest(): Promise<void> {
     rejectResponseWaiter(current.requestId, new Error(encodeError('error.send_unconfirmed', { provider: current.provider })));
     await responsePromise.catch(() => {});
     checkAborted(checkpoint.workflowId);
-    await resolveCheckpointUncertainty(current, submission());
+    await resolveCheckpointUncertainty(current, submission(), settledReason);
     return;
   }
   try {
@@ -1892,7 +1904,14 @@ function resolveResumedResponse(requestId: string, response: string): void {
 async function resolveCheckpointUncertainty(
   current: NonNullable<WorkflowCheckpoint['current']>,
   submission: SubmissionEvidence,
+  settledReason?: string,
 ): Promise<void> {
+  if (settledReason && submission === 'not_submitted') {
+    await resolveCheckpointFailure(current, new ProviderRequestError(
+      current.provider, activeWorkflowId ?? '', current.requestId, new Error(settledReason), true, submission,
+    ), { failureAlreadyRecorded: true });
+    return;
+  }
   // An idle or missing document has no evidence about an earlier dispatch,
   // including for older checkpoints that recorded insertion as not_submitted.
   await resolveCheckpointFailure(current, new ProviderRequestError(
