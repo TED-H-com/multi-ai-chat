@@ -161,6 +161,7 @@ Keep the Side Panel open while a serial workflow is running.
 ## Known limitation
 
 - **Microsoft Edge + Claude:** Edge may prevent the extension from running on `claude.ai`, leaving the Claude card at **Open** with “This extension is not allowed on this site” and no usable site-access control. ChatGPT, Gemini, and Grok are unaffected. The same build works in Google Chrome, which is the current workaround for Claude.
+- **One tab per AI service:** The extension works with one tab of each service. If that tab is closed or leaves the service’s site, the extension moves to another open tab of the same service. That tab may show a different chat, and your next prompt then carries the earlier conversation into it. Keep a single tab per service, or check which chat is open before sending.
 
 ## Permissions and privacy
 

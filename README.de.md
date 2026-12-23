@@ -161,6 +161,7 @@ Lass das Side Panel geöffnet, solange ein serieller Workflow läuft.
 ## Bekannte Einschränkung
 
 - **Microsoft Edge + Claude:** Edge kann die Ausführung der Erweiterung auf `claude.ai` blockieren. Die Claude-Karte bleibt dann bei „Öffnen“, das Symbol zeigt „Diese Erweiterung ist auf dieser Website nicht zulässig“, und der Websitezugriff lässt sich nicht freigeben. ChatGPT, Gemini und Grok sind nicht betroffen. Derselbe Build funktioniert in Google Chrome; Chrome ist daher die aktuelle Problemumgehung für Claude.
+- **Ein Tab pro KI-Dienst:** Die Erweiterung arbeitet mit einem Tab pro Dienst. Wird dieser Tab geschlossen oder verlässt er die Website des Dienstes, wechselt die Erweiterung zu einem anderen geöffneten Tab desselben Dienstes. Dort kann ein anderer Chat geöffnet sein, und deine nächste Frage enthält dann auch den bisherigen Verlauf. Halte pro Dienst nur einen Tab offen oder prüfe vor dem Senden, welcher Chat geöffnet ist.
 
 ## Berechtigungen und Datenschutz
 
