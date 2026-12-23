@@ -47,3 +47,17 @@ test('Grok reads the fenced snippet inside a code card without toolbar labels or
 
   assert.equal(readGrokUserMessageText(bubble), 'Review this\n\n```python\nif ok:\n    run()\n```\n\nThen test it.');
 });
+
+test('Grok can confirm a prompt whose ordered steps resume at a specific number', () => {
+  for (const start of [4, 0]) {
+    const prompt = `Continue:\n\n${start}. Review\n${start + 1}. Publish`;
+    const bubble = userMessage(
+      element('p', ['Continue:']),
+      element('ol', [element('li', ['Review']), element('li', ['Publish'])], { start: String(start) }),
+    );
+
+    const rendered = readGrokUserMessageText(bubble);
+    assert.equal(contentMatchesPrompt(rendered, prompt), true, rendered);
+    assert.equal(rendered, prompt);
+  }
+});

@@ -131,8 +131,10 @@ function serializeBlockquote(element: Element, context: SerializationContext): s
 
 function serializeList(element: Element, ordered: boolean, context: SerializationContext, depth: number): string {
   const items = directChildElements(element).filter((child) => tagName(child) === 'LI');
+  const start = ordered ? Number.parseInt(attribute(element, 'start') ?? '1', 10) : 1;
+  const first = Number.isFinite(start) ? start : 1;
   return items
-    .map((item, index) => serializeListItem(item, ordered ? `${index + 1}.` : '-', context, depth))
+    .map((item, index) => serializeListItem(item, ordered ? `${first + index}.` : '-', context, depth))
     .filter(Boolean)
     .join('\n');
 }
