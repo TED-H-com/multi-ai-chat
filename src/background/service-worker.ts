@@ -156,9 +156,7 @@ const workflowMarkerGate = new WorkflowStartGate();
 const workflowLifecycle = new WorkflowLifecycleRegistry();
 const sessionNavigationProviders = new Map<AIProvider, {
   tabId: number;
-  url: string;
-  accepted: boolean;
-  documentId?: string;
+  outgoingDocumentId?: string;
 }>();
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
@@ -384,23 +382,9 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       );
       if (next === current) return false;
       const navigation = sessionNavigationProviders.get(message.provider);
-      if (navigation && !navigation.documentId) {
-        if (!navigation.accepted || !sender.documentId || sender.tab.pendingUrl || navigation.tabId !== sender.tab.id
-          || new URL(sender.tab.url).href !== navigation.url
-          || (sender.url && sender.url !== navigation.url)) return false;
-        // Chrome can still be delivering messages from the previous document.
-        const provider = message.provider;
-        void Promise.all([chrome.tabs.get(navigation.tabId), currentTopFrameDocumentId(navigation.tabId)])
-          .then(([tab, documentId]) => {
-            if (sessionNavigationProviders.get(provider) !== navigation || connections[provider] !== current
-              || !tab.url || new URL(tab.url).href !== navigation.url || tab.pendingUrl || tab.status === 'loading'
-              || isProviderTabUnavailable(tab) || documentId !== sender.documentId) return;
-            if (next.status === 'connected') navigation.documentId = documentId;
-            if (updateConnection(provider, next)) broadcastConnections();
-          }).catch(() => {});
-        return false;
-      }
-      if (navigation && navigation.documentId !== sender.documentId) return false;
+      // Chrome can still deliver reports from the page being replaced after tabs.update resolves.
+      if (navigation?.tabId === sender.tab.id && navigation.outgoingDocumentId
+        && sender.documentId === navigation.outgoingDocumentId) return false;
       clearStatusProbeRetry(message.provider, sender.tab.id);
       if (!updateConnection(message.provider, next)) return false;
       broadcastConnections();
@@ -607,8 +591,7 @@ async function currentTopFrameDocumentId(tabId: number): Promise<string | undefi
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [0] },
-      // This has no page-side effect; it only obtains Chrome's document identity
-      // immediately before a provider prompt is delivered.
+      // Obtain Chrome's document identity without changing the page.
       func: () => undefined,
       injectImmediately: true,
     });
@@ -703,7 +686,7 @@ async function deliverToTab(
 function updateConnection(provider: AIProvider, next: AIConnection): boolean {
   if (sameConnection(connections[provider], next)) return false;
   const previous = connections[provider];
-  if (previous.tabId !== next.tabId || (next.status === 'checking' && sessionNavigationProviders.get(provider)?.documentId)) {
+  if (previous.tabId !== next.tabId) {
     sessionNavigationProviders.delete(provider);
   }
   connections[provider] = next;
@@ -803,15 +786,13 @@ async function navigateProviderSessions(
     const url = providerSessionUrl(provider, savedUrl);
     const tabId = connections[provider].tabId;
     if (!tabId) return;
-    const navigation = { tabId, url: new URL(url).href, accepted: false };
-    sessionNavigationProviders.set(provider, navigation);
+    const outgoingDocumentId = await currentTopFrameDocumentId(tabId);
+    if (connections[provider].tabId !== tabId) return;
+    sessionNavigationProviders.set(provider, { tabId, outgoingDocumentId });
     updateConnection(provider, { provider, status: 'checking', tabId });
     try {
       const tab = await chrome.tabs.update(tabId, { url });
-      navigation.accepted = true;
-      if (tab?.status === 'complete' && tab.url && new URL(tab.url).href === navigation.url) {
-        void requestTabStatus(provider, tabId);
-      }
+      if (tab?.status === 'complete') void requestTabStatus(provider, tabId);
     } catch (error) {
       sessionNavigationProviders.delete(provider);
       if (connections[provider].tabId === tabId) updateConnection(provider, { provider, status: 'disconnected', tabId });
@@ -858,7 +839,8 @@ async function sendToProvider(provider: AIProvider, text: string, requestId: str
     throw new Error(encodeError('error.send_unconfirmed', { provider }));
   }
   const navigation = sessionNavigationProviders.get(provider);
-  if (connections[provider].status !== 'connected' || (navigation && navigation.documentId !== documentId)) {
+  if (connections[provider].status !== 'connected'
+    || (navigation?.tabId === tabId && navigation.outgoingDocumentId === documentId)) {
     throw new Error(encodeError('error.reloaded', { provider }));
   }
   waiter.documentId = documentId;

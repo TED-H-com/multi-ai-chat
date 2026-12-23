@@ -114,7 +114,31 @@ test('restore requires Ready from the current document at the committed destinat
   assert.deepEqual(app.sent.map(message => message.documentId), ['saved-document']);
 });
 
-test('a replacement document cannot reuse the restored chat’s readiness', async (t) => {
+test('restore accepts Ready at a rewritten provider URL and sends to the new document', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  assert.equal((await app.command(restoreChat)).ok, true);
+  app.setDocumentId(1, 'redirected-document');
+  app.updateTab(1, { url: `${savedChat}?model=auto`, status: 'complete' });
+  await flush();
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'connected');
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['redirected-document']);
+});
+
+test('restore shows login required after a redirect to the provider sign-in page', async (t) => {
+  const app = worker({}, true, { chatgpt: false });
+  t.after(app.close);
+  await app.ready;
+  assert.equal((await app.command(restoreChat)).ok, true);
+  app.setDocumentId(1, 'login-document');
+  app.updateTab(1, { url: 'https://chatgpt.com/auth/login?returnTo=%2Fc%2Fsaved', status: 'complete' });
+  await flush();
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'login-required');
+});
+
+test('a reloaded chat can report Ready and receive a send after restore', async (t) => {
   const app = worker();
   t.after(app.close);
   await app.ready;
@@ -122,9 +146,46 @@ test('a replacement document cannot reuse the restored chat’s readiness', asyn
   app.setDocumentId(1, 'saved-document');
   app.updateTab(1, { url: savedChat, status: 'complete' });
   await flush();
-  app.setDocumentId(1, 'unreported-document');
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'connected');
+  app.setDocumentId(1, 'reloaded-document');
+  app.updateTab(1, { status: 'complete' });
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['reloaded-document']);
+  app.updateTab(1, { status: 'loading' });
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 1);
+});
+
+test('restore accepts Ready when the outgoing document probe fails', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  app.holdDocumentProbes(async () => { throw new Error('document unavailable'); });
+  assert.equal((await app.command(restoreChat)).ok, true);
+  const probes = app.scriptExecutions.length;
+  app.setDocumentId(1, 'saved-document');
+  app.updateTab(1, { url: savedChat, status: 'complete' });
+  await flush();
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'connected');
+  assert.equal(app.scriptExecutions.length, probes);
+  app.holdDocumentProbes();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['saved-document']);
+});
+
+test('dispatch refuses the outgoing document even after another document reports Ready', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  const outgoing = app.documentId(1);
+  await app.command(restoreChat);
+  app.setDocumentId(1, 'saved-document');
+  app.updateTab(1, { url: savedChat, status: 'complete' });
+  await flush();
+  app.setDocumentId(1, outgoing);
   await app.send('free', ['chatgpt']);
   assert.equal(app.sent.length, 0);
+  assert.ok(app.broadcasts.some(message => decodeError(String(message.payload))?.key === 'error.reloaded'));
 });
 
 for (const command of [restoreChat, { action: 'RESET_PROVIDER_SESSIONS' }]) {
@@ -166,6 +227,26 @@ test('successful discovery with no linked tabs needs no navigation', async (t) =
   assert.equal((await app.command(restoreChat)).ok, true);
   assert.deepEqual(app.navigated, []);
   assert.deepEqual(app.created, []);
+});
+
+test('a second restore to the same URL ignores the first restored document', async (t) => {
+  const app = worker();
+  t.after(app.close);
+  await app.ready;
+  await app.command(restoreChat);
+  app.setDocumentId(1, 'first-restore');
+  const tab = { id: 1, url: savedChat, status: 'complete' };
+  app.updateTab(1, { url: savedChat, status: 'complete' });
+  await flush();
+  assert.equal((await app.command(restoreChat)).ok, true);
+  app.receive(readyChat, { tab });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+  app.setDocumentId(1, 'second-restore');
+  app.receive(readyChat, { tab });
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['second-restore']);
 });
 
 const getUrls = { action: 'GET_PROVIDER_URLS' };
