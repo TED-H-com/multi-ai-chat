@@ -231,3 +231,19 @@ test('aria-hidden list and table markup stays out of the answer even inside visi
 
   assert.equal(extractResponseContent(reply), '- Result\n\n| Name | Score |\n| --- | --- |\n| Current | 42 |\n|  | 43 |');
 });
+
+test('link labels and inline code exclude decorative titles and hidden copies of the text', () => {
+  const answer = element('p', [
+    element('a', [
+      element('span', ['Docs']),
+      element('svg', [element('title', ['Open in new tab'])]),
+    ], { href: 'https://example.org/docs' }),
+    ' say to use ',
+    element('code', [
+      element('span', ['x']), '  +  ', element('span', ['y']),
+      element('span', ['x + y'], { 'aria-hidden': 'true' }),
+    ]),
+  ]);
+
+  assert.equal(serializeResponseText(answer), '[Docs](https://example.org/docs) say to use `x  +  y`');
+});

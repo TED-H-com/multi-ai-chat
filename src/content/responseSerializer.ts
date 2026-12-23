@@ -107,12 +107,12 @@ function serializeNode(node: Node, context: SerializationContext): string {
     return content ? block(`${'#'.repeat(Number(tag[1]))} ${content}`) : '';
   }
 
+  if (tag === 'CODE') return inlineCode(plainText(element));
+  if (tag === 'A') return serializeLink(element);
   const content = serializeChildren(element, context);
   if (tag === 'STRONG' || tag === 'B') return wrapInline(content, '**');
   if (tag === 'EM' || tag === 'I') return wrapInline(content, '*');
   if (tag === 'DEL' || tag === 'S' || tag === 'STRIKE') return wrapInline(content, '~~');
-  if (tag === 'CODE') return inlineCode(element.textContent ?? content);
-  if (tag === 'A') return serializeLink(element, content);
   if (tag === 'IMG' || tag === 'CANVAS' || tag === 'VIDEO') return '';
   if (tag === 'LI') return block(content);
   return BLOCK_TAGS.has(tag) ? block(content) : content;
@@ -209,11 +209,13 @@ function tableRows(table: Element): Element[] {
 function tableCellText(cell: Element): string {
   // Keep the column so later values still line up with their headings.
   if (isOmitted(cell)) return '';
-  const text = serializeTableCellChildren(cell).replace(/\s+/g, ' ').trim();
+  const text = plainText(cell, ' ').replace(/\s+/g, ' ').trim();
   return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
-function serializeTableCellChildren(element: Element): string {
+// Read literal text without reintroducing omitted descendants via textContent.
+// Table cells separate fragments, while inline tokens can span adjacent nodes.
+function plainText(element: Element, padding = ''): string {
   let output = '';
   for (const child of Array.from(element.childNodes ?? [])) {
     if (child.nodeType === TEXT_NODE) {
@@ -222,10 +224,9 @@ function serializeTableCellChildren(element: Element): string {
     }
     const childElement = child as Element;
     if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
-    const tag = tagName(childElement);
     if (isOmitted(childElement)) continue;
-    if (tag === 'BR') output += ' ';
-    else output += ` ${serializeTableCellChildren(childElement)} `;
+    if (tagName(childElement) === 'BR') output += ' ';
+    else output += padding + plainText(childElement, padding) + padding;
   }
   return output;
 }
@@ -253,8 +254,8 @@ function inlineCode(value: string): string {
   return `${fence}${needsPadding ? ' ' : ''}${code}${needsPadding ? ' ' : ''}${fence}`;
 }
 
-function serializeLink(element: Element, content: string): string {
-  const label = normalizeText(element.textContent ?? content).trim();
+function serializeLink(element: Element): string {
+  const label = normalizeText(plainText(element)).trim();
   const href = safeHttpUrl(attribute(element, 'href'));
   if (!label) return href ?? '';
   if (!href || label === href) return label;
