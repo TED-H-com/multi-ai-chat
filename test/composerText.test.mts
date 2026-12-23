@@ -27,6 +27,15 @@ test('quoted text that spans lines matches after a rich editor pastes each line 
   assert.equal(draftMatchesPrompt(pasted('say "a \nb"'), 'say "a\nb"'), false);
 });
 
+test('an empty paragraph holding a non-breaking space matches a blank line', () => {
+  // The default injector's last resort writes each line as a paragraph and
+  // fills an empty one with a non-breaking space.
+  assert.equal(composerMatchesPrompt(rich('a\n\n\u00A0\n\nb'), 'a\n\nb'), true);
+  assert.equal(draftMatchesPrompt(rich('a\n\n\u00A0\n\nb'), 'a\n\nb'), true);
+  // A non-breaking space beside other text is still part of it.
+  assert.equal(composerMatchesPrompt(rich('a \u00A0\n\nb'), 'a\n\nb'), false);
+});
+
 test('plain input readback uses its current value rather than DOM text', () => {
   const input = { tagName: 'TEXTAREA', value: 'current draft', textContent: 'old draft' } as unknown as Element;
   assert.equal(readComposerText(input), 'current draft');

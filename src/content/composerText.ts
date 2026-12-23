@@ -40,8 +40,9 @@ export function draftMatchesPrompt(input: Element, expected: string): boolean {
 
 // A rich editor makes each line a paragraph. Pasting drops blank lines and
 // innerText puts one between paragraphs, so a run of line breaks is layout
-// wherever it appears, quoted text included. Spacing, indentation and the
-// word boundary a line break makes still count.
+// wherever it appears, quoted text included. An empty paragraph may hold a
+// lone non-breaking space. Spacing, indentation and the word boundary a line
+// break makes still count.
 function collapseLineBreaks(value: string): string {
-  return value.replace(/\r\n?/g, '\n').replace(/\n+/g, '\n');
+  return value.replace(/\r\n?/g, '\n').replace(/^\u00A0$/gm, '').replace(/\n+/g, '\n');
 }
