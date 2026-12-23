@@ -62,7 +62,8 @@ interface ExtensionMessage {
 
 Call this from the extension panel. Omit `payload` to focus the linked tab
 or open the sign-in page. Pass `fresh: true` to open the provider's chat
-entry point in a separate tab and leave the previous tab untouched.
+entry point in a separate tab and leave the previous tab untouched. The panel
+keeps the saved link until it captures a replacement thread URL.
 
 ```typescript
 import type { ExtensionMessage } from '../shared/types'
@@ -89,8 +90,11 @@ before sending. An ordinary web page cannot issue this command.
 | `RESTORE_PROVIDER_SESSIONS` | `{ urls: { chatgpt: 'https://chatgpt.com/c/example' } }` | Navigate linked tabs for all active providers. Missing or mismatched URLs use the provider entry point. |
 
 Both return `{ ok: true }` or `{ ok: false, error?: string }`. Save drafts
-before navigating. Open missing tabs separately. A failed switch leaves
-the panel waiting for a retry. The panel discards results for older
+before navigating. Open missing tabs separately. A successful operation
+can still lead to a redirect. Even `connected` only describes page readiness.
+If recording the switch or navigating fails, the panel disables Send until
+a successful retry. A stored pending switch survives reopening the panel.
+The panel discards results for older
 conversation revisions. New chat keeps the selected mode and roles.
 
 ### WorkflowStatusPayload

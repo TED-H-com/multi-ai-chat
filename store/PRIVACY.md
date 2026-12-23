@@ -23,7 +23,8 @@ what it accesses and what it does **not** do.
   shown in the Side Panel and passed to the next step. The panel assembles conversation context locally. In the
   Chrome Web Store disclosures, this is declared as both **Website content** and **Personal
   communications** because prompts and AI responses are chat messages.
-- **Local storage.** Your settings, selected targets, up to 30 recent conversations, workflow checkpoints, and an optional HackMD API
+- **Local storage.** Your settings, selected targets, up to 30 recent conversations
+  with their provider chat links, workflow checkpoints, and an optional HackMD API
   token are stored with `chrome.storage.local` on your device. The HackMD token is confined to
   trusted extension pages so provider content scripts cannot read it.
 - **Tab state.** The extension detects when a provider tab loads, navigates, reloads, or closes
@@ -33,9 +34,10 @@ what it accesses and what it does **not** do.
 
 - **Provider pages.** When you send a prompt, selected providers receive your task
   and instructions such as the response language. Follow-ups may include earlier
-  user messages from the same conversation. When you change targets, open a fresh
-  provider tab or reopen a conversation, the next prompt can also include answers
-  from other providers. Even a newly selected provider can receive that history.
+  user messages from the same conversation. After you change targets, open a
+  fresh tab or reopen a conversation, the panel tracks which providers still
+  need earlier answers. If one needs them, all recipients of that prompt can
+  receive the same excerpt, including answers from other providers.
   Replay prioritizes your messages and includes up to 16 messages, up to 2,500
   characters of content each and 12,000 characters total including labels and
   separators. Older messages and parts of long messages may be omitted.
@@ -51,7 +53,8 @@ Nothing is ever sent to the developer.
 ## Data retention and control
 
 - **New chat** keeps the previous conversation in history. To remove a local
-  conversation, select it in history and choose **Delete**.
+  conversation, select it in history and choose **Delete**. **Use new tab**
+  keeps the saved chat link until a new thread link is captured.
 - The extension keeps up to 30 conversations. To meet a 7,500,000-byte storage
   target, it automatically drops older conversations. If the newest conversation
   alone is too large, it trims the oldest messages in that conversation, keeping
