@@ -188,7 +188,8 @@ void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((
   console.warn('Side panel setup could not complete', error);
 });
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
-let initialTabDiscovery: Promise<Error | undefined> | undefined = refreshConnections();
+let initialTabDiscovery: Promise<Error | undefined> | undefined = refreshConnections()
+  .then(error => error ? refreshConnections() : undefined);
 let checkInitialReadiness: (() => void) | undefined;
 const initialReadiness = waitForInitialReadiness(initialTabDiscovery);
 
@@ -205,8 +206,7 @@ function waitForInitialReadiness(discovery: Promise<Error | undefined>): Promise
     checkInitialReadiness = () => {
       if (pending?.every(provider => connections[provider].status !== 'checking')) finish();
     };
-    void discovery.then(async error => {
-      if (error) await refreshConnections();
+    void discovery.then(() => {
       pending = PROVIDERS.filter(provider => connections[provider].status === 'checking');
       checkInitialReadiness?.();
     });
