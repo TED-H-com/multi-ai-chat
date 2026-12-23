@@ -1,7 +1,4 @@
-# Meta AI source-port validation
-
-For the cumulative progress since the initial handoff, current stopping point, and
-remaining priorities, see [PR #42 handoff (繁體中文)](PR42-HANDOFF.zh-TW.md).
+# Meta AI validation for v0.5.0
 
 For the current targeted VM re-QC, use [Step3: stream, final and Stop](META-AI-STEP3.md).
 It includes fixed prompts, an optional metadata observer, and a compact result template.
@@ -10,13 +7,8 @@ For the three readiness UX changes and immediate panel close/reopen, use
 [Meta-only Ready UX QC](META-AI-UX-QC.md), including a repeatable DOM fixture and the
 separate actual Side Panel checklist.
 
-Latest Conductor handoff (`multi-mac-0921ET-unreadiness-ux`) reports VM Steps 2-3
-PASS with the Lexical fix at `3976212` and streaming candidate `74f0919`.
-Steps 4-5 still await the other required providers. The current UX follow-up names
-those readiness blockers; it does not change provider login or workflow recovery.
-
-After reloading the candidate extension, the existing Meta-only-ready VM can check
-these UI changes without another login (Grok on standby):
+For the Meta-only readiness checks, put Grok on standby and leave the three
+other active providers unready. Use a separate profile for the installed smoke.
 
 - Debate / Consult: the input-area notice names **ChatGPT · Claude · Gemini**;
   sending stays disabled until the assigned providers are ready.
@@ -39,10 +31,9 @@ if their tabs are Ready. With no active provider Ready, or while a workflow is r
 the shortcut is disabled and preserves the selection. Later readiness changes do not
 automatically change the selected targets; individual chips remain adjustable.
 
-Meta AI support is experimental and unreleased. Initial selectors came from
-`multi-ai-chat-desktop/adapters/meta.json` (adapter v1). The readiness fix also recognizes
-the current hydrated `composer-input` textarea and contenteditable editor. Neither the
-desktop probe nor the local DOM fixtures establish authenticated extension compatibility.
+Meta AI is experimental and off by default. Readiness checks cover both the
+`composer-input` textarea and contenteditable editor. Local fixtures cannot
+establish authenticated compatibility.
 
 The default lineup remains ChatGPT, Claude, Gemini, and Grok. Settings can put one provider
 on standby, leaving exactly four active. Existing browser tabs and login sessions are retained.
@@ -57,37 +48,41 @@ four-provider fanout through the real worker with mocked Chrome APIs, standby ex
 session reset/restore, workflow-time change rejection, and Meta roundtable recovery. The build
 includes `content/meta.js` and the two exact Meta app host matches.
 
-`scripts/check-extension-smoke.cjs` loads unpacked `dist/` and activates Meta by changing
-the standby provider. The Meta content script is no longer injected when that extension
-loads. It is registered only after Chrome grants the optional host permissions
-`https://www.meta.ai/*` and `https://meta.ai/*`. `chrome.permissions.request()` cannot
-grant those origins without a user prompt, and this headless runner cannot accept that
-prompt. Before the run, grant both origins by hand in the disposable browser: open the
-extension, choose a standby provider other than Meta, and accept the meta.ai access
-prompt. Declining keeps Meta on standby, so the script cannot inject `content/meta.js`.
+The installed smoke in `scripts/check-extension-smoke.cjs` needs a **prepared
+disposable profile**. Its default headless launch creates an empty profile
+and cannot approve Chrome's permission prompt. Use only fixture data here.
+
+1. Start Chromium with a dedicated temporary user data directory and a local
+   DevTools endpoint. Load the verified `dist/` as described below. Never use
+   a personal browser or a profile with signed-in accounts.
+2. In the Side Panel, choose English and Free mode. In Settings, put Grok on
+   standby and grant access to both `https://www.meta.ai/*` and
+   `https://meta.ai/*`. The worker registers `content/meta.js` after the grant.
+3. **Return Meta AI to standby** without revoking site access. Select ChatGPT,
+   Claude, Gemini and Grok. Start an empty chat and close the panel. Leave the
+   browser running. Point `EXTENSION_SMOKE_CDP_URL` at this browser's loopback
+   endpoint and run `node scripts/check-extension-smoke.cjs`. The runner checks
+   the initial selection and permission before switching Grok to standby.
+
+For the first Free send, expect one provider message. Its exact value is
+`appendResponseLanguagePolicy(questionWithConversationContext(prompt))`.
+The worker wraps the original multiline text between
+`--- Current user task ---` and `--- End current user task ---`, each on its
+own line. A blank line precedes the full `Response language requirements:`
+block from [promptLanguage.ts](../src/shared/promptLanguage.ts). Follow-ups
+can also include prior conversation context. A fixture assertion that compares
+the entire first message with the raw input alone will fail. Record that
+mismatch separately from duplicate sends or changes to the task text.
 
 ## VM handoff: get the correct unpacked build
 
-PR: <https://github.com/TED-H-com/multi-ai-chat/pull/42> (`feat/meta-ai-provider`).
-Use a fresh checkout so an existing local branch or installed store copy cannot mask the build:
-
-```sh
-git clone --branch feat/meta-ai-provider --single-branch https://github.com/TED-H-com/multi-ai-chat.git multi-ai-chat-pr42
-cd multi-ai-chat-pr42
-git rev-parse HEAD
-git status --short
-```
-
-Record the full checkout SHA in the result below and compare it with the PR head before testing.
-The committed `dist/` is ready to load; the VM does not need Node or another build/test phase.
-If source is changed, rebuild with the automated checks above and confirm
-`git status --short --untracked-files=all -- dist` is empty before handing off that revision.
+Use a separate test profile for live checks. Record the candidate's full
+`git rev-parse HEAD` and the version in `dist/manifest.json`.
 
 1. Use a dedicated Google Chrome test profile and open `chrome://extensions`.
 2. Enable Developer mode, choose **Load unpacked**, and select this checkout's `dist/` folder
    (the directory containing `manifest.json`, not the repository root).
-3. Record the extension ID and loaded directory. The version still reads **0.2.3**; identify
-   this candidate by checkout SHA and the **Standby provider** setting, not version alone.
+3. Record the extension ID and loaded directory. Check that only the candidate is enabled.
 4. Pin the extension and click its toolbar icon to open the actual Side Panel. Confirm the
    panel renders and `chrome://extensions` reports no load/runtime error.
 5. Complete provider login in ordinary tabs of this same profile. Keep the Side Panel open
@@ -95,15 +90,15 @@ If source is changed, rebuild with the automated checks above and confirm
 
 ## Existing evidence and what remains
 
+The results below are historical fixture evidence. Repeat the checks on the
+release candidate before reporting a pass.
+
 Implementation baseline `be9c6fc` passed 113 tests, typecheck, production build, version
 consistency, and GitHub Verify/CodeQL. On 2026-09-20, a clean local Chromium profile loaded
 the rebuilt extension, started its worker, and rendered `sidepanel.html` without page errors.
 The UI showed the original four providers and five standby choices with Meta selected;
 rebuilding left committed `dist/` unchanged. That check opened the extension page directly;
 actual docked Side Panel behavior and live provider interactions remain for VM QC.
-
-`READY_FOR_VM_E2E=yes` / `READY_FOR_VM_REQC=yes` mean this candidate is available for testing.
-They are not live-provider passes or merge/store recommendations.
 
 ### Readiness fix and VM re-QC
 
@@ -116,19 +111,16 @@ attribute is conditional. Send and Stop still use `composer-send-button` and
 `composer-stop-button`. No authenticated DOM was available in the local guest profile.
 
 The fix accepts a visible, usable composer even beside an optional guest login button.
-A visible login modal or inert login input still reports login required. Missing or
+Without a usable composer, a login wall or inert login input signals that login is required. Missing or
 temporarily disabled editors without login evidence report checking rather than Sign in.
-The other four providers retain their existing boolean readiness behavior.
 
-At `42d8454`, `npm run verify` passed 123 tests, typecheck, production build and version 0.2.3
-consistency. A clean Chromium profile loaded the rebuilt extension. Controlled textarea
+At `42d8454`, a clean Chromium profile loaded the rebuilt extension. Controlled textarea
 and contenteditable fixtures exercised actual content-script/worker readiness transport,
 two distinct sends including Unicode/multiline input, response capture, scoped Stop and
 login-wall transitions without page errors. These fixtures did not run real Meta responses,
 Lexical's framework, serial workflows or recovery; those still need VM evidence.
 
-For the existing dedicated VM checkout, pull `feat/meta-ai-provider` with `--ff-only` and
-record the new full SHA. Reload this unpacked extension in `chrome://extensions`, then
+After rebuilding, reload the unpacked extension in `chrome://extensions`, then
 reload the already authenticated Meta tab so it gets the new content script. Reopen the
 Side Panel and put Grok on standby. Verify VM-02 now reaches Ready, then repeat VM-03
 through VM-05 below; ensure the other active providers are ready before multi-provider runs.
@@ -150,10 +142,9 @@ It does not replay the insertion or replace Lexical-owned DOM. Native input/text
 controls retain their native value setter and one input event. Rejected paste still fails
 the text assertion rather than sending an unrelated draft; text matching was not loosened.
 
-At `3976212`, validation passed 127 tests, typecheck, production build and version 0.2.3 consistency.
-The rebuilt unpacked extension was checked against actual Lexical 0.51.0 and textarea
-fixtures over Chrome's content-script transport: exact editor-state text, replacement of
-a leftover draft, single sends, Unicode/blank lines/Markdown/emoji, response chunks/finals,
+At `3976212`, the rebuilt extension was checked against Lexical 0.51.0 and textarea
+fixtures over Chrome's content-script transport: exact editor-state text,
+a single send per task, Unicode/blank lines/Markdown/emoji, response chunks/finals,
 scoped Stop and rejection of a blocked paste all passed without page errors. Lexical was
 installed only in a temporary fixture directory, not as an extension dependency. These
 results do not establish Meta's authenticated live send/stream/Stop behavior.
@@ -171,7 +162,6 @@ busy signal. The signal still delays completion, scoped Stop still cancels pendi
 and an actively generating provider with no answer text still keeps its slow-response grace.
 The other four providers retain their existing thinking-text behavior; input matching is unchanged.
 
-Validation passes 132 tests, typecheck, production build and version 0.2.3 consistency.
 The regression suite covers mutation/poll capture during generation, no premature final,
 slow generation without text, cancellation, and unchanged default behavior. The unpacked
 extension fixture also checks chunks arrive **before** Meta's Stop disappears, then captures
@@ -180,8 +170,8 @@ at this revision still needs a result.
 
 ## Manual checks: pending (VM-01 through VM-07)
 
-1. Load the built `dist/` directory as an unpacked extension. Existing v0.2.3 releases do not
-   include this feature. Open all five provider tabs and confirm only the default four appear
+1. Load the built `dist/` directory as an unpacked extension.
+   Open all five provider tabs and confirm only the default four appear
    in the panel until Settings changes the standby provider.
 2. Put Grok on standby, open Meta, and check its current guest/login state. A visible input
    behind an inert login overlay must show login required. An enabled guest composer can
@@ -192,8 +182,8 @@ at this revision still needs a result.
    text with the actual page; verify that previous answers are not attributed to the new send.
 4. Run Free with all four selected, then Debate or Consult with a Meta role. Confirm the
    standby tab receives no prompt. During a workflow, confirm the standby setting is disabled.
-5. In Roundtable, exercise a Meta failure and each of Retry, Skip, and Cancel. Confirm retries
-   use a new request, skipped error text is not relayed, and cancellation prevents later sends.
+5. In Roundtable, exercise Retry only for a known unsent prompt. Check Skip and Cancel
+   separately. Confirm an uncertain or accepted send disables Retry.
 6. Restart Chrome and reopen an old conversation. Confirm the standby choice, selected
    targets and repaired roles persist. Start a new conversation and restore an existing one;
    verify active provider navigation and confirm standby tabs are untouched.
@@ -211,8 +201,9 @@ META-QC-TWO：測試 ✓
 ```
 
 Compare the extension transcript with what the provider actually produced; model refusal or
-format variation is not an extension capture failure. Confirm each prompt appears once on
-the provider page and the second result does not reuse the first response. For Stop, request
+format variation is not an extension capture failure. Check each current task once inside
+its delimiters. An earlier task may appear again as prior context. Verify that the second
+result does not reuse the first response. For Stop, request
 a numbered list of 100 short sentences and stop while generation is visibly active. Record
 whether the extension transcript was already growing while the provider's Stop was visible,
 and whether both the workflow and provider generation stopped. If generation finished before
@@ -222,19 +213,19 @@ the click, mark the Stop check not exercised rather than passed.
 
 Use a fresh Roundtable run for each action, with Meta assigned as the first speaker and the
 other three active providers ready. Use a harmless topic such as `如何安排十分鐘的休息？每次發言最多兩句。`
-After Meta accepts the prompt, close its tab while the extension is still waiting for its
-response. This rejects the pending request and should show the recovery choices.
+Leave automatic recovery off. For Skip and Cancel, close Meta's tab after it accepts
+the prompt and before the response finishes. Check that Retry is disabled.
 
-- **Retry:** reopen Meta through the connection card, wait for Ready, then choose Retry.
-  Confirm the repeated step can finish and the next speaker starts; the failure must not
-  instantly recur from stale state. Request-ID isolation is covered by the automated tests.
+- **Retry:** in a separate run, leave a different draft in the Meta editor before
+  starting. Confirm the draft is preserved and the workflow prompt was never sent.
+  Save and clear the draft, then choose Retry. Check for one send and the next speaker.
 - **Skip:** choose Skip with Meta still closed. Confirm the next speaker starts and neither
   the transcript nor its outgoing prompt contains the tab-closed error. A safe skipped-turn
   placeholder in the next prompt is expected. Stop after observing the next step so this
   targeted check does not wait for Meta again in round two.
 - **Cancel:** choose Cancel and confirm processing ends without sending to the next speaker.
 
-Make the selection within four minutes; recovery has an existing 240-second decision
+Make the selection within four minutes. Recovery has a 240-second decision
 timeout. If the response completed before the tab was closed, that attempt did not exercise
 recovery; repeat the targeted case. Restore Meta to Ready before the next independent run.
 
@@ -246,8 +237,7 @@ An unavailable account, regional restriction, or login challenge leaves affected
 blocked, not passed. Do not infer anonymous access from another region's result.
 
 ```text
-Marker: babysit-0554ET-multiext-775b6ba6
-PR / tested full SHA: #42 / ...
+Tested full SHA / version: ...
 Date / timezone / tester: ...
 VM OS / Chrome version / region: ...
 Extension ID / loaded dist path: ...
