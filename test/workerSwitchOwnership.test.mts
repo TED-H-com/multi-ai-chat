@@ -170,3 +170,197 @@ for (const end of ['timeout', 'Stop']) {
     assert.equal(app.sent.length, 0);
   });
 }
+
+const entry = 'https://chatgpt.com/';
+const fresh = { action: 'OPEN_LOGIN', provider: 'chatgpt', payload: { fresh: true } };
+
+async function commitTab(app: App, id: number, url: string, documentId: string) {
+  app.setPendingUrl(id);
+  app.setDocumentId(id, documentId);
+  app.updateTab(id, { url, status: 'loading' });
+  app.updateTab(id, { status: 'complete' });
+  await flush();
+}
+
+async function switchWithOlderChat(t: TestContext, extras?: Parameters<typeof worker>[4]) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const readiness = { chatgpt: true };
+  const app = worker({}, true, readiness, ['claude', 'gemini', 'grok'], extras);
+  t.after(app.close);
+  await app.ready;
+  await commitTab(app, 1, thread, 'old');
+  assert.equal((await app.command(fresh)).ok, true);
+  await commitTab(app, 101, entry, 'outgoing');
+  // Chrome accepts the update without emitting a load event until commit.
+  app.holdNavigations(async (id, options) => {
+    if (options?.url) app.setTabState(id, { status: 'loading', pendingUrl: options.url });
+  });
+  assert.equal((await app.command(restore)).ok, true);
+  assert.deepEqual(app.navigations, [{ tabId: 101, url: savedChat }]);
+  return { app, readiness };
+}
+
+for (const loss of ['closed', 'frozen', 'discarded']) {
+  test(`the next prompt stays out of an older chat when the selected tab is ${loss} after acceptance`, async t => {
+    const { app } = await switchWithOlderChat(t);
+    if (loss === 'closed') app.removeTab(101);
+    else {
+      app.setTabState(101, { [loss]: true });
+      app.updateTab(101, { [loss]: true });
+    }
+    await flush();
+    await app.send('free', ['chatgpt']);
+    assert.deepEqual(app.sent.map(message => message.documentId), []);
+    assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'disconnected');
+    assert.equal(app.pendingTimerCount(), 0);
+
+    app.addTab({ id: 102, url: '', status: 'loading' });
+    await commitTab(app, 102, entry, 'new');
+    await app.send('free', ['chatgpt']);
+    assert.deepEqual(app.sent.map(message => message.documentId), ['new']);
+  });
+}
+
+test('a completed login page followed by external sign-in keeps the prompt for the restored chat', async t => {
+  const { app, readiness } = await switchWithOlderChat(t);
+  readiness.chatgpt = false;
+  await commitTab(app, 101, 'https://chatgpt.com/auth/login', 'signin');
+  assert.equal((await app.command({ action: 'GET_CONNECTIONS' })).chatgpt.status, 'login-required');
+  await flush();
+  readiness.chatgpt = true;
+  await commitTab(app, 101, 'https://auth.openai.com/', 'external');
+  await commitTab(app, 101, savedChat, 'target');
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['target']);
+});
+
+test('an ordinary new tab can take over after sign-in is abandoned and the older chat closes', async t => {
+  const { app } = await switchWithOlderChat(t);
+  await commitTab(app, 101, 'https://example.org/', 'outside');
+  t.mock.timers.tick(1100);
+  await flush();
+  app.removeTab(1);
+  app.addTab({ id: 102, url: '', status: 'loading' });
+  await commitTab(app, 102, entry, 'new');
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(10000);
+    reportReady(app, 102, entry);
+    await flush();
+  }
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['new']);
+});
+
+test('a refresh, a periodic report and a thread URL change cannot reclaim the older chat', async t => {
+  const { app } = await switchWithOlderChat(t);
+  await commitTab(app, 101, 'https://example.org/', 'outside');
+  await app.command({ action: 'GET_CONNECTIONS' });
+  await flush();
+  reportReady(app);
+  await flush();
+  app.updateTab(1, { url: `${thread}#latest`, status: 'loading' });
+  app.updateTab(1, { status: 'complete' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+
+  assert.equal((await app.command(fresh)).ok, true);
+  await commitTab(app, 102, entry, 'new');
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['new']);
+});
+
+for (const via of ['refresh', 'periodic report']) {
+  test(`a tab opened during the switch can claim the released provider through a ${via}`, async t => {
+    let failQuery = false;
+    const { app } = await switchWithOlderChat(t, {
+      async beforeQuery() {
+        if (failQuery) throw new Error('query unavailable');
+      },
+    });
+    app.addTab({ id: 102, url: '', status: 'loading' });
+    await commitTab(app, 102, entry, 'new');
+    failQuery = via === 'periodic report';
+    app.removeTab(101);
+    await flush();
+    if (failQuery) {
+      reportReady(app);
+      await flush();
+      reportReady(app, 102, entry);
+      await flush();
+    }
+    await app.send('free', ['chatgpt']);
+    assert.deepEqual(app.sent.map(message => message.documentId), ['new']);
+  });
+}
+
+test('closing the last older chat leaves a frozen owner free to be replaced after a refresh', async t => {
+  const { app } = await switchWithOlderChat(t);
+  app.setTabState(101, { frozen: true });
+  app.updateTab(101, { frozen: true });
+  await flush();
+  app.removeTab(1);
+  await app.command({ action: 'GET_CONNECTIONS' });
+  await flush();
+  app.addTab({ id: 102, url: '', status: 'loading' });
+  await commitTab(app, 102, entry, 'new');
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['new']);
+});
+
+test('the next restore navigates a replacement before the older tab can be used', async t => {
+  const { app } = await switchWithOlderChat(t);
+  app.removeTab(101);
+  await flush();
+  assert.equal((await app.command(restore)).ok, true);
+  assert.deepEqual(app.navigations[1], { tabId: 1, url: savedChat });
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+  await commitTab(app, 1, savedChat, 'target');
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['target']);
+});
+
+test('a transient tab query failure during restore cannot hide an older chat', async t => {
+  let queries = 0;
+  const { app } = await switchWithOlderChat(t, {
+    async beforeQuery() {
+      if (++queries === 2) throw new Error('tab list unavailable');
+    },
+  });
+  app.removeTab(101);
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+});
+
+test('a switch that cannot list the other tabs fails before navigation and can be retried', async t => {
+  let fail = false;
+  const { app } = await switchWithOlderChat(t, {
+    async beforeQuery() {
+      if (fail) throw new Error('tab list unavailable');
+    },
+  });
+  await commitTab(app, 101, savedChat, 'target');
+  fail = true;
+  const reset = { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: ['chatgpt'] } };
+  const result = await app.command(reset);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /tab list unavailable/);
+  assert.deepEqual(app.navigated, [101]);
+  fail = false;
+  assert.equal((await app.command(reset)).ok, true);
+  await commitTab(app, 101, entry, 'reset');
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['reset']);
+});
+
+test('closing the restored tab after Ready adopts the older chat as usual', async t => {
+  const { app } = await switchWithOlderChat(t);
+  await commitTab(app, 101, savedChat, 'target');
+  await app.send('free', ['chatgpt']);
+  app.removeTab(101);
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['target', 'old']);
+});

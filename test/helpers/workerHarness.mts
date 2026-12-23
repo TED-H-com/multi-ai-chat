@@ -324,6 +324,14 @@ export function worker(
       tab.status = 'loading';
       tab.pendingUrl = url;
     },
+    addTab(tab: { id: number; url: string; status: string }) {
+      tabs.push(tab);
+    },
+    setTabState(tabId: number, changes: { status?: string; pendingUrl?: string; frozen?: boolean; discarded?: boolean }) {
+      const tab = tabs.find(candidate => candidate.id === tabId);
+      if (!tab) throw new Error(`missing tab ${tabId}`);
+      Object.assign(tab, changes);
+    },
     setPendingUrl(tabId: number, url?: string) {
       const tab = tabs.find(candidate => candidate.id === tabId);
       if (!tab) throw new Error(`missing tab ${tabId}`);
