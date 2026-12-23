@@ -276,8 +276,9 @@ function inlineCode(value: string): string {
 }
 
 // Use an explicit label only when the visible text is all aria-hidden.
+// Without a label, keep the text: inline code can be just a space.
 function visibleTextOrLabel(element: Element, text: string): string {
-  return text.trim() ? text : attribute(element, 'aria-label')?.trim() ?? '';
+  return text.trim() ? text : attribute(element, 'aria-label')?.trim() || text;
 }
 
 function serializeLink(element: Element): string {

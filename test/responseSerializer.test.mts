@@ -323,3 +323,8 @@ test('a code block reads its visible source, not an aria-hidden code preview bes
   ])]);
   assert.equal(serializeResponseText(root), '```\nfirst\nsecond\n  third\n```');
 });
+
+test('inline code that is only spaces stays a code span', () => {
+  const root = element('p', ['Use ', element('code', [' ']), ' as the separator.']);
+  assert.match(serializeResponseText(root), /^Use `+ +`+ as the separator\.$/);
+});
