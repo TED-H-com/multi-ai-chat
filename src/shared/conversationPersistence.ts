@@ -112,7 +112,12 @@ export function commitActiveConversation(
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
-  if (existing && sameConversationContent(existing, next)) return conversations;
+  if (existing && sameConversationContent(existing, next)) {
+    if (existing.title === next.title && JSON.stringify(existing.roles) === JSON.stringify(next.roles)) return conversations;
+    // Selecting a chat can repair standby roles or regenerate the title.
+    // Keep such metadata updates in place so they cannot bypass the history budget.
+    return conversations.map(item => item === existing ? { ...next, updatedAt: existing.updatedAt } : item);
+  }
   return [next, ...conversations.filter((conversation) => conversation.id !== active.id)]
     .sort((first, second) => second.updatedAt - first.updatedAt)
     .slice(0, MAX_CONVERSATIONS);
@@ -222,9 +227,7 @@ export function createConversationPersister(options: {
 }
 
 function sameConversationContent(existing: Conversation, next: Conversation): boolean {
-  return existing.title === next.title
-    && existing.mode === next.mode
-    && JSON.stringify(existing.roles) === JSON.stringify(next.roles)
+  return existing.mode === next.mode
     && existing.messages?.length === next.messages.length
     && existing.messages.every((message, index) => message === next.messages[index]
       || JSON.stringify(message) === JSON.stringify(next.messages[index]))

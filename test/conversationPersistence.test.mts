@@ -11,6 +11,7 @@ import {
   prepareNewConversation,
 } from '../src/shared/conversationPersistence.ts';
 import type { ChatMessage, Conversation } from '../src/shared/types.ts';
+import { repairRoles } from '../src/shared/providerSelection.ts';
 
 function conv(id: string, extra: Partial<Conversation> = {}): Conversation {
   return {
@@ -285,4 +286,41 @@ test('selecting an older chat beyond the byte budget never overwrites newer save
   assert.equal(saved === original, true);
   assert.deepEqual(saved.conversations.map(item => item.id), ['recent', 'middle']);
   assert.deepEqual(failures, [true]);
+});
+
+test('standby role repair on selection cannot evict newer chats on autosave', () => {
+  const recent = conv('recent', { updatedAt: 3, messages: [msg('r', 'ai', 'x'.repeat(7_410_000))] });
+  const middle = conv('middle', { updatedAt: 2, messages: [msg('m', 'ai', 'x'.repeat(50_000))] });
+  const old = conv('old', {
+    mode: 'debate', roles: DEFAULT_DEBATE_ROLES,
+    messages: [msg('o', 'user', 'old'), msg('p', 'ai', 'x'.repeat(100_000))],
+  });
+  const history = [recent, middle, old];
+  const original = toPersistPayload(history, 'recent');
+  let saved = original;
+  let pending!: () => void;
+  const failures: boolean[] = [];
+  const saver = createConversationPersister({
+    write: payload => { saved = toPersistPayload(payload.conversations, payload.activeConversationId); },
+    onFailureChange: value => failures.push(value),
+    schedule: fn => { pending = fn; return 1; },
+  });
+  saver.enable();
+  saver.track({ conversations: history, activeConversationId: old.id });
+  saver.flush();
+  const inputs = {
+    conversations: history, activeConversationId: old.id, messages: old.messages,
+    mode: old.mode, roles: repairRoles(DEFAULT_DEBATE_ROLES, 'grok'), providerUrls: {},
+  };
+  const repaired = payloadFromInputs(inputs, 'untitled', 4)!;
+  saver.track(repaired);
+  saver.debounce();
+  pending();
+  assert.deepEqual(failures, [true, true]);
+  assert.equal(saved === original, true);
+  assert.deepEqual(repaired.conversations.map(item => [item.id, item.updatedAt]), [['recent', 3], ['middle', 2], ['old', 1]]);
+  assert.deepEqual(repaired.conversations[2].roles, inputs.roles);
+  const edited = payloadFromInputs({ ...inputs, messages: [...old.messages, msg('q', 'user', 'next')] }, 'untitled', 5)!;
+  assert.equal(edited.conversations[0].id, 'old');
+  assert.equal(edited.conversations[0].updatedAt, 5);
 });
