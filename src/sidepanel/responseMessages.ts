@@ -1,4 +1,4 @@
-import type { AIProvider, ChatMessage } from '../shared/types';
+import type { AIProvider, ChatMessage, WorkflowStatusPayload } from '../shared/types';
 
 // The first event owns attribution, even when the final arrives after a remount.
 export function updateResponse(
@@ -28,4 +28,9 @@ export function interruptResponses(messages: ChatMessage[], warning: string): Ch
   return messages.map(message => message.id.endsWith('-streaming')
     ? { ...message, id: message.id.replace(/-streaming$/, '-interrupted'), content: `${warning}\n\n${message.content}` }
     : message);
+}
+
+export function shouldInterruptResponses(status: Pick<WorkflowStatusPayload, 'done' | 'cancelled'>): boolean {
+  // A tab can close after a chunk and leave only a separate system error.
+  return Boolean(status.done);
 }

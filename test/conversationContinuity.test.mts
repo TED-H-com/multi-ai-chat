@@ -6,7 +6,8 @@ import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript-legacy';
 import { ERROR_MARKER } from '../src/shared/errors.ts';
-import type { ChatMessage } from '../src/shared/types.ts';
+import { interruptResponses, shouldInterruptResponses, updateResponse } from '../src/sidepanel/responseMessages.ts';
+import type { AIProvider, ChatMessage } from '../src/shared/types.ts';
 
 // Production modules import extensionless paths for webpack. Load this one the
 // same way the service-worker harness does, so the test runs the real guard.
@@ -142,4 +143,22 @@ test('replay is empty when every row is dropped by the guard', () => {
     msg('only-streaming', 'ai', 'partial', { provider: 'grok' }),
     msg('only-error', 'ai', '[Error: closed]'),
   ]), undefined);
+});
+
+test('non-cancelled completion stops typing and excludes an unmatched partial from replay', () => {
+  const question = msg('q', 'user', 'Explain');
+  const stream = updateResponse([question], 'chatgpt', 'r', 'partial text', false);
+  const messages = updateResponse(stream, 'system' as AIProvider, 'system:error', 'Error: tab closed', true);
+  const finish = (done: boolean) => shouldInterruptResponses({ done, cancelled: false })
+    ? interruptResponses(messages, `${ERROR_MARKER} Interrupted`)
+    : messages;
+  assert.equal(finish(false), messages);
+  const finished = finish(true);
+  assert.equal(finished[2], messages[2]);
+  const restored: ChatMessage[] = JSON.parse(JSON.stringify(finished));
+  assert.equal(restored[1].id, 'r-interrupted');
+  assert.match(restored[1].content, /partial text/);
+  assert.equal(restored[2].content, 'Error: tab closed');
+  assert.equal(buildConversationReplayContext(restored), buildConversationReplayContext([question]));
+  assert.equal(updateResponse(restored, 'chatgpt', 'r', 'final', true)[1].content, 'final');
 });

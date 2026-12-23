@@ -59,7 +59,7 @@ import {
   activeWorkflowAfterStatus,
   shouldClearStepRecovery,
 } from './stepRecoveryMessages';
-import { interruptResponses, updateResponse } from './responseMessages';
+import { interruptResponses, shouldInterruptResponses, updateResponse } from './responseMessages';
 import ConnectionBar from './components/ConnectionBar';
 import ModeSelector from './components/ModeSelector';
 import RoleConfig from './components/RoleConfig';
@@ -414,6 +414,7 @@ export default function App() {
           if (!status || status.clientId !== clientIdRef.current || status.sessionId !== activeConversationIdRef.current || !status.workflowId) break;
           if (ignoredWorkflowIdsRef.current.has(status.workflowId)) break;
           if (activeWorkflowIdRef.current && activeWorkflowIdRef.current !== status.workflowId) break;
+          if (shouldInterruptResponses(status)) interruptStreams();
           if (status.done) {
             completeWorkflow(status.workflowId, completedWorkflowIdsRef);
             setStepRecovery((current) => {
@@ -425,7 +426,6 @@ export default function App() {
             resolvingRecoveryRef.current = false;
             setIsResolvingRecovery(false);
             if (status.cancelled) {
-              interruptStreams();
               pendingRolesRef.current = {};
               ignoreWorkflow(status.workflowId, ignoredWorkflowIdsRef);
             }
