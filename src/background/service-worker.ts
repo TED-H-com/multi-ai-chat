@@ -956,9 +956,14 @@ async function sendAndWait(
     checkAborted(workflowId);
     const providerError = response.match(/^\[Error:\s*(.+)]$/s);
     if (providerError) {
-      // A scoped terminal error can confirm an insertion failure. The durable
-      // dispatch guard alone is not evidence that the provider clicked Send.
-      const evidence = pendingResponse?.submission ?? submission();
+      // Only errors exclusive to the steps before Send disprove dispatch.
+      const key = decodeError(providerError[1])?.key;
+      const beforeSend = key === 'error.input_not_found' || key === 'error.input_injection_failed'
+        || key === 'error.existing_draft' || key === 'error.response_in_progress'
+        || key === 'error.send_action_unavailable' || key === 'error.send_action_disabled';
+      const evidence = beforeSend && pendingResponse
+        ? pendingResponse.submission
+        : preserveStrongestSubmissionEvidence(submission(), 'uncertain');
       throw new ProviderRequestError(provider, workflowId, requestId, new Error(providerError[1]), true, evidence);
     }
     if (!response.trim()) {

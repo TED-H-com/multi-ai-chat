@@ -1007,7 +1007,7 @@ test('Debate with Meta as pro retries only its failed stage with a fresh request
   const running = app.send('debate', undefined, { roles: META_DEBATE });
   await waitUntil(() => app.sent.length === 1, 'Meta debate opening turn');
   assert.equal(app.sent[0].provider, 'meta');
-  app.fail(app.sent[0], '[Error: quota]');
+  app.fail(app.sent[0], `[Error: ${encodeError('error.input_not_found', { provider: 'meta' })}]`);
   await waitUntil(() => app.broadcasts.some((message) => message.action === 'STEP_RECOVERY_REQUIRED'), 'Debate recovery');
   const recovery = app.broadcasts.find((message) => message.action === 'STEP_RECOVERY_REQUIRED')!.payload;
   assert.equal((await app.command({ action: 'RESOLVE_STEP_RECOVERY', payload: { ...recovery, action: 'retry' } })).ok, true);
@@ -1079,7 +1079,7 @@ test('Roundtable worker retries a failed Meta turn with a fresh request id', asy
   const running = app.send('roundtable', undefined, { roles: META_ROUNDTABLE });
   await waitUntil(() => app.sent.length === 1, 'Meta roundtable first send');
   assert.equal(app.sent[0].provider, 'meta');
-  app.fail(app.sent[0]);
+  app.fail(app.sent[0], `[Error: ${encodeError('error.input_not_found', { provider: 'meta' })}]`);
   await waitUntil(() => app.broadcasts.some((message) => message.action === 'STEP_RECOVERY_REQUIRED'), 'Meta recovery prompt');
   const recovery = app.broadcasts.find((message) => message.action === 'STEP_RECOVERY_REQUIRED')!.payload;
   assert.equal(recovery.provider, 'meta');
