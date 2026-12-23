@@ -897,6 +897,11 @@ async function sendAndWait(
       const prompt = appendResponseLanguagePolicy(text);
       await sendToProvider(provider, prompt, requestId, workflowId);
     } catch (error) {
+      // The document probe can fail before dispatch with the same error. Once
+      // bound, a lost acknowledgement may hide a successful submission.
+      if (pendingResponse?.documentId && decodeError(errorMessage(error))?.key === 'error.send_unconfirmed') {
+        pendingResponse.submission = preserveStrongestSubmissionEvidence(pendingResponse.submission, 'uncertain');
+      }
       rejectResponseWaiter(requestId, error instanceof Error ? error : new Error(String(error)));
       await responsePromise.catch(() => {});
       throw error;
