@@ -397,3 +397,67 @@ test('switching to a chat saved mid-stream shows its reply as partial', () => {
     assert.deepEqual(lastMessage(panel), { id: 'r-interrupted', content: PARTIAL });
   });
 });
+
+function connect(panel: ReturnType<typeof mountPanel>, missing: string[] = []) {
+  panel.receive({
+    action: 'CONNECTIONS_UPDATE',
+    payload: Object.fromEntries(ALL_PROVIDERS.map(provider => [provider, { provider, status: missing.includes(provider) ? 'disconnected' : 'connected' }])),
+  });
+  panel.render();
+}
+
+const sorted = (values: string[]) => [...values].sort((a, b) => a.localeCompare(b));
+
+function finishTurn(panel: ReturnType<typeof mountPanel>, submitted: string[]) {
+  const scope = panel.sent.at(-1);
+  for (const provider of submitted) {
+    panel.receive({
+      action: 'WORKFLOW_DIAGNOSTIC', provider,
+      payload: { clientId: scope.clientId, sessionId: scope.sessionId, workflowId: scope.workflowId, provider, stage: 'prompt_sent', submission: 'submitted' },
+    });
+    panel.receive({ action: 'RESPONSE_DONE', workflowId: scope.workflowId, provider, requestId: `${scope.workflowId}-${provider}`, payload: `${provider} answer` });
+  }
+  panel.receive({ action: 'WORKFLOW_STATUS', payload: { ...scope, key: '', done: true } });
+  panel.render();
+}
+
+test('a provider that missed a turn gets the earlier answers when it joins, and nobody gets them twice', () => {
+  const panel = mountPanel({ ...chat('empty'), messages: [], title: t('session.untitled') });
+  connect(panel, ['gemini']);
+  panel.ui.InputBar.onSend('first');
+  panel.render();
+  assert.equal(panel.sent[0].context.includeAssistant, false);
+  finishTurn(panel, ['chatgpt', 'claude', 'grok']);
+
+  // Still away: the ready providers continue without a replay.
+  panel.ui.InputBar.onSend('second');
+  panel.render();
+  assert.equal(panel.sent[1].context.includeAssistant, false);
+  assert.deepEqual(sorted(panel.sent[1].targets), ['chatgpt', 'claude', 'grok']);
+  finishTurn(panel, ['chatgpt', 'claude', 'grok']);
+
+  connect(panel);
+  panel.ui.InputBar.onSend('third');
+  panel.render();
+  assert.equal(panel.sent[2].context.includeAssistant, true);
+  assert.deepEqual(sorted(panel.sent[2].targets), ['chatgpt', 'claude', 'gemini', 'grok']);
+  finishTurn(panel, ['chatgpt', 'claude', 'gemini', 'grok']);
+
+  panel.ui.InputBar.onSend('fourth');
+  panel.render();
+  assert.equal(panel.sent[3].context.includeAssistant, false);
+});
+
+test('a provider that answered earlier but failed one turn is caught up on the next', () => {
+  const panel = mountPanel({ ...chat('empty'), messages: [], title: t('session.untitled') });
+  panel.ui.InputBar.onSend('first');
+  panel.render();
+  finishTurn(panel, ['chatgpt', 'claude', 'gemini', 'grok']);
+  panel.ui.InputBar.onSend('second');
+  panel.render();
+  assert.equal(panel.sent[1].context.includeAssistant, false);
+  finishTurn(panel, ['chatgpt', 'claude', 'grok']);
+  panel.ui.InputBar.onSend('third');
+  panel.render();
+  assert.equal(panel.sent[2].context.includeAssistant, true);
+});

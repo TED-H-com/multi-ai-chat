@@ -581,7 +581,10 @@ export default function App() {
     // The worker fans out one shared context and reports submission per provider.
     // oxlint-disable-next-line react/immutability -- Send runs after render has computed readiness.
     const { includeAssistant, targets } = planReplay(replayProviders, readiness.ready, mode === 'free' ? freeTargets : undefined);
-    replayWorkflowIdRef.current = includeAssistant ? workflowScope.workflowId : undefined;
+    // A provider that does not confirm this turn has missed it. Keep it marked
+    // so the next turn it joins carries the answers it never saw.
+    replayWorkflowIdRef.current = workflowScope.workflowId;
+    setReplayProviders(PROVIDERS);
     const context = buildConversationReplayContext(messages, { includeAssistant });
     setMessages((current) => [...current, { id: `user-${crypto.randomUUID()}`, role: 'user', content: text, timestamp: Date.now() }]);
     setIsProcessing(true);
