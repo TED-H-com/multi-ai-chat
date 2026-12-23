@@ -74,7 +74,13 @@ export function serializeResponseText(root: Element, options: SerializationOptio
   // Replacer function, not a string: `$&`, `$'` and `` $` `` inside a code block would be
   // expanded by String.replace as substitution patterns, rewriting the code that gets restored.
   return context.protectedBlocks.reduce(
-    (text, block, index) => text.replace(protectedToken(index), () => block),
+    (text, block, index) => text.replace(protectedToken(index), (_, offset: number) => {
+      // The token already has its quote or list prefix. Repeat quote markers
+      // and indent past the list marker on every subsequent line of code.
+      const prefix = text.slice(text.lastIndexOf('\n', offset) + 1, offset);
+      const continuation = prefix.replace(/[^ >]/g, ' ');
+      return continuation ? block.split('\n').join(`\n${continuation}`) : block;
+    }),
     serialized,
   );
 }

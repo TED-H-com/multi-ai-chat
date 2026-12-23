@@ -247,3 +247,28 @@ test('link labels and inline code exclude decorative titles and hidden copies of
 
   assert.equal(serializeResponseText(answer), '[Docs](https://example.org/docs) say to use `x  +  y`');
 });
+
+test('code stays inside its quote or list item through the closing fence', () => {
+  const answer = element('div', [
+    element('blockquote', [element('pre', [element('code', ['if ok:\n    run()'], { 'data-lang': 'python' })])]),
+    element('ol', [
+      element('li', [element('pre', ['echo "$&"'])]),
+      element('li', ['Check the output']),
+    ]),
+    element('p', ['End']),
+  ], { class: 'font-claude-response' });
+
+  assert.equal(extractResponseContent(answer), [
+    '> ```python',
+    '> if ok:',
+    '>     run()',
+    '> ```',
+    '',
+    '1. ```',
+    '   echo "$&"',
+    '   ```',
+    '2. Check the output',
+    '',
+    'End',
+  ].join('\n'));
+});
