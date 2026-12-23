@@ -1314,7 +1314,8 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
   if (waiter.documentId) pendingReplyUrls.set(waiter, sender.tab.url);
   if (done) waiter.settling = true;
   const response = done ? normalizeCompletedProviderResponse(waiter, message.payload) : message.payload;
-  const responseError = done ? decodeError(response) : null;
+  // Plain errors also use this envelope. A successful answer can quote an i18n example.
+  const responseError = done && /^\[Error:.*]$/s.test(response);
   // Content messages also reach extension pages directly. The panel consumes only
   // this validated relay; keep chunks and completion ordered before advancing.
   waiter.relayTail = waiter.relayTail.then(async () => {
@@ -1322,7 +1323,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
     if (!waiter.deliveryAccepted || responseWaiters.get(requestId) !== waiter) return;
     const responseUrl = pendingReplyUrls.get(waiter);
     if (responseUrl && activeWorkflowId === waiter.workflowId
-      && (waiter.submission === 'submitted' || (done && !/^\[Error:.*]$/s.test(response)))) {
+      && (waiter.submission === 'submitted' || (done && !responseError))) {
       recordProviderUrl(waiter.provider, requestId, responseUrl, !done);
     }
     await chrome.runtime.sendMessage({
@@ -1341,7 +1342,7 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
       stage: responseError ? 'response_error' : 'response_extracted',
       submission: waiter.submission,
       ...(responseError
-        ? { failureKind: classifyProviderFailure(response), failureCode: responseError.key }
+        ? { failureKind: classifyProviderFailure(response), failureCode: decodeError(response)?.key ?? 'unstructured_provider_error' }
         : { responseLength: response.length }),
     });
     waiter.resolve(response);

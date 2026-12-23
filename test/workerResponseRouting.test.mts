@@ -205,3 +205,24 @@ test('Free emits one system error for multiple undelivered failures when no targ
   assert.match(system.payload, /already responding/);
   assert.equal(done.find(message => message.requestId === gemini.requestId).payload, '[Error: quota]');
 });
+
+test('Free reports a plain page error as failed and prose quoting an i18n example as extracted', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  const running = app.send('free', ['chatgpt', 'grok']);
+  await setImmediate();
+  const answer = 'For this translation, use i18n:{"key":"Example from the answer"}.';
+  app.fail(app.sent.find(message => message.provider === 'chatgpt'), '[Error: quota]');
+  app.complete(app.sent.find(message => message.provider === 'grok'), answer);
+  await running;
+
+  // The panel clears a provider's replay flag on response_extracted.
+  const events = diagnostics(app);
+  const stages = Object.fromEntries(events.map(event => [event.provider, event.stage]));
+  assert.deepEqual(stages, { chatgpt: 'response_error', grok: 'response_extracted' });
+  assert.equal(events.find(event => event.provider === 'chatgpt').failureKind, 'quota_or_rate_limit');
+  assert.equal(events.find(event => event.provider === 'grok').responseLength, answer.length);
+  assert.doesNotMatch(JSON.stringify(events), /Example from the answer/);
+});
