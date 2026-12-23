@@ -163,6 +163,8 @@ const sessionNavigationProviders = new Map<AIProvider, {
 let sessionNavigationFailure: Error | undefined;
 // notes: 只有這輪流程真的送過訊息的 provider 才需要記網址；其餘分頁與這個對話無關
 const workflowProviders = new Map<AIProvider, string>();
+// Replies can wait for delivery acknowledgement while newer state reports arrive.
+const pendingReplyUrls = new WeakMap<ResponseWaiter, string>();
 let workflowAborted = false;
 let activeWorkflowId: string | undefined;
 let activeSessionId: string | undefined;
@@ -1001,13 +1003,14 @@ function relayProviderRequestState(message: ExtensionMessage, sender: chrome.run
     || (payload.submission !== 'not_submitted' && payload.submission !== 'uncertain' && payload.submission !== 'submitted')) return;
   const state = payload.state;
   if (!shouldAcceptProviderState(waiter.providerState, state)) return;
-  if (payload.submission === 'submitted' && waiter.documentId && activeWorkflowId === waiter.workflowId) {
-    workflowProviders.set(waiter.provider, sender.tab.url);
-  }
   waiter.providerState = state;
   waiter.submission = preserveStrongestSubmissionEvidence(
     waiter.submission, preserveStrongestSubmissionEvidence(payload.submission, submissionEvidenceForState(state)),
   );
+  if (waiter.submission === 'submitted' && waiter.documentId && activeWorkflowId === waiter.workflowId) {
+    pendingReplyUrls.delete(waiter);
+    workflowProviders.set(waiter.provider, sender.tab.url);
+  }
   void checkpointProviderState(message.requestId, state, waiter.submission, waiter.documentId).catch(() => {
     // The awaited attempt checkpoint still guards against replay on restart.
     console.warn('Could not persist provider request state', { provider: waiter.provider, state });
@@ -1054,11 +1057,11 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
     || !sender.tab.url || getProviderFromUrl(sender.tab.url) !== waiter.provider
     || (waiter.documentId !== undefined && (sender.documentId !== waiter.documentId || sender.frameId !== 0))) return;
   const done = message.action === 'RESPONSE_DONE';
-  const responseUrl = sender.tab.url;
   const requiresText = activeCheckpoint?.workflowId === waiter.workflowId
     && (activeCheckpoint.mode === 'coding' || activeCheckpoint.mode === 'roundtable');
   const missingText = isMissingWorkflowText(message.payload);
   if (!done && requiresText && missingText) return;
+  if (waiter.documentId) pendingReplyUrls.set(waiter, sender.tab.url);
   if (done) waiter.settling = true;
   const response = done ? normalizeCompletedProviderResponse(waiter, message.payload) : message.payload;
   const responseError = done ? decodeError(response) : null;
@@ -1067,7 +1070,9 @@ function relayProviderResponse(message: ExtensionMessage, sender: chrome.runtime
   waiter.relayTail = waiter.relayTail.then(async () => {
     await waiter.deliveryReady;
     if (!waiter.deliveryAccepted || responseWaiters.get(requestId) !== waiter) return;
-    if (done && waiter.documentId && activeWorkflowId === waiter.workflowId && !/^\[Error:.*]$/s.test(response)) {
+    const responseUrl = pendingReplyUrls.get(waiter);
+    if (responseUrl && activeWorkflowId === waiter.workflowId
+      && (waiter.submission === 'submitted' || (done && !/^\[Error:.*]$/s.test(response)))) {
       workflowProviders.set(waiter.provider, responseUrl);
     }
     await chrome.runtime.sendMessage({

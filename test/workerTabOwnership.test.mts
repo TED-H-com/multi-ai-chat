@@ -210,6 +210,95 @@ test('URL capture requires submission evidence even after an early acknowledgeme
   assert.equal((await app.command(getUrls)).chatgpt, savedChat);
 });
 
+test('an error reply saves the ChatGPT thread created after submission on the entry page', async (t) => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  const entry = 'https://chatgpt.com/';
+  const thread = 'https://chatgpt.com/c/abc';
+  app.updateTab(1, { url: entry });
+  const running = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 1, 'Free request');
+  const request = app.sent[0];
+  app.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
+    state: 'submission_accepted', submission: 'submitted',
+  } }, { tab: { id: 1, url: entry } });
+  assert.equal((await app.command(getUrls)).chatgpt, entry);
+  app.updateTab(1, { url: thread });
+  app.fail(request);
+  await running;
+  assert.equal((await app.command(getUrls)).chatgpt, thread);
+});
+
+test('submitted requests follow chunks and later accepted states from the bound document', async (t) => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  const running = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 1, 'Free request');
+  const request = app.sent[0];
+  const state = { ...request, action: 'PROVIDER_REQUEST_STATE' };
+  const chunk = { ...request, action: 'RESPONSE_CHUNK', payload: 'partial' };
+  app.receive({ ...state, payload: { state: 'submission_accepted', submission: 'submitted' } },
+    { tab: { id: 1, url: 'https://chatgpt.com/' } });
+  app.updateTab(1, { url: savedChat });
+  app.receive(chunk, { tab: { id: 1, url: savedChat } });
+  await flush();
+  assert.equal((await app.command(getUrls)).chatgpt, savedChat);
+  const canonical = 'https://chatgpt.com/c/canonical';
+  app.updateTab(1, { url: canonical });
+  app.receive({ ...state, payload: { state: 'recoverable_failure', submission: 'not_submitted' } },
+    { tab: { id: 1, url: canonical } });
+  app.receive(chunk, { tab: { id: 1, url: savedChat }, frameId: 0, documentId: 'other-document' });
+  await flush();
+  assert.equal((await app.command(getUrls)).chatgpt, canonical);
+  app.fail(request);
+  await running;
+});
+
+test('a queued chunk cannot overwrite a newer thread URL from a state report', async (t) => {
+  const app = worker({}, false);
+  const acknowledgement = Promise.withResolvers<{ ok: boolean }>();
+  t.after(() => { acknowledgement.resolve({ ok: true }); app.close(); });
+  await app.ready;
+  app.holdSendAcknowledgements(() => acknowledgement.promise);
+  const running = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 1, 'Free request');
+  const request = app.sent[0];
+  const entry = { tab: { id: 1, url: 'https://chatgpt.com/' } };
+  app.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
+    state: 'submission_accepted', submission: 'submitted',
+  } }, entry);
+  app.receive({ ...request, action: 'RESPONSE_CHUNK', payload: 'partial' }, entry);
+  app.updateTab(1, { url: savedChat });
+  app.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
+    state: 'generating', submission: 'submitted',
+  } }, { tab: { id: 1, url: savedChat } });
+  acknowledgement.resolve({ ok: true });
+  await waitUntil(() => app.broadcasts.some(message => message.action === 'RESPONSE_CHUNK'), 'queued chunk');
+  app.removeTab(1);
+  await running;
+  assert.equal((await app.command(getUrls)).chatgpt, savedChat);
+});
+
+test('a chunk and an error without confirmed submission save no link', async (t) => {
+  const app = worker({}, false);
+  t.after(app.close);
+  await app.ready;
+  app.updateTab(1, { url: savedChat });
+  const running = app.send('free', ['chatgpt']);
+  await waitUntil(() => app.sent.length === 1, 'Free request');
+  const request = app.sent[0];
+  const sender = { tab: { id: 1, url: savedChat } };
+  app.receive({ ...request, action: 'PROVIDER_REQUEST_STATE', payload: {
+    state: 'submission_pending', submission: 'uncertain',
+  } }, sender);
+  app.receive({ ...request, action: 'RESPONSE_CHUNK', payload: 'partial' }, sender);
+  app.fail(request);
+  await running;
+  assert.deepEqual(Object.keys(await app.command(getUrls)), []);
+});
+
 test('a completed Free reply keeps the submitting tab’s URL after a fresh tab takes over', async (t) => {
   const app = worker();
   t.after(app.close);
