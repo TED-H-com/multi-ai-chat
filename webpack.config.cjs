@@ -2,7 +2,8 @@ const path = require('path');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
-module.exports = {
+module.exports = (_env, { mode } = {}) => ({
+  devtool: mode === 'development' ? 'cheap-module-source-map' : false,
   entry: {
     react: ['react', 'react-dom/client', 'react/jsx-runtime'],
     sidepanel: { import: './src/sidepanel/index.tsx', dependOn: 'react' },
@@ -52,4 +53,4 @@ module.exports = {
   optimization: {
     splitChunks: false,
   },
-};
+});

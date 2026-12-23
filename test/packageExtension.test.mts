@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { load } from 'js-yaml';
+import webpack from 'webpack';
+import webpackConfig from '../webpack.config.cjs';
 
 const version = '0.5.0';
 const filename = `multi-ai-chat-store-v${version}.zip`;
@@ -86,4 +88,15 @@ test('the Store workflow blocks a mismatched release checksum before any upload'
   const mismatch = run();
   assert.notEqual(mismatch.status, 0);
   assert.match(mismatch.stderr, /checksum/i);
+});
+
+test('development source maps avoid eval under MV3 and production keeps source maps off', () => {
+  function devtool(mode: string) {
+    const config = typeof webpackConfig === 'function' ? webpackConfig({}, { mode }) : webpackConfig;
+    const options = webpack.config.getNormalizedWebpackOptions({ ...config, mode });
+    webpack.config.applyWebpackOptionsDefaults(options);
+    return options.devtool;
+  }
+  assert.doesNotMatch(JSON.stringify(devtool('development')), /eval/);
+  assert.equal(devtool('production'), false);
 });
