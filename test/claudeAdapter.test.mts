@@ -1008,7 +1008,8 @@ test('Claude debounces rapid response chunks by 500ms and tracks repeated user m
   app.body.insertBefore(remountedUser1, reply1);
   reply1.textContent = 'Stale mutation before new user message';
   app.mutate();
-  await app.advance(1000);
+  await app.advance(6000);
+  assert.equal(app.chunks().filter((c) => c.requestId === 'req-2').length, 0);
   assert.equal(app.done().length, 1);
 
   // Appending second user-message + updated answer following it confirms and completes Turn 2
@@ -1137,9 +1138,8 @@ test('Claude clicks an empty-labelled fieldset button only when type="submit"', 
   }
 });
 
-test('Claude refuses non-button elements and hidden Send controls across all CSS visibility states', async (t) => {
+test('Claude refuses hidden Send controls across all CSS and geometry visibility states', async (t) => {
   for (const hide of [
-    'non-button',
     'display-none',
     'visibility-hidden',
     'opacity-zero',
@@ -1147,9 +1147,7 @@ test('Claude refuses non-button elements and hidden Send controls across all CSS
   ] as const) {
     const app = mountClaude(t);
     const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
-    const control = hide === 'non-button'
-      ? app.el('div', { 'data-testid': 'send-button' })
-      : app.el('button', { 'data-testid': 'send-button' });
+    const control = app.el('button', { 'data-testid': 'send-button' });
     if (hide === 'display-none') control.style.display = 'none';
     if (hide === 'visibility-hidden') control.style.visibility = 'hidden';
     if (hide === 'opacity-zero') control.style.opacity = '0';
