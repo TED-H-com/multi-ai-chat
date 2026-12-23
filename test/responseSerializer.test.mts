@@ -374,8 +374,18 @@ test('a code block with a hidden preview keeps the line boundaries of its visibl
   const original = scope.getComputedStyle;
   const display: Record<string, string> = { line: 'block', gone: 'none' };
   scope.getComputedStyle = (node: Element) => ({ display: display[node.getAttribute('class') ?? ''] ?? 'inline' });
+  // A line break that is not displayed does not split a line.
+  const hiddenBreak = element('pre', [
+    preview(),
+    'one ',
+    element('br', [], { class: 'gone' }),
+    'line',
+    element('br', []),
+    'next',
+  ]);
   try {
     assert.equal(serializeResponseText(element('div', [spans])), '```\nfirst\nsecond\n```');
+    assert.equal(serializeResponseText(element('div', [hiddenBreak])), '```\none line\nnext\n```');
   } finally {
     scope.getComputedStyle = original;
   }

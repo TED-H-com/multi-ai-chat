@@ -269,12 +269,12 @@ function codeText(element: Element): string {
     const childElement = child as Element;
     if (child.nodeType !== ELEMENT_NODE || typeof childElement.tagName !== 'string') continue;
     if (isOmitted(childElement)) continue;
+    const display = typeof getComputedStyle === 'function' ? getComputedStyle(childElement).display : '';
+    if (display === 'none') continue;
     if (tagName(childElement) === 'BR') {
       output += '\n';
       continue;
     }
-    const display = typeof getComputedStyle === 'function' ? getComputedStyle(childElement).display : '';
-    if (display === 'none') continue;
     const isBlock = display ? !/^(?:inline|contents|ruby|table-cell)/.test(display) : BLOCK_TAGS.has(tagName(childElement));
     if (isBlock) endLine();
     output += childElement.querySelector?.(OMITTED_SELECTOR)
