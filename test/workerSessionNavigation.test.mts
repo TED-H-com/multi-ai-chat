@@ -261,3 +261,137 @@ for (const action of ['remove', 'replace'] as const) {
     assert.equal(app.pendingTimerCount(), 0);
   });
 }
+
+const reset = { action: 'RESET_PROVIDER_SESSIONS', payload: { providers: ['chatgpt'] } };
+
+async function openFreshChat(app: ReturnType<typeof worker>) {
+  await app.ready;
+  app.updateTab(1, { url: original, status: 'complete' });
+  assert.equal((await app.command({ action: 'OPEN_LOGIN', provider: 'chatgpt', payload: { fresh: true } })).ok, true);
+  app.updateTab(101, { url: first, status: 'complete' });
+  await flush();
+}
+
+test('closing the owner during the outgoing probe fails New Chat until Retry resets the replacement', async t => {
+  const app = chat();
+  const probe = Promise.withResolvers<void>();
+  t.after(() => { probe.resolve(); app.close(); });
+  await openFreshChat(app);
+  app.holdDocumentProbes(() => probe.promise);
+  const switching = app.command(reset);
+  await waitUntil(() => app.scriptExecutions.some(call => call.target.tabId === 101), 'outgoing probe');
+  app.removeTab(101);
+  await flush();
+  app.holdDocumentProbes();
+  probe.resolve();
+  const result = await switching;
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.tabId), []);
+  assert.equal(result.ok, false);
+  assert.deepEqual(app.navigated, []);
+
+  assert.equal((await app.command(reset)).ok, true);
+  assert.deepEqual(app.navigated, [1]);
+  app.setDocumentId(1, 'reset');
+  app.updateTab(1, { url: 'https://chatgpt.com/', status: 'complete' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['reset']);
+});
+
+test('an external sign-in redirect does not hand the restored conversation to an older tab', async t => {
+  const app = chat();
+  t.after(app.close);
+  await openFreshChat(app);
+  app.holdNavigations(async () => { app.setPendingUrl(101, second); });
+  assert.equal((await app.command(restore(second))).ok, true);
+  app.setPendingUrl(101);
+  app.setDocumentId(101, 'login');
+  app.updateTab(101, { url: 'https://auth.openai.com/log-in', status: 'complete' });
+  await app.command({ action: 'GET_CONNECTIONS' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.tabId), []);
+
+  app.setDocumentId(101, 'signed-in');
+  app.updateTab(101, { url: second, status: 'complete' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.tabId), [101]);
+});
+
+test('a replacement during the tab update fails the switch and clears the recheck', async t => {
+  const app = chat();
+  const update = Promise.withResolvers<void>();
+  t.after(() => { update.resolve(); app.close(); });
+  await openFreshChat(app);
+  app.holdNavigations(() => update.promise);
+  const switching = app.command(reset);
+  await waitUntil(() => app.navigated.includes(101), 'reset update');
+  app.replaceTab(101, 201);
+  await flush();
+  update.resolve();
+  assert.equal((await switching).ok, false);
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
+test('a new owner chosen explicitly during sign-in stays selected when the redirect returns', async t => {
+  const app = chat();
+  t.after(app.close);
+  await openFreshChat(app);
+  app.holdNavigations(async () => { app.setPendingUrl(101, second); });
+  await app.command(restore(second));
+  app.setPendingUrl(101);
+  app.updateTab(101, { url: 'https://auth.openai.com/log-in', status: 'complete' });
+  await flush();
+  assert.equal((await app.command({ action: 'OPEN_LOGIN', provider: 'chatgpt', payload: { fresh: true } })).ok, true);
+  app.updateTab(102, { status: 'complete' });
+  app.updateTab(101, { url: second, status: 'complete' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.tabId), [102]);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
+test('Back from external sign-in restores a single tab with its original document', async t => {
+  const app = chat();
+  t.after(app.close);
+  await app.ready;
+  const cached = app.documentId(1);
+  app.updateTab(1, { url: original, status: 'complete' });
+  app.holdNavigations(async () => { app.setPendingUrl(1, first); });
+  await app.command(restore(first));
+  app.setPendingUrl(1);
+  app.setDocumentId(1, 'external');
+  app.updateTab(1, { url: 'https://auth.openai.com/log-in', status: 'complete' });
+  await app.command({ action: 'GET_CONNECTIONS' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.equal(app.sent.length, 0);
+  app.setDocumentId(1, cached);
+  app.updateTab(1, { url: original, status: 'complete' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), [cached]);
+});
+
+test('a single tab can return from a sign-in redirect that started before update acceptance', async t => {
+  const app = chat();
+  t.after(app.close);
+  await app.ready;
+  app.updateTab(1, { url: original, status: 'complete' });
+  app.holdNavigations(async () => {
+    app.setDocumentId(1, 'external');
+    app.updateTab(1, { url: 'https://auth.openai.com/log-in', status: 'loading' });
+    await app.command({ action: 'GET_CONNECTIONS' });
+    await flush();
+  });
+  assert.equal((await app.command(restore(first))).ok, true);
+  app.setDocumentId(1, 'signed-in');
+  app.updateTab(1, { url: first, status: 'complete' });
+  await flush();
+  await app.send('free', ['chatgpt']);
+  assert.deepEqual(app.sent.map(message => message.documentId), ['signed-in']);
+});

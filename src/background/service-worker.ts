@@ -157,6 +157,7 @@ const workflowLifecycle = new WorkflowLifecycleRegistry();
 interface SessionNavigation {
   tabId: number;
   accepted: boolean;
+  otherTabIds?: number[];
   outgoingDocumentId?: string;
   outgoingUrl?: string;
   retry?: ReturnType<typeof setTimeout>;
@@ -247,6 +248,13 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   for (const candidate of PROVIDERS) {
     if (candidate === provider || connections[candidate].tabId !== tabId) continue;
     rejectWaitersForProvider(candidate, new Error(encodeError('error.navigated_away', { provider: candidate })));
+    const navigation = sessionNavigationProviders.get(candidate);
+    if (!provider && navigation?.otherTabIds && (!navigation.accepted || navigation.otherTabIds.length > 0)) {
+      // An external sign-in page can return to this tab. Keep older chats out.
+      if (updateConnection(candidate, { provider: candidate, tabId, status: 'disconnected' })) broadcastConnections();
+      continue;
+    }
+    clearSessionNavigation(candidate);
     releasedOwner = updateConnection(candidate, connectionAfterTabRelease(connections[candidate], candidate, tabId)) || releasedOwner;
   }
 
@@ -276,6 +284,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (unavailable) {
     if (isOwner) {
       rejectWaitersForProvider(provider, new Error(encodeError('error.reloaded', { provider })));
+      clearSessionNavigation(provider);
       updateConnection(provider, connectionAfterTabRelease(current, provider, tabId));
       broadcastConnections();
     }
@@ -318,6 +327,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   for (const provider of PROVIDERS) {
     if (connections[provider].tabId === tabId) {
       rejectWaitersForProvider(provider, new Error(encodeError('error.tab_closed', { provider })));
+      clearSessionNavigation(provider);
       releasedOwner = updateConnection(provider, connectionAfterTabRelease(connections[provider], provider, tabId)) || releasedOwner;
     }
   }
@@ -333,6 +343,7 @@ chrome.tabs.onReplaced?.addListener((_addedTabId, removedTabId) => {
   for (const provider of PROVIDERS) {
     if (connections[provider].tabId !== removedTabId) continue;
     rejectWaitersForProvider(provider, new Error(encodeError('error.reloaded', { provider })));
+    clearSessionNavigation(provider);
     releasedOwner = updateConnection(
       provider,
       connectionAfterTabRelease(connections[provider], provider, removedTabId),
@@ -740,6 +751,9 @@ function updateConnection(provider: AIProvider, next: AIConnection): boolean {
   if (sameConnection(connections[provider], next)) return false;
   const previous = connections[provider];
   if (previous.tabId !== next.tabId) {
+    // A refresh can lose sight of the owner during a redirect. Explicit releases clear the switch first.
+    const navigation = sessionNavigationProviders.get(provider);
+    if (navigation?.otherTabIds && (next.tabId ? navigation.otherTabIds.includes(next.tabId) : !navigation.accepted)) return false;
     clearSessionNavigation(provider);
     lastStatusDocuments.delete(provider);
   }
@@ -854,6 +868,7 @@ async function navigateProviderSessions(
     sessionNavigationFailure = discoveryError;
     throw discoveryError;
   }
+  const openTabs = chrome.tabs.query({}).catch(() => []);
   const results = await Promise.allSettled(providers.map(async (provider) => {
     const savedUrl = urls[provider];
     const url = providerSessionUrl(provider, savedUrl);
@@ -864,17 +879,27 @@ async function navigateProviderSessions(
     const navigation: SessionNavigation = { tabId, accepted: false };
     sessionNavigationProviders.set(provider, navigation);
     updateConnection(provider, { provider, status: 'checking', tabId });
+    const tabs = await openTabs;
+    const currentUrl = tabs.find(tab => tab.id === tabId)?.url
+      ?? await chrome.tabs.get(tabId).then(tab => tab?.url, () => undefined);
     // A destination that differs from the current URL only by its fragment
     // keeps the same document, so there is no outgoing page to wait out.
-    const currentUrl = await chrome.tabs.get(tabId).then(tab => tab?.url, () => undefined);
     const sameDocument = staysInSameDocument(currentUrl, url);
     if (!sameDocument) {
       navigation.outgoingDocumentId = await currentTopFrameDocumentId(tabId) ?? lastStatusDocuments.get(provider);
     }
-    if (connections[provider].tabId !== tabId) return;
+    const ownerChanged = new Error(encodeError('error.reloaded', { provider }));
+    if (sessionNavigationProviders.get(provider) !== navigation) throw ownerChanged;
     try {
+      if (currentUrl && getProviderFromUrl(currentUrl) !== provider) {
+        throw new Error(encodeError('error.navigated_away', { provider }));
+      }
+      // Exclude pre-existing alternatives while allowing an explicitly opened fresh tab.
+      navigation.otherTabIds = tabs.flatMap(tab => (
+        tab.id && tab.id !== tabId && getProviderFromUrl(tab.url || tab.pendingUrl || '') === provider ? [tab.id] : []
+      ));
       const tab = await chrome.tabs.update(tabId, { url });
-      if (sessionNavigationProviders.get(provider) !== navigation) return;
+      if (sessionNavigationProviders.get(provider) !== navigation) throw ownerChanged;
       navigation.accepted = true;
       if (!sameDocument && !tab?.pendingUrl && tab?.status !== 'loading') {
         // An earlier restore can commit between the outgoing probe and this update.
@@ -889,8 +914,10 @@ async function navigateProviderSessions(
       }, STATUS_PROBE_RETRY_MS);
       void checkSessionNavigation(provider, navigation);
     } catch (error) {
-      clearSessionNavigation(provider);
-      if (connections[provider].tabId === tabId) updateConnection(provider, { provider, status: 'disconnected', tabId });
+      if (sessionNavigationProviders.get(provider) === navigation) {
+        clearSessionNavigation(provider);
+        updateConnection(provider, { provider, status: 'disconnected', tabId });
+      }
       throw error;
     }
   }));
@@ -909,7 +936,7 @@ async function checkSessionNavigation(
 ): Promise<void> {
   if (!navigation.accepted) return;
   const tab = await chrome.tabs.get(navigation.tabId).catch(() => undefined);
-  if (!tab || sessionNavigationProviders.get(provider) !== navigation) return;
+  if (!tab?.url || getProviderFromUrl(tab.url) !== provider || sessionNavigationProviders.get(provider) !== navigation) return;
   if (tab.pendingUrl || tab.status !== 'complete') {
     if (tab.pendingUrl || tab.status === 'loading') navigation.outgoingUrl = undefined;
     return;
