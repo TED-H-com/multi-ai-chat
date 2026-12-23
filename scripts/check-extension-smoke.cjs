@@ -50,7 +50,7 @@ function metaHtml(kind) {
     return `<!doctype html><html><head><meta charset="utf-8"><title>Meta AI fixture login wall</title>
 <style>body{font:16px sans-serif}[role=dialog]{position:fixed;inset:0;background:#fff;padding:24px}</style></head>
 <body>
-  <textarea data-testid="composer-input" aria-label="Ask Meta AI">blocked</textarea>
+  <textarea data-testid="composer-input" aria-label="Ask Meta AI" inert>blocked</textarea>
   <div role="dialog" aria-modal="true">
     <p>Sign in to continue</p>
     <button data-testid="login-button">Log in</button>
@@ -63,7 +63,7 @@ function metaHtml(kind) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Meta AI fixture</title>
 <style>
   body{font:16px sans-serif;margin:16px}
-  [data-testid="composer-input"],button{display:block;width:480px;min-height:40px;margin:8px 0}
+  [data-testid="composer-input"],button:not([hidden]){display:block;width:480px;min-height:40px;margin:8px 0}
 </style></head>
 <body>
 ${editor}
@@ -100,6 +100,9 @@ function startGeneration(prompt) {
   document.getElementById('thread').appendChild(user);
   const answer = document.createElement('div');
   answer.setAttribute('data-testid', 'assistant-message');
+  const content = document.createElement('div');
+  content.className = 'ur-markdown';
+  answer.appendChild(content);
   document.getElementById('thread').appendChild(answer);
   const stopRun = /META-QC-STOP/.test(text);
   window.__metaFixture.finish = () => { clearInterval(timer); stop.hidden = true; send.hidden = false; window.__metaFixture.sending = false; };
@@ -110,7 +113,7 @@ function startGeneration(prompt) {
   timer = setInterval(() => {
     if (window.__metaFixture.stopped) { clearInterval(timer); return; }
     const next = parts[Math.min(index, parts.length - 1)];
-    answer.textContent = next;
+    content.textContent = next;
     window.__metaFixture.chunks.push(next);
     index += 1;
     if (!stopRun && index >= parts.length) {
