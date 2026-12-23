@@ -1359,6 +1359,7 @@ async function abortWorkflow(targetWorkflowId = activeWorkflowId): Promise<void>
 
 function releaseWorkflow(workflowId: string): void {
   if (activeWorkflowId !== workflowId) return;
+  finishRestoreReadiness?.();
   activeWorkflowId = undefined;
   activeSessionId = undefined;
   activeClientId = undefined;
@@ -1691,7 +1692,7 @@ async function restoreCheckpointedWorkflow(
       },
     }));
     checkAborted(checkpoint.workflowId);
-    await initialReadiness;
+    await waitForRestoreReadiness();
     checkAborted(checkpoint.workflowId);
     await reconcileCheckpointRequest();
     checkAborted(checkpoint.workflowId);
@@ -1731,6 +1732,31 @@ async function restoreCheckpointedWorkflow(
     }
     workflowLifecycle.finish(checkpoint.workflowId);
   }
+}
+
+let finishRestoreReadiness: (() => void) | undefined;
+
+function waitForRestoreReadiness(): Promise<void> {
+  return new Promise(resolve => {
+    let poll: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      clearTimeout(poll);
+      clearTimeout(deadline);
+      finishRestoreReadiness = undefined;
+      resolve();
+    };
+    const deadline = setTimeout(finish, 30_000);
+    finishRestoreReadiness = finish;
+    // A switch can start after initial discovery, or outlast its short deadline.
+    const check = () => {
+      if (finishRestoreReadiness !== finish) return;
+      const loading = activeProviders(standbyProvider).some(provider =>
+        sessionNavigationProviders.has(provider) || connections[provider].status === 'checking');
+      if (loading) poll = setTimeout(check, 100);
+      else finish();
+    };
+    void initialReadiness.then(check);
+  });
 }
 
 async function reconcileCheckpointRequest(): Promise<void> {

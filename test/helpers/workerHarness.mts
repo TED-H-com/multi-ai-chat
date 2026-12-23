@@ -317,6 +317,13 @@ export function worker(
   return {
     command, receive, sent, stops, broadcasts, local, session, navigated, navigations, activations, created, ready, complete, fail, removeTab,
     updateTab, replaceTab, scriptExecutions,
+    beginNavigation(tabId: number, url: string) {
+      const tab = tabs.find(candidate => candidate.id === tabId);
+      if (!tab) throw new Error(`missing tab ${tabId}`);
+      // Chrome exposes the pending URL before the first onUpdated event.
+      tab.status = 'loading';
+      tab.pendingUrl = url;
+    },
     setPendingUrl(tabId: number, url?: string) {
       const tab = tabs.find(candidate => candidate.id === tabId);
       if (!tab) throw new Error(`missing tab ${tabId}`);

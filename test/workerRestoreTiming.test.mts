@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import type { WorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
+import { createWorkflowCheckpoint, type WorkflowCheckpoint } from '../src/shared/workflowCheckpoint.ts';
 import { waitUntil, worker } from './helpers/workerHarness.mts';
 
 const reconnect = { action: 'GET_CONNECTIONS', payload: { sessionId: 'session', clientId: 'reopened' } };
@@ -104,4 +104,180 @@ test('Stop during a restored decision resets the saved request only once', async
   const payload = { ...reconnect.payload, workflowId };
   assert.equal((await app.command({ action: 'CANCEL_WORKFLOW', payload })).ok, true);
   assert.deepEqual(app.stops.map(stop => stop.requestId), [failedRequestId]);
+});
+
+type App = ReturnType<typeof worker>;
+const debateOrder = ['chatgpt', 'claude', 'grok', 'gemini'];
+const urls = {
+  chatgpt: 'https://chatgpt.com/c/opening',
+  claude: 'https://claude.ai/chat/opposition',
+  gemini: 'https://gemini.google.com/app/summary',
+  grok: 'https://grok.com/c/judge',
+};
+
+function savedDebate() {
+  return createWorkflowCheckpoint({
+    workflowId: crypto.randomUUID(), sessionId: 'session', clientId: 'previous',
+    mode: 'debate', text: 'Question', recovery: { enabled: true, policy: 'safe' },
+  });
+}
+
+function assertWaiting(app: App) {
+  assert.ok(app.broadcasts.some(message => message.payload?.key === 'workflow.resuming'));
+  assert.ok(app.local.multiAiWorkflowCheckpoint);
+  assert.equal(app.sent.length, 0);
+  assert.equal(app.broadcasts.some(message => message.payload?.key === 'workflow.provider_unavailable'), false);
+}
+
+function commitPage(app: App, tabId: number, url: string) {
+  app.setPendingUrl(tabId);
+  app.setDocumentId(tabId, `new-${tabId}`);
+  app.updateTab(tabId, { status: 'loading', url });
+}
+
+async function finishPages(app: App, t: TestContext) {
+  for (const id of [1, 2, 3, 4]) app.updateTab(id, { status: 'complete' });
+  await setImmediate();
+  t.mock.timers.tick(500);
+  await setImmediate();
+  assert.deepEqual(app.sent.map(message => message.provider), debateOrder);
+  assert.ok(app.sent.every(message => message.documentId === `new-${message.tabId}`));
+  assert.equal(app.broadcasts.some(message => message.payload?.key === 'workflow.provider_unavailable'), false);
+  assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+  assert.equal(app.pendingTimerCount(), 0);
+}
+
+test('a deferred Debate reconnecting after Retry waits for all destination pages', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const checkpoint = savedDebate();
+  const app = worker({ multiAiWorkflowCheckpoint: checkpoint, pendingConversationSwitch: 'session' });
+  t.after(app.close);
+  await app.ready;
+  await app.command(reconnect);
+  await setImmediate();
+  assert.equal(app.broadcasts.some(message => message.action === 'WORKFLOW_STATUS'), false);
+  assert.deepEqual(app.local.multiAiWorkflowCheckpoint, checkpoint);
+
+  app.holdNavigations(async (id, options) => { if (options?.url) app.beginNavigation(id, options.url); });
+  assert.equal((await app.command({ action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } })).ok, true);
+  assert.equal(app.navigations.length, 4);
+  app.local.pendingConversationSwitch = null;
+  await app.command(reconnect);
+  await setImmediate();
+  assertWaiting(app);
+  for (const { tabId, url } of app.navigations) commitPage(app, tabId, url!);
+  await finishPages(app, t);
+});
+
+test('a cold Debate waits past initial readiness after an early Ready from the loading document', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() });
+  t.after(app.close);
+  Object.values(urls).forEach((url, index) => commitPage(app, index + 1, url));
+  await app.command(reconnect);
+  await app.ready;
+  app.receive({ action: 'STATUS_REPORT', provider: 'chatgpt', payload: { loggedIn: true } },
+    { tab: { id: 1, url: urls.chatgpt, status: 'loading' } });
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  t.mock.timers.tick(2000);
+  await setImmediate();
+  assertWaiting(app);
+  await finishPages(app, t);
+});
+
+test('a signed-out provider does not delay the other restored turns', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() }, true, { claude: false });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  assert.deepEqual(app.sent.map(message => message.provider), ['chatgpt', 'grok', 'gemini']);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
+test('a silent provider goes through normal Safe recovery after 30 seconds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() }, true, {}, [], {
+    deferStatusReport: provider => provider === 'claude',
+  });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  t.mock.timers.tick(26_000);
+  await setImmediate();
+  assertWaiting(app);
+  t.mock.timers.tick(1000);
+  await setImmediate();
+  assert.deepEqual(app.sent.map(message => message.provider), ['chatgpt', 'grok', 'gemini']);
+  assert.equal(app.broadcasts.filter(message => message.payload?.key === 'workflow.provider_unavailable').length, 1);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
+test('Stop releases the extended readiness wait immediately and stops the saved request', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { local, session, request } = await interruptedDebate(t);
+  const app = worker(local, true, {}, [], { session, deferStatusReport: provider => provider === 'claude' });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  assertWaiting(app);
+  assert.equal(app.broadcasts.some(message => message.action === 'STEP_RECOVERY_REQUIRED'), false);
+  const payload = { ...reconnect.payload, workflowId: request.workflowId };
+  assert.equal((await app.command({ action: 'CANCEL_WORKFLOW', payload })).ok, true);
+  assert.equal(app.pendingTimerCount(), 0);
+  assert.deepEqual(app.stops.map(stop => stop.requestId), [request.requestId]);
+  assert.equal(app.local.multiAiWorkflowCheckpoint, undefined);
+});
+
+test('a failed status probe cannot end the wait for a pending navigation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() });
+  t.after(app.close);
+  await app.ready;
+  app.holdNavigations(async (id, options) => { if (options?.url) app.beginNavigation(id, options.url); });
+  await app.command({ action: 'RESTORE_PROVIDER_SESSIONS', payload: { urls } });
+  for (const { tabId, url } of app.navigations) {
+    if (tabId === 2) continue;
+    commitPage(app, tabId, url!);
+    app.updateTab(tabId, { status: 'complete' });
+  }
+  await setImmediate();
+  app.failStatusProbe('claude', 'The message port closed before a response was received.');
+  await app.command(reconnect);
+  await setImmediate();
+  t.mock.timers.tick(500);
+  await setImmediate();
+  assertWaiting(app);
+  app.failStatusProbe('claude');
+  commitPage(app, 2, urls.claude);
+  app.updateTab(2, { status: 'complete' });
+  await setImmediate();
+  t.mock.timers.tick(500);
+  await setImmediate();
+  assert.deepEqual(app.sent.map(message => message.provider), debateOrder);
+  assert.equal(app.pendingTimerCount(), 0);
+});
+
+test('closing the last checking tab releases the restore wait', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = worker({ multiAiWorkflowCheckpoint: savedDebate() }, true, {}, [], {
+    deferStatusReport: provider => provider === 'claude',
+  });
+  t.after(app.close);
+  await app.command(reconnect);
+  await app.ready;
+  t.mock.timers.tick(3000);
+  await setImmediate();
+  assertWaiting(app);
+  app.removeTab(2);
+  await setImmediate();
+  t.mock.timers.tick(100);
+  await setImmediate();
+  assert.deepEqual(app.sent.map(message => message.provider), ['chatgpt', 'grok', 'gemini']);
+  assert.equal(app.pendingTimerCount(), 0);
 });
