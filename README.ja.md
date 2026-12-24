@@ -33,7 +33,7 @@
 
 ### ローカルで Chromium テストを実行
 
-Node.js 22.18 以降を使います。公開処理のテストには POSIX 互換シェル、Bash、jq が、パッケージ作成には Python 3 が必要です。`npm run verify` で型チェック、ビルド、テスト、バージョンの照合を順に行います。Linux では OpenSSL を用意し、プロジェクトのルートで以下を実行します。Chromium で下書きの保持を確認し、4つの模擬サイトで2回分の質問と回答のストリーミングを検証します。最後に、保存した全10件のメッセージを読み直します。
+Node.js 22.18 以降を使います。公開処理のテストには POSIX 互換シェル、Bash、unzip、jq が、パッケージ作成には Python 3 が必要です。`npm run verify` で型チェック、ビルド、テスト、バージョンの照合を順に行います。Linux では OpenSSL を用意し、プロジェクトのルートで以下を実行します。Chromium で下書きの保持を確認し、4つの模擬サイトで2回分の質問と回答のストリーミングを検証します。最後に、保存した全10件のメッセージを読み直します。
 
 ```sh
 npm ci
@@ -150,7 +150,7 @@ GitHub Release の ZIP は手動インストール用のバックアップです
 
 ### ソースから build
 
-Chrome 114 以降、Node.js 22.18 以降、npm、Git を用意します。公開処理のテストには POSIX 互換シェル、Bash、jq が、パッケージ作成には Python 3 が必要です。ストアへの公開ツールには Bash 3.2 以降、curl、jq が必要です。
+Chrome 114 以降、Node.js 22.18 以降、npm、Git を用意します。公開処理のテストには POSIX 互換シェル、Bash、unzip、jq が、パッケージ作成には Python 3 が必要です。ストアへの公開ツールには Bash 3.2 以降、curl、jq が必要です。
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git

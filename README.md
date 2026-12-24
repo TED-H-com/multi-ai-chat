@@ -33,7 +33,7 @@ A provider tab has stopped responding. Let the current run finish or stop it bef
 
 ### Run the local Chromium test
 
-Use Node.js 22.18 or later. Publishing tests need a POSIX shell with Bash and jq. Packaging needs Python 3. `npm run verify` checks types, builds the extension, runs tests and checks versions. On Linux, install OpenSSL and run these commands from the project root. Chromium checks the draft, both prompts and streamed replies on four local pages, then reloads all ten finished messages.
+Use Node.js 22.18 or later. Publishing tests need a POSIX shell with Bash, unzip and jq. Packaging needs Python 3. `npm run verify` checks types, builds the extension, runs tests and checks versions. On Linux, install OpenSSL and run these commands from the project root. Chromium checks the draft, both prompts and streamed replies on four local pages, then reloads all ten finished messages.
 
 ```sh
 npm ci
@@ -150,7 +150,7 @@ For updates, export important conversations first. Replace the contents of the s
 
 ### Build from source
 
-Use Chrome 114+, Node.js 22.18 or later, npm and Git. Publishing tests require a POSIX shell with Bash and jq. Packaging requires Python 3. The Store client uses Bash 3.2+, curl and jq.
+Use Chrome 114+, Node.js 22.18 or later, npm and Git. Publishing tests require a POSIX shell with Bash, unzip and jq. Packaging requires Python 3. The Store client uses Bash 3.2+, curl and jq.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git

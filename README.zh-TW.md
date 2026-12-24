@@ -33,7 +33,7 @@
 
 ### 執行本機 Chromium 測試
 
-請使用 Node.js 22.18 以上版本。發布測試需要 POSIX 相容的命令列環境、Bash 和 jq。打包需要 Python 3。`npm run verify` 會依序檢查型別、建置擴充功能、執行測試並比對版本號。在 Linux 上請先安裝 OpenSSL，再從專案根目錄執行以下指令。Chromium 會檢查草稿、四個本機模擬網站收到的兩次提問和串流回答，再重新載入全部 10 則完整訊息。
+請使用 Node.js 22.18 以上版本。發布測試需要 POSIX 相容的命令列環境、Bash、unzip 和 jq。打包需要 Python 3。`npm run verify` 會依序檢查型別、建置擴充功能、執行測試並比對版本號。在 Linux 上請先安裝 OpenSSL，再從專案根目錄執行以下指令。Chromium 會檢查草稿、四個本機模擬網站收到的兩次提問和串流回答，再重新載入全部 10 則完整訊息。
 
 ```sh
 npm ci
@@ -150,7 +150,7 @@ GitHub Release ZIP 是手動安裝的備援方案，可以直接當作 unpacked 
 
 ### 從原始碼建置
 
-請使用 Chrome 114 以上版本、Node.js 22.18 以上版本、npm 和 Git。發布測試需要 POSIX 相容的命令列環境、Bash 和 jq。打包需要 Python 3。商店發布工具需要 Bash 3.2 以上版本、curl 和 jq。
+請使用 Chrome 114 以上版本、Node.js 22.18 以上版本、npm 和 Git。發布測試需要 POSIX 相容的命令列環境、Bash、unzip 和 jq。打包需要 Python 3。商店發布工具需要 Bash 3.2 以上版本、curl 和 jq。
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git

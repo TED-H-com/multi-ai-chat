@@ -33,7 +33,7 @@ Wenn ein Tab nicht reagiert, warte das Ende des Durchlaufs ab oder stoppe ihn vo
 
 ### Chromium lokal testen
 
-Verwende Node.js ab 22.18. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. `npm run verify` prüft die Typen, baut die Erweiterung, führt die Tests aus und gleicht die Versionen ab. Installiere unter Linux OpenSSL und führe die Befehle im Projektverzeichnis aus. Chromium prüft den Entwurf und auf vier lokalen Testseiten beide Fragen und die gestreamten Antworten. Danach lädt es alle zehn vollständigen Nachrichten neu.
+Verwende Node.js ab 22.18. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash, unzip und jq, das Packen des Archivs Python 3. `npm run verify` prüft die Typen, baut die Erweiterung, führt die Tests aus und gleicht die Versionen ab. Installiere unter Linux OpenSSL und führe die Befehle im Projektverzeichnis aus. Chromium prüft den Entwurf und auf vier lokalen Testseiten beide Fragen und die gestreamten Antworten. Danach lädt es alle zehn vollständigen Nachrichten neu.
 
 ```sh
 npm ci
@@ -150,7 +150,7 @@ Exportiere vor dem Update wichtige Gespräche. Ersetze den Inhalt desselben Ordn
 
 ### Aus dem Quellcode bauen
 
-Du brauchst Chrome ab 114, Node.js ab 22.18, npm und Git. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. Der Store-Client benötigt Bash ab 3.2, curl und jq.
+Du brauchst Chrome ab 114, Node.js ab 22.18, npm und Git. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash, unzip und jq, das Packen des Archivs Python 3. Der Store-Client benötigt Bash ab 3.2, curl und jq.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git

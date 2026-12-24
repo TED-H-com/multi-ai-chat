@@ -343,7 +343,7 @@ Updating? Export chats first. Replace the contents of the same folder and click 
           <details class="source-build">
             <summary data-i18n="sourceSummary">Prefer to build from source?</summary>
             <div class="source-build-body">
-              <p data-i18n="sourceRequirements">Use Chrome 114+, Node.js 22.18 or later, npm and Git. Publishing tests require a POSIX shell with Bash and jq. Packaging requires Python 3. After building, load the generated dist/ folder. The Store client uses Bash 3.2+, curl and jq.</p>
+              <p data-i18n="sourceRequirements">Use Chrome 114+, Node.js 22.18 or later, npm and Git. Publishing tests require a POSIX shell with Bash, unzip and jq. Packaging requires Python 3. After building, load the generated dist/ folder. The Store client uses Bash 3.2+, curl and jq.</p>
               <pre><code>git clone https://github.com/TED-H-com/multi-ai-chat.git
 cd multi-ai-chat
 npm ci
@@ -424,7 +424,7 @@ npm run verify</code></pre>
         <details class="source-build">
           <summary data-i18n="labTest">Run the local Chromium test</summary>
           <div class="source-build-body">
-            <p data-i18n="labVerify">Use Node.js 22.18 or later. Publishing tests need a POSIX shell with Bash and jq. Packaging needs Python 3. npm run verify checks types, builds the extension, runs tests and checks versions. On Linux, install OpenSSL and run these commands from the project root. Chromium checks the draft, both prompts and streamed replies on four local pages, then reloads all ten finished messages.</p>
+            <p data-i18n="labVerify">Use Node.js 22.18 or later. Publishing tests need a POSIX shell with Bash, unzip and jq. Packaging needs Python 3. npm run verify checks types, builds the extension, runs tests and checks versions. On Linux, install OpenSSL and run these commands from the project root. Chromium checks the draft, both prompts and streamed replies on four local pages, then reloads all ten finished messages.</p>
             <pre><code>npm ci
 npm run verify
 npx playwright install --with-deps chromium

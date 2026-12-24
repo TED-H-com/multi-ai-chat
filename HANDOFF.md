@@ -17,7 +17,7 @@ Multi-AI Chat 是以 TypeScript 和 React 開發的 Chrome 側邊面板擴充功
 
 ## 本機驗證
 
-使用 Node.js 22.18 以上版本，先在專案根目錄執行 `npm ci`。測試需要 Bash、jq 和 Python 3。商店發布工具需要 Bash 3.2 以上版本、curl 和 jq。瀏覽器測試另需 OpenSSL 和 Playwright 的 Chromium。
+使用 Node.js 22.18 以上版本，先在專案根目錄執行 `npm ci`。測試需要 Bash、unzip、jq 和 Python 3。商店發布工具需要 Bash 3.2 以上版本、curl 和 jq。瀏覽器測試另需 OpenSSL 和 Playwright 的 Chromium。
 
 1. `npm run verify` 依序檢查型別、執行 oxlint、建置正式版、執行回歸測試，並比對套件、鎖定檔與兩份資訊清單的版本。
 2. `npm run test:browser` 載入 `dist/`，在四個本機模擬網站檢查草稿保留、兩輪提問與串流回答，再確認重新載入面板後能讀回全部 10 則完整訊息。Linux 可先執行 `npx playwright install --with-deps chromium`。

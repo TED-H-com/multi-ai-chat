@@ -33,7 +33,7 @@
 
 ### 로컬 Chromium 테스트 실행
 
-Node.js 22.18 이상을 사용하세요. 게시 테스트에는 POSIX 호환 셸과 Bash, jq가 필요하며 패키징에는 Python 3가 필요합니다. `npm run verify`는 타입 검사, 빌드, 테스트, 버전 일치 확인을 차례로 실행합니다. Linux에서는 OpenSSL을 설치한 뒤 프로젝트 루트에서 아래 명령을 실행하세요. Chromium에서 초안과 로컬 모의 사이트 4개가 받은 두 질문 및 스트리밍 답변을 확인한 뒤 완성된 메시지 10개를 모두 다시 불러옵니다.
+Node.js 22.18 이상을 사용하세요. 게시 테스트에는 POSIX 호환 셸과 Bash, unzip, jq가 필요하며 패키징에는 Python 3가 필요합니다. `npm run verify`는 타입 검사, 빌드, 테스트, 버전 일치 확인을 차례로 실행합니다. Linux에서는 OpenSSL을 설치한 뒤 프로젝트 루트에서 아래 명령을 실행하세요. Chromium에서 초안과 로컬 모의 사이트 4개가 받은 두 질문 및 스트리밍 답변을 확인한 뒤 완성된 메시지 10개를 모두 다시 불러옵니다.
 
 ```sh
 npm ci
@@ -150,7 +150,7 @@ GitHub Release ZIP은 수동 설치용 대안이며 unpacked extension으로 바
 
 ### 소스에서 build
 
-Chrome 114 이상, Node.js 22.18 이상, npm, Git을 준비하세요. 게시 테스트에는 POSIX 호환 셸과 Bash, jq가 필요하며 패키징에는 Python 3가 필요합니다. 스토어 게시 도구에는 Bash 3.2 이상, curl, jq가 필요합니다.
+Chrome 114 이상, Node.js 22.18 이상, npm, Git을 준비하세요. 게시 테스트에는 POSIX 호환 셸과 Bash, unzip, jq가 필요하며 패키징에는 Python 3가 필요합니다. 스토어 게시 도구에는 Bash 3.2 이상, curl, jq가 필요합니다.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git
