@@ -23,7 +23,7 @@ sends a note to `https://api.hackmd.io/v1/notes` only on explicit publication.
 
 ## Dependency and PR integration
 
-Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.2 source
+Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.3 source
 build uses TypeScript 7.1.2 and ts-loader 10. The `typescript-legacy` alias
 provides TypeScript 6.0.3 for test fixtures that call `transpileModule`.
 
@@ -63,3 +63,9 @@ is the median for a whole batch. The timings exclude network and model time.
 The side panel loads React separately so Chrome can cache it independently.
 The production scripts total 339,758 bytes (121,572 for the application and
 218,186 for React). The combined script at `8a3da45` was 331,551 bytes.
+
+## ChatGPT label monitoring
+
+The [weekly check](.github/workflows/chatgpt-labels.yml) runs on Tuesdays at 09:37 UTC. Run it manually in Actions or with `python3 -I scripts/check-chatgpt-labels.py`. The script reads public startup files and translation catalogs as data in a temporary directory. It compares the messages and locale coverage, ignoring unrelated build and filename changes. It neither executes downloaded JavaScript nor updates the repository. A blocked request or an unrecognized build fails the check separately from a label difference.
+
+For a changed label, verify its meaning against the corresponding composer or profile action. Regenerate the fixture with [the extraction script](scripts/chatgpt-catalog-fixture.py), update the matching list in [chatgptDom.ts](src/content/chatgptDom.ts) and run the catalog tests and Chromium composer check. Check that idle, voice and dictation controls still cannot be mistaken for a reply action.

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-// The labels ChatGPT web build 47fe67c7 gives the controls the extension looks for,
+// The labels ChatGPT web build d9464da6 gives the controls the extension looks for,
 // recorded in chatgpt-catalog-labels.json exactly as shipped: the English default of
 // each message from ChatGPT's JavaScript and its translation from each of the 65
 // message catalogs. The label lists in src/content/chatgptDom.ts must equal what is

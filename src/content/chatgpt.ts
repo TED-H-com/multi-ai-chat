@@ -107,8 +107,15 @@ createContentScript({
     if (hasVisibleElement(CHATGPT_STOP_SELECTORS, isChatGptStopControl)) return true;
     // Where text typed during a reply can be queued, the same button is Queue or Steer
     // once the composer holds text. Where it can only steer the reply, the button keeps
-    // its Send label instead, and no control shows that the reply is still in progress.
+    // its Send label instead, so check the reply itself below.
     if (hasVisibleElement([CHATGPT_PRIMARY_ACTION_SELECTOR], isChatGptFollowUpControl)) return true;
+    // Build d9464da6 defaults animateMarkdown to isStreaming. Only count
+    // the latest visible assistant body. Earlier replies can retain animation
+    // markup, and a newer user bubble starts a different turn.
+    const bodies = document.querySelectorAll('[data-markdown-text-style="assistant-message"], [data-user-message-bubble]');
+    const latest = bodies[bodies.length - 1];
+    if (latest?.matches('[data-markdown-text-style="assistant-message"][data-markdown-animated]')
+      && latest.getClientRects().length && !latest.closest('[hidden], [aria-hidden="true"], [inert]')) return true;
     // The stop button is only mounted while tokens are actively arriving: it is removed before
     // the last render commits, and it can vanish entirely between the phases of a multi-step
     // answer (search, reasoning). On its own it lets a pause longer than doneDelay read as

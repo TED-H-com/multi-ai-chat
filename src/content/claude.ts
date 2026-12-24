@@ -43,7 +43,26 @@ function isClaudeComposer(element: Element): boolean {
 // known labels; an unknown language falls back to Enter in the editor.
 const SEND_LABEL = /^(send( message)?|傳送訊息|送出|发送消息|送信|メッセージを送信|senden|nachricht senden|전송|메시지 보내기|envoyer( le message)?|enviar( mensaje| mensagem)?|invia( messaggio)?|kirim( pesan)?|संदेश भेजें)$/i;
 
+// Exact response-specific translations are compatibility fallbacks. Do
+// not extend generic Stop to voice recorders, dialogs or other editors.
+const LOCALIZED_RESPONSE_LABELS = new Set([
+  '応答を停止', '回答を停止', '応答を停止する', '回答を停止する',
+  '응답 중지', '답변 중지', '응답 생성 중지', 'Antwort stoppen', 'Antwort anhalten',
+  '停止回复', '停止回答', '停止回覆', 'Arrêter la réponse', 'Detener respuesta',
+  'Detener la respuesta', 'Interromper resposta', 'Interrompi risposta',
+]);
+
+function isClaudeStopControl(button: Element): boolean {
+  if (button.closest('[inert], [aria-hidden="true"], [role="dialog"], dialog') || opensMenu(button)) return false;
+  const form = (button as HTMLButtonElement).form ?? button.closest('form');
+  const scope = form ?? button.closest('fieldset');
+  if (!scope) return !LOCALIZED_RESPONSE_LABELS.has(button.getAttribute('aria-label') ?? '');
+  return Array.from(scope.querySelectorAll('.ProseMirror, fieldset div[contenteditable="true"]'))
+    .some(ownsClaudeControls);
+}
+
 const STOP_BUTTON_SELECTORS = [
+  ...Array.from(LOCALIZED_RESPONSE_LABELS, label => `button[aria-label="${label}"]`),
   'button[aria-label="Stop Response"]',
   'button[aria-label="Stop response"]',
   'button[aria-label="Stop"]',
@@ -162,6 +181,7 @@ createContentScript({
   ],
 
   stopButtonSelectors: STOP_BUTTON_SELECTORS,
+  stopButtonFilter: isClaudeStopControl,
 
   loginDetector: () => {
     // Missing markup can mean loading, navigation or usage gating, not logout.
@@ -174,7 +194,8 @@ createContentScript({
     // data-is-streaming="true" on response container (NOT just [data-is-streaming] — "false" also matches)
     if (document.querySelector('[data-is-streaming="true"]')) return true;
     // Stop button visible during generation
-    return STOP_BUTTON_SELECTORS.some(selector => Array.from(document.querySelectorAll(selector)).some(isVisible));
+    return Array.from(document.querySelectorAll(STOP_BUTTON_SELECTORS.join(', ')))
+      .some(button => isClaudeStopControl(button) && isVisible(button));
   },
 
   // Custom input for ProseMirror — it needs special handling

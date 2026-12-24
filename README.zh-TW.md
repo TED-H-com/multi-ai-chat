@@ -2,19 +2,19 @@
 
 [English](./README.md) · **繁體中文** · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [한국어](./README.ko.md)
 
-[從 Chrome 線上應用程式商店安裝](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [官方網站](https://ted-h-com.github.io/multi-ai-chat/?lang=zh-TW) · [v0.5.2 Release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.2) · [桌面版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=zh-TW)
+[從 Chrome 線上應用程式商店安裝](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [官方網站](https://ted-h-com.github.io/multi-ai-chat/?lang=zh-TW) · [v0.5.3 Release](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3) · [桌面版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=zh-TW)
 
 只問一次，讓四個 AI 一起工作。Multi-AI Chat 是輕量的 Chrome Side Panel，能協調你已登入的 **ChatGPT、Claude、Gemini、Grok** 分頁。它直接使用你原本就能存取的 provider 網頁，不需要模型 API Key，也沒有額外的對話後端。
 
-**目前正式版本：v0.5.2** · Chrome 114+ · Manifest V3 · 五種介面語言 · MIT
+**目前正式版本：v0.5.3** · Chrome 114+ · Manifest V3 · 五種介面語言 · MIT
 
-**v0.5.2 包含實驗性 Meta AI 備用提供者，預設關閉。** 預設仍啟用原本四家。在「**設定 → 備用 AI**」選擇其中一家，即可讓 Meta AI 接替；同時固定啟用四家。啟用 Meta 時會要求 meta.ai 的存取權限，若拒絕則 Meta 維持備用。自由分送目標與工作流角色會同步調整，重開後保留選擇，既有分頁與登入不會被刪除。Meta 訪客使用取決於當下網站／區域，停用或 inert 的輸入框不會被判定為就緒。
+**v0.5.3 包含實驗性 Meta AI 備用提供者，預設關閉。** 預設仍啟用原本四家。在「**設定 → 備用 AI**」選擇其中一家，即可讓 Meta AI 接替；同時固定啟用四家。啟用 Meta 時會要求 meta.ai 的存取權限，若拒絕則 Meta 維持備用。自由分送目標與工作流角色會同步調整，重開後保留選擇，既有分頁與登入不會被刪除。Meta 訪客使用取決於當下網站／區域，停用或 inert 的輸入框不會被判定為就緒。
 
 > Multi-AI Chat 會自動操作第三方網頁介面。Provider 改版可能暫時使頁面 selector 失效，自動化也可能受各服務條款約束。請只使用你有權使用的帳號與內容。
 
 ![Multi-AI Chat 在 Chrome 中執行多 provider workflow](./store/screenshot-1280x800.png)
 
-## v0.5.2 使用指南
+## v0.5.3 使用指南
 
 ### 分頁卡住時，保留草稿再重新連線
 
@@ -55,6 +55,10 @@ npm run benchmark
 背景程式會驗證分頁來源，並依序處理連線切換。舊 ChatGPT 對話會改走 chatgpt.com 並移除舊模型參數。Claude 與 Gemini 的新對話分別從 /new 和 /app 開啟。面板獨立快取 React，等到寫入時才計算紀錄大小。
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## v0.5.3 更新
+
+- Multi-AI Chat v0.5.3 能辨識更多 Gemini 與 Claude 的停止按鈕，包括日文、韓文與德文標籤。ChatGPT 的停止按鈕消失時，擴充功能也會檢查最新回答是否仍在串流。這些情境已用本機模擬頁面驗證，未登入實測。 [版本說明](./store/RELEASE-v0.5.3.md)
 
 ## v0.5.2 更新
 
@@ -125,17 +129,17 @@ Chrome 線上應用程式商店與 GitHub 分開發布。商店發布流程上�
 
 GitHub Release ZIP 是手動安裝的備援方案，可以直接當作 unpacked extension 載入，不必建置原始碼。
 
-> 手動安裝請從 [GitHub 發布頁面](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.2)下載 v0.5.2。
+> 手動安裝請從 [GitHub 發布頁面](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3)下載 v0.5.3。
 
-1. 下載 [`multi-ai-chat-store-v0.5.2.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.2/multi-ai-chat-store-v0.5.2.zip) 與它的 [checksum 檔](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.2/multi-ai-chat-store-v0.5.2.zip.sha256)。
-2. 驗證壓縮檔；正確的 SHA-256 是 `a9e0dc8b163a812939fb0443dc433f10eea9573292e38c964c5cb48ae64de6e2`。
+1. 下載 [`multi-ai-chat-store-v0.5.3.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip) 與它的 [checksum 檔](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip.sha256)。
+2. 驗證壓縮檔；正確的 SHA-256 是 `e5ffcd99a46ec418228ac2862c4ebefe09a36711f4ee04d61facbe9cd8b785e2`。
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.2.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.3.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.2.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.3.zip
    ```
 
 3. 把 ZIP 解壓縮到固定資料夾；該資料夾根目錄中會有 `manifest.json`。

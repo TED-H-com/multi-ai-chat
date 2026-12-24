@@ -1334,8 +1334,8 @@ test('Claude presses Enter at most once when disabled controls are menus, hidden
   }
 });
 
-test('Claude recognizes all five Stop button labels for busy detection, completion holdback, and scoped STOP_GENERATION', async (t) => {
-  const stopLabels = ['Stop Response', 'Stop response', 'Stop', '停止回應', '停止'];
+test('Claude recognizes localized Stop button labels for busy detection, completion holdback, and scoped STOP_GENERATION', async (t) => {
+  const stopLabels = ['Stop Response', 'Stop response', 'Stop', '停止回應', '停止', '回答を停止', '응답 중지', 'Antwort stoppen', '停止回覆', 'Arrêter la réponse'];
   for (const stopLabel of stopLabels) {
     const app = mountClaude(t);
     const editor = app.el('div', { class: 'ProseMirror', contenteditable: 'true' });
@@ -1344,6 +1344,8 @@ test('Claude recognizes all five Stop button labels for busy detection, completi
     app.body.replaceChildren(fieldset);
     app.start();
 
+    const unrelated = app.el('button', { 'aria-label': '回答を停止' });
+    app.body.replaceChildren(app.el('form', {}, [unrelated]), fieldset);
     const preExistingStop = app.el('button', { 'aria-label': stopLabel });
     fieldset.appendChild(preExistingStop);
     const blocked = await app.send('While busy');
@@ -1367,6 +1369,7 @@ test('Claude recognizes all five Stop button labels for busy detection, completi
     assert.equal(app.done().length, 0, `${stopLabel} must hold back completion while active`);
 
     assert.equal((await app.stop()).ok, true);
+    assert.equal(unrelated.clicks, 0);
     assert.equal(activeStop.clicks, 1, `STOP_GENERATION must click ${stopLabel}`);
   }
 });

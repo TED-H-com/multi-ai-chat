@@ -1,8 +1,8 @@
 # Chrome Web Store: submission pack
 
-Submission material for **Multi-AI Chat v0.5.2**. Source and both manifests are 0.5.2. [GitHub Release v0.5.2](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.2) provides `multi-ai-chat-store-v0.5.2.zip` and its checksum. See the [release notes](RELEASE-v0.5.2.md) for changes, validation and known limits.
+Submission material for **Multi-AI Chat v0.5.3**. Source and both manifests are 0.5.3. [GitHub Release v0.5.3](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3) provides `multi-ai-chat-store-v0.5.3.zip` and its checksum. See the [release notes](RELEASE-v0.5.3.md) for changes, validation and known limits.
 
-The public Chrome Web Store listing was last verified as **v0.3.0** on 2026-11-06 (last listing update: 2026-09-23). Versions 0.4.0 and 0.4.1 were released on GitHub only, because Google Cloud authentication failed before any upload. The publishing identity was rebuilt on 2026-12-23 and now passes authentication. The service account still has to be linked once in the Developer Dashboard, so v0.5.0 and v0.5.1 were released on GitHub only as well. See [publishing recovery](PUBLISHING-RECOVERY.md) for that step and for the commands that check access and submit v0.5.2.
+The public Chrome Web Store listing was last verified as **v0.3.0** on 2026-11-06 (last listing update: 2026-09-23). Versions 0.4.0 and 0.4.1 were released on GitHub only, because Google Cloud authentication failed before any upload. The publishing identity was rebuilt on 2026-12-23 and now passes authentication. The service account still has to be linked once in the Developer Dashboard, so v0.5.0 through v0.5.2 were released on GitHub only as well. See [publishing recovery](PUBLISHING-RECOVERY.md) for that step and for the commands that check access and submit v0.5.3.
 
 Required permissions and optional Meta AI access are unchanged from v0.3.0. Meta AI remains experimental and off by default; authenticated Meta send and receive remains unverified. Activating Meta requests optional access, and declining leaves it on standby. Its packaged content script is registered dynamically after access is granted.
 
@@ -14,7 +14,7 @@ Copy each listing block into the matching field when editing the listing. Items 
 
 1. **Register a developer account** at https://chrome.google.com/webstore/devconsole, one-time **US$5** fee (Google account + card). New accounts may need identity verification (can take a few days), and the publishing Google account must have **2-Step Verification** enabled.
 2. **Privacy policy.** Use the public repository copy at `https://github.com/TED-H-com/multi-ai-chat/blob/master/store/PRIVACY.md` (or mirror it on the developer's own domain). A privacy-policy URL is **required** because the extension reads page content.
-3. **Upload the package** `multi-ai-chat-store-v0.5.2.zip` (see §6), or link the service account and run the submission workflow. Avoid creating a second submission while one is pending.
+3. **Upload the package** `multi-ai-chat-store-v0.5.3.zip` (see §6), or link the service account and run the submission workflow. Avoid creating a second submission while one is pending.
 4. **Add the screenshot and small promo tile** from `store/` (see §5).
 5. Fill the fields below, complete the **Privacy practices** tab (§4), then **Submit for review**.
 
@@ -137,15 +137,15 @@ load-unpacked extension, zip its contents:
 
 ```powershell
 # from the repo root
-Compress-Archive -Path dist\* -DestinationPath store\multi-ai-chat-store-v0.5.2.zip -Force
+Compress-Archive -Path dist\* -DestinationPath store\multi-ai-chat-store-v0.5.3.zip -Force
 ```
 
 ```sh
 # or with the zip CLI
-(cd dist && zip -r ../store/multi-ai-chat-store-v0.5.2.zip .)
+(cd dist && zip -r ../store/multi-ai-chat-store-v0.5.3.zip .)
 ```
 
-This filename is the v0.5.2 release asset. Its published SHA-256 is `a9e0dc8b163a812939fb0443dc433f10eea9573292e38c964c5cb48ae64de6e2`, which identifies the **GitHub Release** ZIP that users download and verify.
+This filename is the v0.5.3 release asset. Its published SHA-256 is `e5ffcd99a46ec418228ac2862c4ebefe09a36711f4ee04d61facbe9cd8b785e2`, which identifies the **GitHub Release** ZIP that users download and verify.
 
 The Chrome Web Store workflow and GitHub release use the same deterministic packaging script, which sorts file names and normalizes ZIP timestamps and permissions:
 

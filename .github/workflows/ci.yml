@@ -124,6 +124,9 @@ jobs:
       - name: Check Gemini input handling
         run: node scripts/check-gemini-input.cjs
 
+      - name: Check localized Stop controls
+        run: node scripts/check-localized-stop.cjs
+
       - name: Check ChatGPT composer selection
         run: node scripts/check-chatgpt-composer.cjs
 
