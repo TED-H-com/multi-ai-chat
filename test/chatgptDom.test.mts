@@ -167,8 +167,8 @@ function assertCatalogLabels(list: readonly string[], expected: readonly string[
   assert.deepEqual([...list].sort(), [...expected].sort());
 }
 
-test('the ChatGPT catalog fixture holds English and every translated catalog of build 47fe67c7', () => {
-  assert.equal(CHATGPT_CATALOG.build, '47fe67c7');
+test('the ChatGPT catalog fixture holds English and every translated catalog of build d9464da6', () => {
+  assert.equal(CHATGPT_CATALOG.build, 'd9464da6');
   const locales = Object.keys(CHATGPT_CATALOG.catalogs);
   assert.equal(locales.length, 65);
   for (const locale of ['ja-JP', 'zh-TW', 'ko-KR', 'de-DE', 'fa', 'hi-Latn']) assert.ok(locales.includes(locale), locale);
@@ -270,7 +270,7 @@ test('a ChatGPT primary action is Send only as a submit button, whatever its lab
   })), false);
 });
 
-// The composer primary action of ChatGPT web build 47fe67c7 in each of its states,
+// The composer primary action of ChatGPT web build d9464da6 in each of its states,
 // looked up the way the content engine does: candidates by selector, then the filter.
 test('the ChatGPT Send and Stop lookups take the composer primary action only in its own state', () => {
   const primary = (type: 'submit' | 'button', label: string, options: Partial<FakeElement> = {}) => fakeElement({
@@ -369,7 +369,9 @@ test('a ChatGPT primary action that queues or steers shows a reply in progress i
     assert.equal(isChatGptFollowUpControl(primary('submit', label)), true, label);
     assert.equal(isChatGptStopControl(primary('submit', label)), false, label);
   }
-  assert.equal(isChatGptFollowUpControl(primary('submit', ' キューに追加 ')), true);
+  for (const label of [' キューに追加 ', 'Стани у ред', 'Стави у ред']) {
+    assert.equal(isChatGptFollowUpControl(primary('submit', label)), true);
+  }
   for (const label of [...CHATGPT_IDLE_ACTION_LABELS, ...CHATGPT_STOP_LABELS, 'queue', '']) {
     assert.equal(isChatGptFollowUpControl(primary('submit', label)), false, label);
   }

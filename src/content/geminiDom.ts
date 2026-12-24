@@ -58,12 +58,22 @@ export const GEMINI_SEND_SELECTORS = [
   'button.send-message-button',
 ];
 
+// Gemini reuses send-button for Stop in its Quill composer. The newer
+// prompt input uses a dedicated test id. Neither depends on UI language.
 export const GEMINI_STOP_SELECTORS = [
+  'button.send-button.stop',
+  'button[data-test-id="stop-button"]',
+  'button[aria-label="回答を停止"]',
+  'button[aria-label="대답 생성 중지"]',
+  'button[aria-label="Antwort stoppen"]',
+  'button[aria-label="Parar resposta"]',
+  'button[aria-label="停止回覆"]',
   'button[aria-label="Stop response"]',
   'button[aria-label="Stop"]',
   'button[aria-label="停止回應"]',
 ];
 
+const STOP_SELECTOR = GEMINI_STOP_SELECTORS.join(', ');
 const COMPOSER_CONTAINER = 'rich-textarea, .input-area, .input-area-container, .send-button-container';
 
 export function isUsableGeminiComposerInput(element: GeminiControl): boolean {
@@ -78,14 +88,15 @@ export function isUsableGeminiComposerInput(element: GeminiControl): boolean {
 }
 
 export function isGeminiSendControl(element: GeminiControl): boolean {
-  return element.tagName === 'BUTTON' && (
+  return element.tagName === 'BUTTON' && !element.matches(STOP_SELECTOR) && (
     element.matches('button.send-button, button.send-message-button, button[data-mat-icon-name="send"]')
     || isWithinComposer(element)
   );
 }
 
 export function isGeminiStopControl(element: GeminiControl): boolean {
-  return element.tagName === 'BUTTON' && isWithinComposer(element);
+  return element.tagName === 'BUTTON' && isWithinComposer(element)
+    && !element.closest('[inert], [aria-hidden="true"], [role="dialog"]');
 }
 
 export function isVisibleGeminiElement(element: Element): boolean {

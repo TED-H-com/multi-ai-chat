@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · **Deutsch** · [한국어](./README.ko.md)
 
-[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.5.2](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.2) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
+[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.5.3](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
 
 Einmal fragen, vier KIs gemeinsam einsetzen. Multi-AI Chat ist ein leichtes Chrome Side Panel, das deine angemeldeten **ChatGPT-, Claude-, Gemini- und Grok-Tabs** koordiniert. Es verwendet die Provider-Seiten, auf die du bereits Zugriff hast, ohne Modell-API-Schlüssel und ohne separaten Chat-Server.
 
-**Aktuelle Version: v0.5.2** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
+**Aktuelle Version: v0.5.3** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
 
 > Multi-AI Chat automatisiert Weboberflächen Dritter. Eine Änderung beim Provider kann Seiten-Selektoren vorübergehend unbrauchbar machen. Automatisierte Nutzung kann außerdem den jeweiligen Nutzungsbedingungen unterliegen. Verwende nur Konten und Inhalte, zu deren Nutzung du berechtigt bist.
 
 ![Multi-AI Chat führt in Chrome einen Workflow mit mehreren Providern aus](./store/screenshot-1280x800.png)
 
-**v0.5.2 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
+**v0.5.3 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
 
-## So nutzt du v0.5.2
+## So nutzt du v0.5.3
 
 ### Neu verbinden und den Entwurf behalten
 
@@ -33,7 +33,7 @@ Wenn ein Tab nicht reagiert, warte das Ende des Durchlaufs ab oder stoppe ihn vo
 
 ### Chromium lokal testen
 
-Verwende Node.js ab 22.18. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. `npm run verify` prüft die Typen, baut die Erweiterung, führt die Tests aus und gleicht die Versionen ab. Installiere unter Linux OpenSSL und führe die Befehle im Projektverzeichnis aus. Chromium prüft den Entwurf und auf vier lokalen Testseiten beide Fragen und die gestreamten Antworten. Danach lädt es alle zehn vollständigen Nachrichten neu.
+Verwende Node.js ab 22.18. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash, unzip und jq, das Packen des Archivs Python 3. `npm run verify` prüft die Typen, baut die Erweiterung, führt die Tests aus und gleicht die Versionen ab. Installiere unter Linux OpenSSL und führe die Befehle im Projektverzeichnis aus. Chromium prüft den Entwurf und auf vier lokalen Testseiten beide Fragen und die gestreamten Antworten. Danach lädt es alle zehn vollständigen Nachrichten neu.
 
 ```sh
 npm ci
@@ -55,6 +55,10 @@ Lokale Laufzeiten vor und nach der Änderung mit Node.js 24.22.1. Nach vier Aufw
 Der Worker prüft die Herkunft der Tabs und führt Verbindungswechsel nacheinander aus. Alte ChatGPT-Links wechseln ohne veraltete Modellangabe zu chatgpt.com. Claude startet unter /new und Gemini unter /app. React lässt sich separat zwischenspeichern. Die Größe des Verlaufs wird beim Speichern berechnet.
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## Änderungen in v0.5.3
+
+- Multi-AI Chat v0.5.3 erkennt weitere Stopp-Schaltflächen in Gemini und Claude, unter anderem auf Deutsch, Japanisch und Koreanisch. Wenn die Stopp-Schaltfläche in ChatGPT verschwindet, prüft die Erweiterung auch, ob die letzte Antwort noch eintrifft. Getestet auf lokalen Beispielseiten ohne Anmeldung. [Versionshinweise](./store/RELEASE-v0.5.3.md)
 
 ## Änderungen in v0.5.2
 
@@ -125,17 +129,17 @@ Der Chrome Web Store wird unabhängig von GitHub aktualisiert. Bis der Store-Wor
 
 Die ZIP-Datei aus GitHub Releases dient als manuelle Alternative und kann direkt als entpackte Erweiterung geladen werden; ein Build aus dem Quellcode ist nicht erforderlich.
 
-> Lade v0.5.2 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.2) herunter.
+> Lade v0.5.3 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3) herunter.
 
-1. Lade [`multi-ai-chat-store-v0.5.2.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.2/multi-ai-chat-store-v0.5.2.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.2/multi-ai-chat-store-v0.5.2.zip.sha256) herunter.
-2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `a9e0dc8b163a812939fb0443dc433f10eea9573292e38c964c5cb48ae64de6e2`.
+1. Lade [`multi-ai-chat-store-v0.5.3.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip.sha256) herunter.
+2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `e5ffcd99a46ec418228ac2862c4ebefe09a36711f4ee04d61facbe9cd8b785e2`.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.2.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.3.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.2.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.3.zip
    ```
 
 3. Entpacke die ZIP-Datei in einen dauerhaften Ordner. Direkt darin befindet sich `manifest.json`.
@@ -146,7 +150,7 @@ Exportiere vor dem Update wichtige Gespräche. Ersetze den Inhalt desselben Ordn
 
 ### Aus dem Quellcode bauen
 
-Du brauchst Chrome ab 114, Node.js ab 22.18, npm und Git. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash und jq, das Packen des Archivs Python 3. Der Store-Client benötigt Bash ab 3.2, curl und jq.
+Du brauchst Chrome ab 114, Node.js ab 22.18, npm und Git. Die Veröffentlichungstests benötigen eine POSIX-Shell mit Bash, unzip und jq, das Packen des Archivs Python 3. Der Store-Client benötigt Bash ab 3.2, curl und jq.
 
 ```sh
 git clone https://github.com/TED-H-com/multi-ai-chat.git

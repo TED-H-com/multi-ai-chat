@@ -53,7 +53,10 @@ createContentScript({
   responseTracking: 'semantic-latest',
 
   stopButtonSelectors: GEMINI_STOP_SELECTORS,
-  stopButtonFilter: element => isVisibleGeminiElement(element) && isGeminiStopControl(element),
+  // During cooldown Gemini still signals generation but ignores clicks.
+  // Let cancellation poll until the control accepts a click.
+  stopButtonFilter: element => !element.hasAttribute('data-stop-cooldown')
+    && isVisibleGeminiElement(element) && isGeminiStopControl(element),
 
   loginDetector: () => {
     // Missing markup can mean loading, navigation or usage gating, not logout.

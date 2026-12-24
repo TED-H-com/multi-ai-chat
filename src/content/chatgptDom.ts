@@ -42,7 +42,7 @@ export const CHATGPT_LOGGED_OUT_SELECTORS = [
 // with codex.profileFooter.openSettings ("Open settings" in English). The button has
 // no test ID, so its label in each interface language identifies the account. English
 // is the source text. The translations come from the message catalogs of ChatGPT web
-// build 47fe67c7 (all 65 translated locales, December 2026); locales that share a
+// build d9464da6 (all 65 translated locales, December 2026); locales that share a
 // label are listed together.
 export const CHATGPT_PROFILE_MENU_LABELS: readonly string[] = [
   'Open profile menu',
@@ -325,7 +325,7 @@ export const CHATGPT_FOLLOW_UP_LABELS: readonly string[] = [
   'Jihee', // so-SO
   'Shto në radhë', // sq-AL
   'Ridrejto', // sq-AL
-  'Стани у ред', // sr-RS
+  'Стави у ред', // sr-RS
   'Усмери', // sr-RS
   'Köa', // sv-SE
   'Weka kwenye foleni', // sw-TZ
@@ -352,7 +352,8 @@ export const CHATGPT_FOLLOW_UP_LABELS: readonly string[] = [
   '引導', // zh-HK, zh-TW
 ];
 
-const FOLLOW_UP_LABELS = new Set(CHATGPT_FOLLOW_UP_LABELS);
+// Older tabs keep the sr-RS Queue label from build 47fe67c7 until reload.
+const FOLLOW_UP_LABELS = new Set([...CHATGPT_FOLLOW_UP_LABELS, 'Стани у ред']);
 
 export const CHATGPT_USER_MESSAGE_SELECTORS = [
   '[data-message-author-role="user"]',

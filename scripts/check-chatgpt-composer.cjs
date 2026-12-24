@@ -40,6 +40,7 @@ const scenarios = [
   // Issue #124: the account button has a translated label and no test ID.
   { name: 'Japanese interface, current markup', account: jaAccount, html: jaForm(), ready: true, send: true },
   { name: 'Japanese empty composer offers voice until the prompt arrives', account: jaAccount, html: jaVoiceForm(), ready: true, send: true, swap: 'send' },
+  { name: 'Animated assistant text holds a pause when only Send is offered', account: jaAccount, html: jaForm(), ready: true, send: true, reply: 'animated' },
   { name: 'Japanese Stop keeps a paused reply open', account: jaAccount, html: jaForm(), ready: true, send: true, reply: 'paused' },
   { name: 'Japanese Stop button stops the reply', account: jaAccount, html: jaForm(), ready: true, send: true, reply: 'stopped' },
   { name: 'Japanese Queue keeps a paused reply open', account: jaAccount, html: jaForm(), ready: true, send: true, reply: 'queued' },
@@ -133,6 +134,12 @@ const scenarios = [
               const text = reply ? 'First half.' : 'Fixture response.';
               document.querySelector('#thread').innerHTML = `<div data-message-author-role="user">COMPOSER_FIXTURE_OK</div><div data-message-author-role="assistant"><div class="markdown">${text}</div></div>`;
               if (!reply) return;
+              if (reply === 'animated') {
+                const body = document.querySelector('#thread .markdown');
+                body.dataset.markdownTextStyle = 'assistant-message';
+                body.dataset.markdownAnimated = '';
+                return;
+              }
               // The reply pauses mid-way while the primary action offers Stop.
               const template = document.createElement('template');
               template.innerHTML = stop;
@@ -215,8 +222,8 @@ const scenarios = [
             assert.equal(await page.evaluate(() => window.fixture.queueClicks), 0, `${scenario.name}: clicked Queue`);
             assert.equal(await responseDone(), false, `${scenario.name}: a cancelled run reported a response`);
           } else {
-            if (scenario.reply === 'paused' || scenario.reply === 'queued') {
-              const control = scenario.reply === 'paused' ? 'Stop' : 'Queue';
+            if (['paused', 'queued', 'animated'].includes(scenario.reply)) {
+              const control = scenario.reply;
               await page.waitForTimeout(4500); // Longer than the 3000 ms done delay.
               assert.equal(await responseDone(), false, `${scenario.name}: done while ${control} was showing`);
               await page.evaluate(() => {
@@ -224,6 +231,11 @@ const scenarios = [
               });
               // The reply ends: an empty composer offers voice again, and one with a draft offers Send.
               if (scenario.reply === 'paused') await replaceControl('[data-stop]', primary('button', '音声会話を開始', 'data-composer-voice-start="true"'));
+              else if (scenario.reply === 'animated') await page.evaluate(() => {
+                const body = document.querySelector('#thread .markdown');
+                body.removeAttribute('data-markdown-animated');
+                body.insertAdjacentHTML('beforebegin', '<span data-markdown-text-style="assistant-message" data-markdown-animated></span>');
+              });
               else await replaceControl('[data-queue]', primary('submit', '送信', 'data-idle-send'));
             }
             await page.waitForFunction(() => window.fixture.messages.some(m => m.action === 'RESPONSE_DONE'), undefined, { timeout: 16000 });

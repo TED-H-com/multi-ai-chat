@@ -5,6 +5,7 @@ import {
   GEMINI_INPUT_SELECTORS,
   GEMINI_USER_MESSAGE_SELECTORS,
   GEMINI_SEND_SELECTORS,
+  GEMINI_STOP_SELECTORS,
   isUsableGeminiComposerInput,
   isGeminiSendControl,
   isGeminiStopControl,
@@ -26,7 +27,7 @@ function control(options: {
     getAttribute: (name: string) => name === 'contenteditable' ? 'true'
       : name === 'aria-label' ? options.ariaLabel ?? null : null,
     matches: (selector: string) => selector.includes('.ql-editor')
-      ? options.qlEditor ?? false : options.explicitSend ?? false,
+      ? options.qlEditor ?? false : selector.includes('button.send-button.stop') ? false : options.explicitSend ?? false,
     closest: (selector: string) => {
       if (selector.includes('[inert]')) return options.disabledAncestor ? {} : null;
       if (selector.includes('rich-textarea')) return options.inComposer ? {} : null;
@@ -67,6 +68,17 @@ test('Gemini controls require the actual button and a known send or composer sco
   assert.equal(isGeminiStopControl(control({ tagName: 'BUTTON', inComposer: true })), true);
   assert.equal(isGeminiStopControl(control({ tagName: 'BUTTON', ariaLabel: 'Stop' })), false);
   assert.equal(GEMINI_SEND_SELECTORS.includes('.action-wrapper button[aria-label]'), false);
+});
+
+test('Gemini never activates a Stop control as Send even when the buttons share a class', () => {
+  for (const selector of ['button.send-button.stop', 'button[data-test-id="stop-button"]',
+    ...['回答を停止', '대답 생성 중지', 'Antwort stoppen', '停止回覆', 'Parar resposta'].map(label => `button[aria-label="${label}"]`)]) {
+    assert.ok(GEMINI_STOP_SELECTORS.includes(selector));
+    const button = control({ tagName: 'BUTTON', inComposer: true });
+    button.matches = selectors => selectors.split(', ').includes(selector);
+    assert.equal(isGeminiSendControl(button), false);
+    assert.equal(isGeminiStopControl(button), true);
+  }
 });
 
 test('Gemini submission evidence selectors include alternative user bubble markup', () => {
