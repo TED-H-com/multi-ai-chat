@@ -42,7 +42,7 @@
     "ts-loader": "^10.0.0",
     "typescript": "^7.1.2",
     "typescript-legacy": "npm:typescript@^6.0.3",
-    "webpack": "^5.114.2",
+    "webpack": "^5.114.4",
     "webpack-cli": "^8.0.0"
   },
   "dependencies": {
