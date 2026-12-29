@@ -16,7 +16,8 @@ catalog = 'es-419.a0b1c2d3e4.json'
 public = {
     '/': '<html data-build="aabbccdd"><script src="' + assets + 'entry.js"></script>',
     assets + 'entry.js': 'assets/' + catalog + ' ' + ' '.join(
-        'id:' + json.dumps(k) + ',defaultMessage:' + json.dumps(v['en']) for k, v in messages.items()),
+        'id:' + json.dumps(k) + ',defaultMessage:' + json.dumps(v['en'])
+        for k, v in messages.items() if 'en' in v),
     assets + catalog: json.dumps({k: v['es-419'] for k, v in messages.items()}),
 }
 capture.__globals__['fetch'] = public.__getitem__
@@ -29,6 +30,24 @@ key = 'composer.submitButtonTooltip.queue'
 edited = dict(sample['messages'])
 edited[key] = dict(edited[key], **{'es-419': 'changed'})
 assert list(compare(sample, dict(sample, messages=edited))) == [key + ' changed for es-419']
+legacy = 'composer.submitButtonTooltip.stop'
+active = 'chatgptConversations.composer.stop.ariaLabel'
+assert sample['messages'][legacy] == {'es-419': 'Detener'}
+assert sample['messages'][active]['en'] == 'Stop'
+entry = assets + 'entry.js'
+public[entry] += ' id:"' + legacy + '",defaultMessage:"Stop"'
+public[assets + catalog] = json.dumps({k: v['es-419'] for k, v in messages.items() if k != legacy})
+with tempfile.TemporaryDirectory() as work:
+    changed = capture(Path(work))
+assert list(compare(sample, changed)) == [legacy + ' changed for en', legacy + ' changed for es-419']
+public[entry] = public[entry].replace(active, 'missing')
+with tempfile.TemporaryDirectory() as work:
+    try:
+        capture(Path(work))
+    except SystemExit as error:
+        assert active in str(error)
+    else:
+        raise AssertionError('accepted a missing active Stop label')
 public['/'] = '<html data-build="aabbccdd"><script src="' + assets + '../bad.js"></script>'
 with tempfile.TemporaryDirectory() as work:
     try:

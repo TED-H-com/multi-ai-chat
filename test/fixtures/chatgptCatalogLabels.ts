@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 
-// The labels ChatGPT web build d9464da6 gives the controls the extension looks for,
-// recorded in chatgpt-catalog-labels.json exactly as shipped: the English default of
-// each message from ChatGPT's JavaScript and its translation from each of the 65
+// The labels ChatGPT web build a74de5bc gives the controls the extension looks for,
+// recorded in chatgpt-catalog-labels.json exactly as shipped: English defaults
+// available in startup JavaScript and translations from each of the 65
 // message catalogs. The label lists in src/content/chatgptDom.ts must equal what is
 // derived here, so a typo or a missing language in them fails a test. When ChatGPT
 // changes these labels, regenerate the JSON from the new build with
@@ -19,14 +19,13 @@ export const CHATGPT_CATALOG = JSON.parse(
 ) as CatalogFixture;
 
 // Every distinct label of the given messages in English and every catalog, trimmed the
-// way the extension trims a label before it compares it. A locale without its own
-// translation shows the English label, which is always included.
+// way the extension trims a label before it compares it. The active Stop action
+// supplies the English label even when the legacy tooltip is translation-only.
 export function catalogLabels(...messageIds: string[]): string[] {
   const labels = new Set<string>();
   for (const id of messageIds) {
     const byLocale = CHATGPT_CATALOG.messages[id];
-    if (!byLocale?.en) throw new Error(`The catalog fixture has no English label for ${id}`);
-    labels.add(byLocale.en.trim());
+    if (!byLocale || !Object.keys(byLocale).length) throw new Error(`No catalog labels for ${id}`);
     for (const label of Object.values(byLocale)) labels.add(label.trim());
   }
   return [...labels];

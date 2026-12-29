@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · **Deutsch** · [한국어](./README.ko.md)
 
-[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.5.3](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
+[Im Chrome Web Store installieren](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [Offizielle Website](https://ted-h-com.github.io/multi-ai-chat/?lang=de) · [Release v0.5.4](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.4) · [Desktop-Version](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=de)
 
 Einmal fragen, vier KIs gemeinsam einsetzen. Multi-AI Chat ist ein leichtes Chrome Side Panel, das deine angemeldeten **ChatGPT-, Claude-, Gemini- und Grok-Tabs** koordiniert. Es verwendet die Provider-Seiten, auf die du bereits Zugriff hast, ohne Modell-API-Schlüssel und ohne separaten Chat-Server.
 
-**Aktuelle Version: v0.5.3** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
+**Aktuelle Version: v0.5.4** · Chrome 114+ · Manifest V3 · Fünf Oberflächensprachen · MIT
 
 > Multi-AI Chat automatisiert Weboberflächen Dritter. Eine Änderung beim Provider kann Seiten-Selektoren vorübergehend unbrauchbar machen. Automatisierte Nutzung kann außerdem den jeweiligen Nutzungsbedingungen unterliegen. Verwende nur Konten und Inhalte, zu deren Nutzung du berechtigt bist.
 
 ![Multi-AI Chat führt in Chrome einen Workflow mit mehreren Providern aus](./store/screenshot-1280x800.png)
 
-**v0.5.3 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
+**v0.5.4 enthält Meta AI als experimentellen Standby-Anbieter, standardmäßig aus.** Standardmäßig bleiben die bisherigen vier Anbieter aktiv. Unter **Einstellungen → Inaktiver Anbieter** lässt sich einer davon durch Meta AI ersetzen; immer bleiben genau vier aktiv. Beim Aktivieren von Meta wird der Zugriff auf meta.ai angefragt; lehnst du ab, bleibt Meta inaktiv. Ziele und Rollen werden angepasst, die Auswahl bleibt nach Neustarts erhalten und vorhandene Tabs sowie Anmeldungen bleiben bestehen. Metas Gastzugang hängt von Website und Region ab. Deaktivierte Eingabefelder gelten nicht als bereit.
 
-## So nutzt du v0.5.3
+## So nutzt du v0.5.4
 
 ### Neu verbinden und den Entwurf behalten
 
@@ -55,6 +55,10 @@ Lokale Laufzeiten vor und nach der Änderung mit Node.js 24.22.1. Nach vier Aufw
 Der Worker prüft die Herkunft der Tabs und führt Verbindungswechsel nacheinander aus. Alte ChatGPT-Links wechseln ohne veraltete Modellangabe zu chatgpt.com. Claude startet unter /new und Gemini unter /app. React lässt sich separat zwischenspeichern. Die Größe des Verlaufs wird beim Speichern berechnet.
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## Änderungen in v0.5.4
+
+- Multi-AI Chat v0.5.4 behebt einen Fehler bei der wöchentlichen Prüfung der ChatGPT-Beschriftungen. Die Erweiterung erkennt die Stopp-Schaltfläche auch in älteren Tabs. Der Download ist kleiner, die Berechtigungen bleiben gleich. [Versionshinweise](./store/RELEASE-v0.5.4.md)
 
 ## Änderungen in v0.5.3
 
@@ -129,17 +133,17 @@ Der Chrome Web Store wird unabhängig von GitHub aktualisiert. Bis der Store-Wor
 
 Die ZIP-Datei aus GitHub Releases dient als manuelle Alternative und kann direkt als entpackte Erweiterung geladen werden; ein Build aus dem Quellcode ist nicht erforderlich.
 
-> Lade v0.5.3 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3) herunter.
+> Lade v0.5.4 für die manuelle Installation von der [GitHub-Release-Seite](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.4) herunter.
 
-1. Lade [`multi-ai-chat-store-v0.5.3.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip.sha256) herunter.
-2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `e5ffcd99a46ec418228ac2862c4ebefe09a36711f4ee04d61facbe9cd8b785e2`.
+1. Lade [`multi-ai-chat-store-v0.5.4.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.4/multi-ai-chat-store-v0.5.4.zip) und die zugehörige [Prüfsummendatei](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.4/multi-ai-chat-store-v0.5.4.zip.sha256) herunter.
+2. Prüfe das Archiv. Die erwartete SHA-256-Prüfsumme lautet `108a095b675bbfd0280ffccee7596e4579dc13b2e976bf73e0dc416e27457637`.
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.3.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.4.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.3.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.4.zip
    ```
 
 3. Entpacke die ZIP-Datei in einen dauerhaften Ordner. Direkt darin befindet sich `manifest.json`.

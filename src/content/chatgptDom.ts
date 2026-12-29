@@ -42,7 +42,7 @@ export const CHATGPT_LOGGED_OUT_SELECTORS = [
 // with codex.profileFooter.openSettings ("Open settings" in English). The button has
 // no test ID, so its label in each interface language identifies the account. English
 // is the source text. The translations come from the message catalogs of ChatGPT web
-// build d9464da6 (all 65 translated locales, December 2026); locales that share a
+// build a74de5bc (all 65 translated locales, December 2026); locales that share a
 // label are listed together.
 export const CHATGPT_PROFILE_MENU_LABELS: readonly string[] = [
   'Open profile menu',
@@ -139,9 +139,9 @@ export const CHATGPT_SEND_SELECTORS = [
   'button[aria-label="Send"]',
 ];
 
-// The primary action's Stop labels: chatgptConversations.composer.stop.ariaLabel, and
-// composer.submitButtonTooltip.stop on the placeholder composer shown while a chat
-// starts. English is the source text; the translations come from the same catalogs.
+// The primary action uses chatgptConversations.composer.stop.ariaLabel. Keep
+// composer.submitButtonTooltip.stop translations for older placeholder composers.
+// The current placeholder has a disabled Send button.
 // None of them equals any other label the primary action shows (Send, queue, steer,
 // retry, upload, dictation and voice) in any of those locales. The send buttons of the
 // dictation and audio recording bars are primary actions labeled like the composer's,
