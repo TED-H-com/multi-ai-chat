@@ -21,6 +21,11 @@ import os
 import re
 import sys
 
+# Build a74de5bc uses a disabled Send button on the placeholder composer.
+# Its startup scripts no longer define this tooltip, but its translations
+# still include distinct Stop labels used by earlier tabs.
+LEGACY_STOP_TOOLTIP = 'composer.submitButtonTooltip.stop'
+
 MESSAGE_IDS = [
     'codex.profileFooter.openProfileMenu',
     'codex.profileFooter.openSettings',
@@ -28,7 +33,7 @@ MESSAGE_IDS = [
     'chatgptConversations.composer.send.ariaLabel',
     'composer.submitButtonTooltip.send',
     'chatgptConversations.composer.stop.ariaLabel',
-    'composer.submitButtonTooltip.stop',
+    LEGACY_STOP_TOOLTIP,
     'composer.submitButtonTooltip.queue',
     'composer.submitButtonTooltip.steer',
     'composer.dictation.submitInput',
@@ -50,11 +55,11 @@ def main(cat_dir, js_dir, build, out):
                 value = json.loads('"' + m.group(1) + '"')
                 if english.setdefault(message_id, value) != value:
                     sys.exit(f'conflicting English defaults for {message_id}')
-    missing = [i for i in MESSAGE_IDS if i not in english]
+    missing = [i for i in MESSAGE_IDS if i not in english and i != LEGACY_STOP_TOOLTIP]
     if missing:
         sys.exit(f'no English default for {missing}')
 
-    catalogs, messages = {}, {i: {'en': english[i]} for i in MESSAGE_IDS}
+    catalogs, messages = {}, {i: {'en': english[i]} if i in english else {} for i in MESSAGE_IDS}
     for name in sorted(os.listdir(cat_dir)):
         m = re.fullmatch(r'([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)?)\.([0-9a-f]{10})\.json', name)
         if not m:
@@ -75,9 +80,8 @@ def main(cat_dir, js_dir, build, out):
 
     captured = f'{datetime.date.today():%B %Y}'
     fixture = {
-        'source': f'ChatGPT web build {build}, {captured}: the English default of each message '
-                  'from its JavaScript, and its translation from each of the message catalogs '
-                  'listed here, as shipped.',
+        'source': f'ChatGPT web build {build}, {captured}: English defaults present in startup '
+                  'JavaScript and translations from the listed catalogs, as shipped.',
         'build': build,
         'catalogs': catalogs,
         'messages': messages,

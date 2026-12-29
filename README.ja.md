@@ -2,19 +2,19 @@
 
 [English](./README.md) · [繁體中文](./README.zh-TW.md) · **日本語** · [Deutsch](./README.de.md) · [한국어](./README.ko.md)
 
-[Chrome ウェブストアからインストール](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [公式サイト](https://ted-h-com.github.io/multi-ai-chat/?lang=ja) · [v0.5.3 リリース](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3) · [デスクトップ版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=ja)
+[Chrome ウェブストアからインストール](https://chromewebstore.google.com/detail/multi-ai-chat/nomhpmmhkmolkmpkjfeainjoifkipdah) · [公式サイト](https://ted-h-com.github.io/multi-ai-chat/?lang=ja) · [v0.5.4 リリース](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.4) · [デスクトップ版](https://ted-h-com.github.io/multi-ai-chat-desktop/?lang=ja)
 
 質問は一度だけ。4つのAIをまとめて動かせます。Multi-AI Chat は、ログイン済みの **ChatGPT、Claude、Gemini、Grok** タブを連携させる軽量な Chrome Side Panel です。普段アクセスしている provider ページをそのまま利用するため、モデルAPIキーも独自のチャットbackendも必要ありません。
 
-**最新リリース：v0.5.3** · Chrome 114+ · Manifest V3 · 5言語UI · MIT
+**最新リリース：v0.5.4** · Chrome 114+ · Manifest V3 · 5言語UI · MIT
 
-**v0.5.3 には、初期状態ではオフの実験的な Meta AI 待機オプションがあります。** 初期状態では従来の4つが有効です。「**設定 → 待機中の AI**」でそのうち1つを選ぶと Meta AI が代わりに有効になり、同時に有効な AI は常に4つです。Meta を有効にすると meta.ai へのアクセスを求め、拒否した場合は Meta が待機のままになります。送信先と役割は自動調整され、再起動後も選択が保持されます。既存のタブやログインは削除しません。ゲスト利用は Meta の現在のサイトや地域によります。無効な入力欄は準備完了と判定しません。
+**v0.5.4 には、初期状態ではオフの実験的な Meta AI 待機オプションがあります。** 初期状態では従来の4つが有効です。「**設定 → 待機中の AI**」でそのうち1つを選ぶと Meta AI が代わりに有効になり、同時に有効な AI は常に4つです。Meta を有効にすると meta.ai へのアクセスを求め、拒否した場合は Meta が待機のままになります。送信先と役割は自動調整され、再起動後も選択が保持されます。既存のタブやログインは削除しません。ゲスト利用は Meta の現在のサイトや地域によります。無効な入力欄は準備完了と判定しません。
 
 > Multi-AI Chat は第三者のWeb UIを自動操作します。Provider 側のデザイン変更によってページ selector が一時的に動作しなくなることがあります。また、自動化は各サービスの利用規約の対象となる場合があります。利用権限のあるアカウントとコンテンツのみを使用してください。
 
 ![Chrome で複数 provider の workflow を実行する Multi-AI Chat](./store/screenshot-1280x800.png)
 
-## v0.5.3 の使い方
+## v0.5.4 の使い方
 
 ### 下書きを残して再接続する
 
@@ -55,6 +55,10 @@ npm run benchmark
 バックグラウンドでタブの接続元を検証し、切り替えを順に処理します。旧 ChatGPT リンクはモデル指定を外して chatgpt.com に移し、Claude は /new、Gemini は /app で開きます。React は個別にキャッシュし、履歴のサイズは保存時に計算します。
 
 [UPSTREAMS.md](./UPSTREAMS.md) · [Chromium](./test/browser-smoke.mjs) · [OPEN_LOGIN](./docs/api-specification.md#open_login)
+
+## v0.5.4 の変更点
+
+- Multi-AI Chat v0.5.4 では、ChatGPT のボタン名を毎週確認する処理を修正しました。以前から開いているタブでも停止ボタンを認識できます。ダウンロードサイズが小さくなり、拡張機能の権限は変わりません。 [リリースノート](./store/RELEASE-v0.5.4.md)
 
 ## v0.5.3 の変更点
 
@@ -129,17 +133,17 @@ Chrome ウェブストアは GitHub とは別に更新されます。ストア�
 
 GitHub Release の ZIP は手動インストール用のバックアップです。unpacked extension として直接読み込めるため、ソースの build は不要です。
 
-> 手動でインストールする場合は [GitHub のリリースページ](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.3)から v0.5.3 をダウンロードしてください。
+> 手動でインストールする場合は [GitHub のリリースページ](https://github.com/TED-H-com/multi-ai-chat/releases/tag/v0.5.4)から v0.5.4 をダウンロードしてください。
 
-1. [`multi-ai-chat-store-v0.5.3.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip) と [checksum ファイル](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.3/multi-ai-chat-store-v0.5.3.zip.sha256)をダウンロードします。
-2. アーカイブを検証します。正しい SHA-256 は `e5ffcd99a46ec418228ac2862c4ebefe09a36711f4ee04d61facbe9cd8b785e2` です。
+1. [`multi-ai-chat-store-v0.5.4.zip`](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.4/multi-ai-chat-store-v0.5.4.zip) と [checksum ファイル](https://github.com/TED-H-com/multi-ai-chat/releases/download/v0.5.4/multi-ai-chat-store-v0.5.4.zip.sha256)をダウンロードします。
+2. アーカイブを検証します。正しい SHA-256 は `108a095b675bbfd0280ffccee7596e4579dc13b2e976bf73e0dc416e27457637` です。
 
    ```powershell
-   (Get-FileHash .\multi-ai-chat-store-v0.5.3.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\multi-ai-chat-store-v0.5.4.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
    ```sh
-   shasum -a 256 multi-ai-chat-store-v0.5.3.zip
+   shasum -a 256 multi-ai-chat-store-v0.5.4.zip
    ```
 
 3. ZIP を常設フォルダーへ展開します。その直下に `manifest.json` があります。

@@ -167,14 +167,15 @@ function assertCatalogLabels(list: readonly string[], expected: readonly string[
   assert.deepEqual([...list].sort(), [...expected].sort());
 }
 
-test('the ChatGPT catalog fixture holds English and every translated catalog of build d9464da6', () => {
-  assert.equal(CHATGPT_CATALOG.build, 'd9464da6');
+test('the ChatGPT catalog fixture holds startup defaults and all translated catalogs of build a74de5bc', () => {
+  assert.equal(CHATGPT_CATALOG.build, 'a74de5bc');
   const locales = Object.keys(CHATGPT_CATALOG.catalogs);
   assert.equal(locales.length, 65);
   for (const locale of ['ja-JP', 'zh-TW', 'ko-KR', 'de-DE', 'fa', 'hi-Latn']) assert.ok(locales.includes(locale), locale);
   assert.equal(Object.keys(CHATGPT_CATALOG.messages).length, 14);
   for (const [id, byLocale] of Object.entries(CHATGPT_CATALOG.messages)) {
-    assert.equal(typeof byLocale.en, 'string', id);
+    if (id === 'composer.submitButtonTooltip.stop') assert.equal(byLocale.en, undefined);
+    else assert.equal(typeof byLocale.en, 'string', id);
     // Only the Hinglish catalog lacks one message; ChatGPT shows the English label there.
     const missing = locales.filter(locale => typeof byLocale[locale] !== 'string');
     assert.deepEqual(missing, id === 'composer.dictation.submitInput' ? ['hi-Latn'] : [], id);
@@ -270,7 +271,7 @@ test('a ChatGPT primary action is Send only as a submit button, whatever its lab
   })), false);
 });
 
-// The composer primary action of ChatGPT web build d9464da6 in each of its states,
+// The composer primary action in each of its states,
 // looked up the way the content engine does: candidates by selector, then the filter.
 test('the ChatGPT Send and Stop lookups take the composer primary action only in its own state', () => {
   const primary = (type: 'submit' | 'button', label: string, options: Partial<FakeElement> = {}) => fakeElement({

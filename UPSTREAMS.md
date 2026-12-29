@@ -23,12 +23,13 @@ sends a note to `https://api.hackmd.io/v1/notes` only on explicit publication.
 
 ## Dependency and PR integration
 
-Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.3 source
+Use `npm ci` with the committed [lockfile](./package-lock.json). The v0.5.4 source
 build uses TypeScript 7.1.2 and ts-loader 10. The `typescript-legacy` alias
 provides TypeScript 6.0.3 for test fixtures that call `transpileModule`.
 
 | Reviewed PRs | Result in the source tree |
 |---|---|
+| #128–130 | webpack-cli 8.0.0, webpack 5.114.5 (supersedes #129), Google authentication action 3.1.0 pinned by commit |
 | #104, #107–110 | webpack-cli 7.3.3, webpack 5.114.2, Tailwind and its PostCSS plugin 4.3.5, PostCSS 8.5.35 |
 | #113, #121 | Pinned setup-node 7.2.0 and upload-pages-artifact 5.0.1 by commit |
 | #116–118, #122 | Updated minifier and path dependencies. Copy the static panel HTML directly and remove the redundant generator including its cross-spawn dependency. |
@@ -61,11 +62,13 @@ is the median for a whole batch. The timings exclude network and model time.
 
 `npm run benchmark` checks three regression budgets in the current checkout.
 The side panel loads React separately so Chrome can cache it independently.
-The production scripts total 339,758 bytes (121,572 for the application and
-218,186 for React). The combined script at `8a3da45` was 331,551 bytes.
+The production scripts total 338,497 bytes (120,590 for the application and
+217,907 for React). The combined script at `8a3da45` was 331,551 bytes.
 
 ## ChatGPT label monitoring
 
 The [weekly check](.github/workflows/chatgpt-labels.yml) runs on Tuesdays at 09:37 UTC. Run it manually in Actions or with `python3 -I scripts/check-chatgpt-labels.py`. The script reads public startup files and translation catalogs as data in a temporary directory. It compares the messages and locale coverage, ignoring unrelated build and filename changes. It neither executes downloaded JavaScript nor updates the repository. A blocked request or an unrecognized build fails the check separately from a label difference.
+
+Build `a74de5bc` still provides 65 translations for the old placeholder Stop tooltip, but the public startup scripts no longer define its English default. The check tracks the translations and would report a returning default. The active Stop control still requires its own English label.
 
 For a changed label, verify its meaning against the corresponding composer or profile action. Regenerate the fixture with [the extraction script](scripts/chatgpt-catalog-fixture.py), update the matching list in [chatgptDom.ts](src/content/chatgptDom.ts) and run the catalog tests and Chromium composer check. Check that idle, voice and dictation controls still cannot be mistaken for a reply action.
